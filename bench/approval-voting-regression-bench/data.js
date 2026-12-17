@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797509500084,
+  "lastUpdate": 1797515824234,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "OmarAbdulla7@hotmail.com",
-            "name": "Omar",
-            "username": "0xOmarA"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "fba8b6f3a5d705d6e18db62f17bd27aa5ec5bd9a",
-          "message": "[pallet-revive]: Typegraph Generation (#11957)\n\n# Description\n\nThis PR is part of\nhttps://github.com/paritytech/polkadot-sdk/issues/11923 and closes\nhttps://github.com/paritytech/polkadot-sdk/issues/11926.\n\nThis PR adds a single script to the `types` crate of pallet-revive to\nallow us to generate SVG type-graphs of all of the types defined in the\ncrate.\n\nWe need this to be able to easily answer the following question: \"I just\nmade a change to model X in the `types` crate. What other models do I\nneed to change as a result of this change?\"\n\nThe generated type-graph looks like the following:\n\n<img width=\"2672\" height=\"1522\" alt=\"image\"\nsrc=\"https://github.com/user-attachments/assets/62ea62a9-8a0d-4cbb-bb86-bd058c851d6a\"\n/>\n\nLet's take this PR https://github.com/paritytech/polkadot-sdk/pull/11532\nas an example of how this type-graph can be used which adds a new field\nto the `CallLog` type. After generating the type-graph, we can find that\nnode and click it which produces the following:\n\n<img width=\"2672\" height=\"1522\" alt=\"image\"\nsrc=\"https://github.com/user-attachments/assets/88c91d34-d17f-4b7a-8aa2-a8ce314e356d\"\n/>\n\nThis immedietly tells us that we would need to:\n\n- Update the `CallTrace` type to include the new `CallLog`.\n- Update the `IndexedTrace` type to include the new `CallTrace`.\n- Update the following runtime API functions with the new data being\nreturned by the runtime API:\n    - `trace_call`\n    - `trace_tx`\n    - `trace_block`\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Marian Radu <marian@parity.io>",
-          "timestamp": "2026-06-29T19:50:44Z",
-          "tree_id": "e90cebb245899d89bba660a654a0e1c436bc7e02",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/fba8b6f3a5d705d6e18db62f17bd27aa5ec5bd9a"
-        },
-        "date": 1782768875938,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63598.82000000001,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52939.2,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7489290441000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.245411725109927,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.791300685809999,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000025158229999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005373667600000005,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8314691766300006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000025158229999999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4224586014800007,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.299480884592567,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7243229490999985,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.00002127394,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.7215576003899272,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.00002127394,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting-parallel/approval-voting-parallel-db",
             "value": 2.363009035359995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marios@parity.io",
+            "name": "Marios",
+            "username": "mchristou"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d06d7b6909ed0b1614a61478091c0aad4c915538",
+          "message": "cumulus: don't crash the slot-based collator when the PoV parent is pruned (#14313)\n\nIf the validation code hash could not be fetched at the PoV parent, the\nslot-based block builder returned\nan error. The builder task is essential, so that error shut down the\nwhole node.\n\n  We hit this on Westend para 1111 (Asset Hub Next) on 2026-12-14:\n\n  1. A collator restarted with its relay chain about 90 blocks behind.\n2. Before it caught up, it built two blocks on its outdated head. Those\nblocks were on a fork the rest of\n  the network never used.\n3. A second later it caught up, finality moved past that fork, and the\nfork was pruned.\n4. The next core in the same slot tried to build on top of the pruned\nblock, the code-hash lookup failed,\n  and the node shut down.\n\nThe builder now logs a warning and skips the core instead. The remaining\ncores in that slot only resubmit,\nand the next slot builds from the new best block. That lookup was the\nonly error exit in\n`build_collation_parts_for_core`, so the function now returns `Option`\nand the core loop no longer has an\n  exit path for it.",
+          "timestamp": "2026-12-17T12:13:30Z",
+          "tree_id": "b50bf70eed461cc20bbee4f374424924fbef2442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d06d7b6909ed0b1614a61478091c0aad4c915538"
+        },
+        "date": 1797515782149,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52942.2,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63569.62000000001,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.00002110688,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.356945981740001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.006285546000000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 14.083438036179984,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.7113517748400002,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.00002110688,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.7242343347399993,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.709379063100001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8171236136199804,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.7581177221400006,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002454893,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.559832441913084,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002454893,
             "unit": "seconds"
           }
         ]
