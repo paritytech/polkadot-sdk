@@ -1206,6 +1206,12 @@ impl_runtime_apis! {
 				Pallet as SystemBench, extensions::Pallet as SystemExtensionsBench,
 			};
 			impl frame_system_benchmarking::Config for Runtime {
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
+				}
+
 				fn setup_set_code_requirements(code: &alloc::vec::Vec<u8>) -> Result<(), BenchmarkError> {
 					ParachainSystem::initialize_for_set_code_benchmark(code.len() as u32);
 					Ok(())
