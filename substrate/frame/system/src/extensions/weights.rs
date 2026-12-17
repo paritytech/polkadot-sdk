@@ -146,7 +146,7 @@ impl<T: crate::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
-	// Not benchmarked: an upper bound per byte, measured on asset-hub-westend.
+	// Placeholder, not a benchmark result.
 	/// The range of component `l` is `[0, 100000]`.
 	fn decode_extrinsic(l: u32, ) -> Weight {
 		Weight::from_parts(124_515, 0).saturating_mul(l.into())
@@ -235,7 +235,7 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(1_u64))
 			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
-	// Not benchmarked: an upper bound per byte, measured on asset-hub-westend.
+	// Placeholder, not a benchmark result.
 	/// The range of component `l` is `[0, 100000]`.
 	fn decode_extrinsic(l: u32, ) -> Weight {
 		Weight::from_parts(124_515, 0).saturating_mul(l.into())
