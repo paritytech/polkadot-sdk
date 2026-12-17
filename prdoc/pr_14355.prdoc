@@ -1,0 +1,16 @@
+title: 'pallet-assets: benchmark destroy_approvals with distinct approval owners'
+
+doc:
+- audience: Runtime Dev
+  description: |-
+    The `destroy_approvals` benchmark now creates each approval from a distinct owner account.
+
+    Destroying an approval unreserves the deposit of its owner. With distinct owner per approval,
+    the benchmark measures new `System::Account` access for every removed approval.
+
+    Runtimes pick up the change by regenerating their `pallet_assets` weights. No public API
+    changes.
+
+crates:
+- name: pallet-assets
+  bump: patch
