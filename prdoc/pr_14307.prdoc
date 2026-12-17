@@ -13,6 +13,8 @@ doc:
     - If you set `max_extrinsic` by hand, add `base_extrinsic` to it. If you read it as the most a call may declare, subtract `frame_system::Pallet::base_extrinsic_weight(class, len)`.
 
     Tests on `frame_system::config_preludes::TestDefaultConfig` are not affected: its `TestExtensionsWeight` has no decoding weight.
+
+    On Bulletin, `ValidateAuthorizedCalls` gives the decode weight back for an extrinsic whose call is one data blob (`store`, `store_with_cid_config`, `promote`, `promote_v2`), since such an extrinsic decodes as a copy. A runtime adds `pallet_bulletin_hop_promotion::PromotionLeaves` to the leaf validators of that extension, which has to come after `CheckWeight`.
 - audience: Runtime User
   description: |-
     The base fee of a transaction grows with its encoded length.
@@ -28,7 +30,9 @@ crates:
 - name: pallet-revive
   bump: patch
 - name: pallet-bulletin-transaction-storage
-  bump: patch
+  bump: minor
+- name: pallet-bulletin-hop-promotion
+  bump: minor
 - name: cumulus-pallet-weight-reclaim
   bump: none
 - name: asset-hub-rococo-runtime

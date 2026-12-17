@@ -129,6 +129,7 @@ pub type TxExtension = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 			(
 				pallet_bulletin_transaction_storage::extension::StorageLeaves<Runtime>,
 				pallet_bulletin_data_renewal::extension::RenewalLeaves<Runtime>,
+				pallet_bulletin_hop_promotion::PromotionLeaves<Runtime>,
 			),
 		>,
 		pallet_bulletin_transaction_storage::extension::AllowanceBasedPriority<
@@ -705,6 +706,7 @@ where
 				(
 					pallet_bulletin_transaction_storage::extension::StorageLeaves<Runtime>,
 					pallet_bulletin_data_renewal::extension::RenewalLeaves<Runtime>,
+					pallet_bulletin_hop_promotion::PromotionLeaves<Runtime>,
 				),
 			>::default(),
 			pallet_bulletin_transaction_storage::extension::AllowanceBasedPriority::<

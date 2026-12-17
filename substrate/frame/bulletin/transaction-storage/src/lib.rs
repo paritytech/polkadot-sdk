@@ -2097,16 +2097,19 @@ pub fn ensure_weight_sanity<T: Config>(
 	);
 
 	// 3. MaxBlockTransactions store calls at an evenly-split size must fit in the effective normal
-	//    budget (ref_time). Each extrinsic costs dispatch + base + decode weight.
+	//    budget (ref_time). Each extrinsic costs dispatch + base: the decode weight of a store is
+	//    given back once it is booked, so only the one being added needs room for it.
 	let per_tx_size = normal_length / max_block_txs;
-	let store_weight = T::WeightInfo::store(per_tx_size)
-		.saturating_add(base_extrinsic)
-		.saturating_add(frame_system::Pallet::<T>::decode_extrinsic_weight(per_tx_size as usize));
-	let total_store_ref_time = store_weight.ref_time().saturating_mul(max_block_txs as u64);
+	let store_weight = T::WeightInfo::store(per_tx_size).saturating_add(base_extrinsic);
+	let total_store_ref_time =
+		store_weight.ref_time().saturating_mul(max_block_txs as u64).saturating_add(
+			frame_system::Pallet::<T>::decode_extrinsic_weight(max_tx_size as usize).ref_time(),
+		);
 	assert!(
 		total_store_ref_time <= effective_normal.ref_time(),
-		"MaxBlockTransactions ({max_block_txs}) store calls at {per_tx_size} bytes each: \
-		 total ref_time {total_store_ref_time} exceeds effective normal limit {} \
+		"MaxBlockTransactions ({max_block_txs}) store calls at {per_tx_size} bytes each, plus the \
+		 decode weight of one store of {max_tx_size} bytes: total ref_time \
+		 {total_store_ref_time} exceeds effective normal limit {} \
 		 (max_total {} minus init reservation {})",
 		effective_normal.ref_time(),
 		normal_max_total.ref_time(),
