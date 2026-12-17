@@ -5524,6 +5524,7 @@ dependencies = [
  "derive-where",
  "docify",
  "environmental",
+ "foldhash 0.1.5",
  "frame-benchmarking",
  "frame-executive",
  "frame-support",

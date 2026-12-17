@@ -1410,3 +1410,28 @@ fn validate_block_with_ump_capacity_constraint_and_4_blocks_per_pov() {
 	let ump_count = result.upward_messages.iter().take_while(|m| **m != UMP_SEPARATOR).count();
 	assert_eq!(ump_count, 3);
 }
+
+#[test]
+fn validate_block_works_when_block_touches_many_trie_nodes() {
+	sp_tracing::try_init_simple();
+
+	let (client, parent_head) = create_test_client();
+	// Enough keys that the trie cache in `validate_block` ends up holding well over 100,000 nodes.
+	let TestBlockData { block, validation_data } = build_block_with_witness(
+		&client,
+		vec![generate_extrinsic(
+			&client,
+			Alice,
+			TestPalletCall::store_fixed_values_in_map { max_key: 100_000 },
+		)],
+		parent_head.clone(),
+		Default::default(),
+		Default::default(),
+	);
+
+	let header = block.blocks()[0].header().clone();
+	let res_header =
+		call_validate_block(parent_head, block, validation_data.relay_parent_storage_root)
+			.expect("Calls `validate_block`");
+	assert_eq!(header, res_header);
+}
