@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797502987120,
+  "lastUpdate": 1797509402716,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "mertwole@gmail.com",
-            "name": "mertwole",
-            "username": "mertwole"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "a2ecbe9b700746b6a7b74ab14dc3d6c1d1173b9a",
-          "message": "[pallet-staking-async] fix `chill_inactive` benchmark (#12525)\n\nThe benchmark that was introduced in #12381 didn't hit the worst-case\nscenario, which is fixed in this PR\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-01T14:59:26Z",
-          "tree_id": "964ac72d2133669be73d050ca63c25c0d45e87d2",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/a2ecbe9b700746b6a7b74ab14dc3d6c1d1173b9a"
-        },
-        "date": 1782926135079,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.1445592896666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.046264739366666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.715795942566666,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b853c3ebdaafa88c99f329c78a32215b05001be8",
+          "message": "Disable flaky `async-backing-6-seconds-rate` zombienet test (#14342)\n\nDisables `zombienet-polkadot-functional-async-backing-6-seconds-rate`\nand its\n`-legacy-collator-protocol` variant until #14341 is fixed. Since 14 Dec\n2026, 17 of 50\nmerge-queue runs lost at least one of the two.\n\nAlso excludes `web.archive.org` from the link checker. The one such\nlink, in\n`substrate/frame/asset-rewards/src/lib.rs`, refused or timed out in two\nmerge-queue runs on\n16 Dec 2026.\n\nCo-authored-by: Javier Viola <363911+pepoviola@users.noreply.github.com>",
+          "timestamp": "2026-12-17T10:35:34Z",
+          "tree_id": "5b84688fa58677f84d1d4a137413b0b45375ed31",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b853c3ebdaafa88c99f329c78a32215b05001be8"
+        },
+        "date": 1797509360421,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.903325538799999,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.11490229649999999,
             "unit": "seconds"
           }
         ]
