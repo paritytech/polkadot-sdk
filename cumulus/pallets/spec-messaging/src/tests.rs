@@ -3161,22 +3161,23 @@ mod xcm_layer {
 
 			let mut frontier = MmrFrontier::new();
 			frontier.append(leaf_hash_with_version(LEAF_VERSION, &open_register().encode()));
-			let mut ack = |up_to| {
+			let mut apply = |register| {
 				roll_one_block();
-				let read = next_register(
-					xcm_out(),
-					&mut frontier,
-					Register { up_to: MessagePosition(up_to), ..open_register() },
-				);
+				let read = next_register(xcm_out(), &mut frontier, register);
 				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
 			};
-			ack(1);
+			let ack = |up_to| Register { up_to: MessagePosition(up_to), ..open_register() };
+			apply(ack(1));
 			assert_eq!(factor(), step * step);
-			ack(3);
+			apply(ack(3));
 			assert_eq!(factor(), step);
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			assert_eq!(factor(), step);
-			ack(5);
+			// A size raise repeats `up_to`, so it confirms nothing new.
+			let raised = RegisterStatus::Open { max_message_size: 2048 };
+			apply(Register { status: raised, ..ack(3) });
+			assert_eq!(factor(), step);
+			apply(Register { status: raised, ..ack(5) });
 			assert_eq!((factor(), price()), (one, base));
 		});
 	}
