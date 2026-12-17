@@ -27,7 +27,7 @@ use frame_support::{
 	decode_depth::decode_all_with_depth_limit,
 	dispatch::{CachedCall, DispatchClass, DispatchInfo, PostDispatchInfo},
 	pallet_prelude::Zero,
-	traits::InherentBuilder,
+	traits::{InherentBuilder, IsSubType},
 	weights::Weight,
 	MAX_EXTRINSIC_DEPTH,
 };
@@ -48,7 +48,8 @@ pub struct Pallet<T: Config>(System<T>);
 #[benchmarks(where
 	T: BenchmarkingConfig + Send + Sync,
 	ExtrinsicFor<T>: InherentBuilder<Call = T::RuntimeCall>,
-    T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
+    T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>
+		+ IsSubType<frame_system::Call<T>>,
 	<T::RuntimeCall as Dispatchable>::RuntimeOrigin: AsSystemOriginSigner<T::AccountId> + AsTransactionAuthorizedOrigin + Clone,
 )]
 mod benchmarks {
