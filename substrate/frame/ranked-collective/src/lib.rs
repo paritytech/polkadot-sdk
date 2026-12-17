@@ -34,7 +34,7 @@
 //! Two `Config` trait items control these "rank privileges": `MinRankOfClass` and `VoteWeight`.
 //! The first controls which ranks are allowed to vote on a particular class of poll. The second
 //! controls the weight of a vote given the voter's rank compared to the minimum rank of the poll,
-//! and may also vary by the poll's class (see [`VoteWeightOfClass`] and [`FlatOn`]).
+//! and may also vary by the poll's class (see [`VoteWeightOfClass`]).
 //!
 //! An origin control, `EnsureRank`, ensures that the origin is a member of the collective of at
 //! least a particular rank.
