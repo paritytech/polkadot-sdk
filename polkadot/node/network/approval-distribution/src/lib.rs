@@ -521,16 +521,17 @@ impl BlockEntry {
 	}
 
 	pub fn insert_approval_entry(&mut self, entry: ApprovalEntry) -> &mut ApprovalEntry {
-		// First map one entry per candidate to the same key we will use in `approval_entries`.
-		// Key is (Validator_index, CandidateBitfield) that links the `ApprovalEntry` to the (K,V)
-		// entry in `candidate_entry.messages`.
+		// Link every claimed candidate to the key we will use in `approval_entries`.
+		// Key is (Validator_index, CandidateBitfield). Assignments of one validator may overlap,
+		// so a candidate can be linked to more than one of them.
 		for claimed_candidate_index in entry.assignment_claimed_candidates.iter_ones() {
 			match self.candidates.get_mut(claimed_candidate_index) {
 				Some(candidate_entry) => {
 					candidate_entry
 						.assignments
 						.entry(entry.validator_index())
-						.or_insert(entry.assignment_claimed_candidates.clone());
+						.or_default()
+						.insert(entry.assignment_claimed_candidates.clone());
 				},
 				None => {
 					// This should never happen, but if it happens, it means the subsystem is
@@ -578,10 +579,10 @@ impl BlockEntry {
 			.candidate_indices
 			.iter_ones()
 			.filter_map(|candidate_index| {
-				self.candidates.get_mut(candidate_index).map_or(None, |candidate_entry| {
-					candidate_entry.assignments.get(&approval.validator).cloned()
-				})
+				self.candidates.get(candidate_index)?.assignments.get(&approval.validator)
 			})
+			.flatten()
+			.cloned()
 			.collect();
 
 		// Mark the vote in all approval entries
@@ -622,8 +623,10 @@ impl BlockEntry {
 			candidate_entry
 				.assignments
 				.iter()
-				.filter_map(|(validator, assignment_bitfield)| {
-					self.approval_entries.get(&(*validator, assignment_bitfield.clone()))
+				.flat_map(|(validator, assignment_bitfields)| {
+					assignment_bitfields.iter().filter_map(|assignment_bitfield| {
+						self.approval_entries.get(&(*validator, assignment_bitfield.clone()))
+					})
 				})
 				.flat_map(|approval_entry| {
 					approval_entry
@@ -649,9 +652,9 @@ impl BlockEntry {
 // if it is included by multiple blocks - this is likely the case when there are forks.
 #[derive(Debug, Default)]
 struct CandidateEntry {
-	// The value represents part of the lookup key in `approval_entries` to fetch the assignment
+	// The values represent part of the lookup keys in `approval_entries` to fetch the assignments
 	// and existing votes.
-	assignments: HashMap<ValidatorIndex, CandidateBitfield>,
+	assignments: HashMap<ValidatorIndex, HashSet<CandidateBitfield>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
