@@ -6,6 +6,8 @@ doc:
 
     `WeightsPerClass::max_extrinsic` now bounds everything `CheckWeight` books for one extrinsic before dispatch, base weight included. The builder no longer subtracts `base_extrinsic` when it derives it, so the same extrinsics are valid as before.
 
+    `DynamicMaxBlockWeight` of `cumulus-pallet-parachain-system`, the bridge integrity checks and the weight cap of `pallet-revive` for Ethereum transactions use the same pre-dispatch weight.
+
     What to do:
     - Add `decode_extrinsic` to your `ExtensionsWeightInfo` by benchmarking `frame_system_extensions` again. It has no default.
     - If the runtime has a call that holds a list of calls, such as `utility.batch`, return it from `frame_system_benchmarking::Config::batch_call`.
@@ -28,6 +30,10 @@ crates:
 - name: pallet-transaction-payment
   bump: patch
 - name: pallet-revive
+  bump: patch
+- name: cumulus-pallet-parachain-system
+  bump: patch
+- name: bridge-runtime-common
   bump: patch
 - name: pallet-bulletin-transaction-storage
   bump: minor

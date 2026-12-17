@@ -3007,8 +3007,13 @@ impl<T: Config> Pallet<T> {
 		// replace the weight passed in the transaction with the dry_run result
 		call_info.call.set_weight_limit(dry_run.weight_required);
 
-		// we notify the wallet that the tx would not fit
-		let total_weight = T::FeeInfo::dispatch_info(&call_info.call).total_weight();
+		// we notify the wallet that the tx would not fit, with the weight `CheckWeight` compares
+		// with the maximum extrinsic weight
+		let total_weight = frame_system::extrinsic_pre_dispatch_weight::<T>(
+			&T::BlockWeights::get(),
+			&T::FeeInfo::dispatch_info(&call_info.call),
+			call_info.encoded_len as usize,
+		);
 		let max_weight = Self::evm_max_extrinsic_weight();
 		if total_weight.any_gt(max_weight) {
 			log::debug!(target: LOG_TARGET, "Transaction weight estimate exceeds extrinsic maximum: \
