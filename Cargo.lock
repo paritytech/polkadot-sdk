@@ -10442,6 +10442,88 @@ dependencies = [
 ]
 
 [[package]]
+name = "indiv-precompile-fixtures"
+version = "0.1.0"
+dependencies = [
+ "array-bytes 6.2.2",
+]
+
+[[package]]
+name = "indiv-precompile-nft-claims"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-nft-claims",
+ "indiv-pallet-scarcity",
+ "indiv-precompile-fixtures",
+ "indiv-precompile-scarcity",
+ "indiv-precompile-support",
+ "indiv-support",
+ "pallet-balances",
+ "pallet-revive",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+]
+
+[[package]]
+name = "indiv-precompile-personhood"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "hex-literal",
+ "indiv-pallet-alias-accounts",
+ "indiv-pallet-members-subscriber",
+ "indiv-precompile-fixtures",
+ "indiv-precompile-support",
+ "indiv-support",
+ "log",
+ "pallet-assets",
+ "pallet-balances",
+ "pallet-revive",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 28.0.0",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "verifiable 0.4.1",
+]
+
+[[package]]
+name = "indiv-precompile-scarcity"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-scarcity",
+ "indiv-precompile-fixtures",
+ "indiv-precompile-support",
+ "log",
+ "pallet-balances",
+ "pallet-revive",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+]
+
+[[package]]
+name = "indiv-precompile-support"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "pallet-balances",
+ "pallet-revive",
+ "sp-runtime 31.0.1",
+]
+
+[[package]]
 name = "indiv-support"
 version = "0.1.0"
 dependencies = [

@@ -430,6 +430,11 @@ members = [
 	"substrate/frame/individuality/pallets/resources",
 	"substrate/frame/individuality/pallets/scarcity",
 	"substrate/frame/individuality/pallets/score",
+	"substrate/frame/individuality/precompiles/fixtures",
+	"substrate/frame/individuality/precompiles/nft-claims",
+	"substrate/frame/individuality/precompiles/personhood",
+	"substrate/frame/individuality/precompiles/scarcity",
+	"substrate/frame/individuality/precompiles/support",
 	"substrate/frame/individuality/support",
 	"substrate/frame/insecure-randomness-collective-flip",
 	"substrate/frame/lottery",
@@ -973,6 +978,11 @@ indiv-pallet-relay-randomness = { path = "substrate/frame/individuality/pallets/
 indiv-pallet-resources = { path = "substrate/frame/individuality/pallets/resources", default-features = false }
 indiv-pallet-scarcity = { path = "substrate/frame/individuality/pallets/scarcity", default-features = false }
 indiv-pallet-score = { path = "substrate/frame/individuality/pallets/score", default-features = false }
+indiv-precompile-fixtures = { path = "substrate/frame/individuality/precompiles/fixtures", default-features = false }
+indiv-precompile-nft-claims = { path = "substrate/frame/individuality/precompiles/nft-claims", default-features = false }
+indiv-precompile-personhood = { path = "substrate/frame/individuality/precompiles/personhood", default-features = false }
+indiv-precompile-scarcity = { path = "substrate/frame/individuality/precompiles/scarcity", default-features = false }
+indiv-precompile-support = { path = "substrate/frame/individuality/precompiles/support", default-features = false }
 indiv-support = { path = "substrate/frame/individuality/support", default-features = false }
 integer-sqrt = { version = "0.1.2" }
 ip_network = { version = "0.4.1" }
