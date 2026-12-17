@@ -447,8 +447,8 @@ mod test {
 		evm::*,
 		test_utils::*,
 		tests::{
-			Address, ExtBuilder, RuntimeCall, RuntimeOrigin, SignedExtra, Test, TestSigner,
-			UncheckedExtrinsic,
+			Address, ExtBuilder, ExtrinsicByteWeight, RuntimeCall, RuntimeOrigin, SignedExtra,
+			Test, TestSigner, UncheckedExtrinsic,
 		},
 	};
 	use frame_support::traits::fungible::Mutate;
@@ -475,6 +475,7 @@ mod test {
 	struct UncheckedExtrinsicBuilder {
 		tx: GenericTransaction,
 		before_validate: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+		after_prepare: Option<std::sync::Arc<dyn Fn(&RuntimeCall, usize) + Send + Sync>>,
 		dry_run: Option<EthTransactInfo<BalanceOf<Test>>>,
 	}
 
@@ -488,6 +489,7 @@ mod test {
 					..Default::default()
 				},
 				before_validate: None,
+				after_prepare: None,
 				dry_run: None,
 			}
 		}
@@ -557,6 +559,15 @@ mod test {
 			self
 		}
 
+		/// Set a function to run after `prepare`, with the call and the encoded length.
+		fn after_prepare(
+			mut self,
+			f: impl Fn(&RuntimeCall, usize) + Send + Sync + 'static,
+		) -> Self {
+			self.after_prepare = Some(std::sync::Arc::new(f));
+			self
+		}
+
 		fn check(
 			self,
 		) -> Result<
@@ -577,7 +588,8 @@ mod test {
 			ExtBuilder::default().build().execute_with(|| self.estimate_gas());
 			ExtBuilder::default().build().execute_with(|| {
 				f(&mut self.tx);
-				let UncheckedExtrinsicBuilder { tx, before_validate, .. } = self.clone();
+				let UncheckedExtrinsicBuilder { tx, before_validate, after_prepare, .. } =
+					self.clone();
 
 				// Fund the account.
 				let account = Account::default();
@@ -605,6 +617,7 @@ mod test {
 					encoded_len,
 					0,
 				)?;
+				after_prepare.map(|f| f(&result.function, encoded_len));
 
 				Ok((
 					encoded_len as u32,
@@ -837,6 +850,94 @@ mod test {
 		});
 	}
 
+	/// The weight booked in the normal class after `prepare`, the pre-dispatch weight that
+	/// `CheckWeight` checks, and the decode weight, for the transaction of `builder` with a
+	/// non-zero decode weight.
+	fn booked_weight_with_decode_weight(
+		builder: UncheckedExtrinsicBuilder,
+	) -> (Weight, Weight, Weight) {
+		ExtrinsicByteWeight::set(Weight::from_parts(1_000, 1));
+		let weights = std::sync::Arc::new(std::sync::Mutex::new(None));
+		let recorded = weights.clone();
+		builder
+			.after_prepare(move |call, encoded_len| {
+				let booked = *frame_system::Pallet::<Test>::block_weight()
+					.get(frame_support::dispatch::DispatchClass::Normal);
+				let pre_dispatch = frame_system::extrinsic_pre_dispatch_weight::<Test>(
+					&<Test as frame_system::Config>::BlockWeights::get(),
+					&call.get_dispatch_info(),
+					encoded_len,
+				);
+				let decode = frame_system::Pallet::<Test>::decode_extrinsic_weight(encoded_len);
+				*recorded.lock().unwrap() = Some((booked, pre_dispatch, decode));
+			})
+			.check()
+			.unwrap();
+		let weights = weights.lock().unwrap().take().unwrap();
+		assert!(weights.2.all_gt(Weight::zero()), "the decode weight is not zero");
+		weights
+	}
+
+	#[test]
+	fn eth_call_gives_the_decode_weight_back() {
+		let (booked, pre_dispatch, decode) = booked_weight_with_decode_weight(
+			UncheckedExtrinsicBuilder::call_with(H160::from([1u8; 20])),
+		);
+		assert_eq!(booked, pre_dispatch - decode);
+	}
+
+	#[test]
+	fn eth_instantiate_gives_the_decode_weight_back() {
+		let (code, _) = compile_module("dummy").unwrap();
+		let (booked, pre_dispatch, decode) = booked_weight_with_decode_weight(
+			UncheckedExtrinsicBuilder::instantiate_with(code, vec![]),
+		);
+		assert_eq!(booked, pre_dispatch - decode);
+	}
+
+	#[test]
+	fn eth_substrate_call_keeps_the_decode_weight() {
+		let remark: CallOf<Test> =
+			frame_system::Call::remark { remark: b"Hello, world!".to_vec() }.into();
+		let (booked, pre_dispatch, _) = booked_weight_with_decode_weight(
+			UncheckedExtrinsicBuilder::call_with(RUNTIME_PALLETS_ADDR).data(remark.encode()),
+		);
+		assert_eq!(booked, pre_dispatch);
+	}
+
+	/// The fee of an eth transaction still covers the decode weight, and the gas estimate covers
+	/// that fee.
+	#[test]
+	fn eth_fee_and_pre_dispatch_weight_include_the_decode_weight() {
+		ExtrinsicByteWeight::set(Weight::from_parts(1_000, 1));
+		let builder = UncheckedExtrinsicBuilder::call_with(H160::from([1u8; 20]));
+		let (encoded_len, call, _, _, _, signed_transaction) = builder.check().unwrap();
+
+		ExtBuilder::default().build().execute_with(|| {
+			let decode =
+				frame_system::Pallet::<Test>::decode_extrinsic_weight(encoded_len as usize);
+			assert!(decode.all_gt(Weight::zero()));
+
+			let base_extrinsic = <Test as frame_system::Config>::BlockWeights::get()
+				.get(frame_support::dispatch::DispatchClass::Normal)
+				.base_extrinsic;
+			assert_eq!(
+				<Test as Config>::FeeInfo::fixed_fee(encoded_len),
+				<Test as Config>::FeeInfo::weight_to_fee(&(base_extrinsic + decode)) +
+					<Test as Config>::FeeInfo::length_to_fee(encoded_len),
+			);
+
+			let info = <Test as Config>::FeeInfo::dispatch_info(&call);
+			let without_decode =
+				info.total_weight() + base_extrinsic + Weight::from_parts(0, encoded_len.into());
+			assert_eq!(
+				Pallet::<Test>::eth_pre_dispatch_weight(signed_transaction.signed_payload())
+					.unwrap(),
+				without_decode + decode,
+			);
+		});
+	}
+
 	#[test]
 	fn check_transaction_tip() {
 		let (code, _) = compile_module("dummy").unwrap();
@@ -850,7 +951,7 @@ mod test {
 				}))
 				.unwrap();
 
-		assert_eq!(U256::from(extra.1.tip()), 0u32.into());
+		assert_eq!(U256::from(extra.2.tip()), 0u32.into());
 	}
 
 	#[test]
@@ -960,6 +1061,7 @@ mod test {
 		let unchecked_extrinsic_builder = UncheckedExtrinsicBuilder {
 			tx: generic_transaction,
 			before_validate: None,
+			after_prepare: None,
 			dry_run: None,
 		};
 

@@ -17,6 +17,8 @@ doc:
     Tests on `frame_system::config_preludes::TestDefaultConfig` are not affected: its `TestExtensionsWeight` has no decoding weight.
 
     On Bulletin, `ValidateAuthorizedCalls` gives the decode weight back for an extrinsic whose call is one data blob (`store`, `store_with_cid_config`, `promote`, `promote_v2`), since such an extrinsic decodes as a copy. A runtime adds `pallet_bulletin_hop_promotion::PromotionLeaves` to the leaf validators of that extension, which has to come after `CheckWeight`.
+
+    For an Ethereum transaction, `pallet_revive::evm::tx_extension::SetOrigin` gives back the decode weight of an `eth_call` or `eth_instantiate_with_code`, since `eth_transact` decodes as a copy of its payload. An `eth_substrate_call` keeps it, because its runtime call is decoded from the payload. `SetOrigin` has to come after `CheckWeight` in the extension of `EthExtra::get_eth_extension`, as it does in the SDK runtimes. The fee of an Ethereum transaction still includes the decode weight.
 - audience: Runtime User
   description: |-
     The base fee of a transaction grows with its encoded length.

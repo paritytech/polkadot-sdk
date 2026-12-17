@@ -17,22 +17,31 @@
 
 //! Contains transaction extensions needed for ethereum compatability.
 
-use crate::{Config, Origin, OriginFor};
+use crate::{CallOf, Config, Origin, OriginFor};
 use codec::{Decode, DecodeWithMemTracking, Encode};
+use core::borrow::Borrow;
 use frame_support::{
 	DebugNoBound, DefaultNoBound,
-	pallet_prelude::{InvalidTransaction, TransactionSource},
+	dispatch::DispatchInfo,
+	pallet_prelude::{InvalidTransaction, TransactionSource, TransactionValidityError},
+	traits::IsSubType,
 };
 use scale_info::TypeInfo;
 use sp_runtime::{
-	Weight, impl_tx_ext_default,
-	traits::{DispatchInfoOf, TransactionExtension, ValidateResult},
+	Weight,
+	traits::{DispatchInfoOf, Dispatchable, TransactionExtension, ValidateResult},
 };
 
 /// An extension that sets the origin to [`Origin::EthTransaction`] in case it originated from an
 /// eth transaction.
 ///
 /// This extension needs to be put behind any other extension that relies on a signed origin.
+///
+/// An eth transaction is an `eth_transact` extrinsic, whose payload decodes as a copy of bytes.
+/// For an `eth_call` or `eth_instantiate_with_code`, `prepare` gives back the decode weight that
+/// [`frame_system::CheckWeight`] booked for the length of the extrinsic, so this extension has to
+/// come after `CheckWeight`. An `eth_substrate_call` keeps it: its runtime call is decoded from the
+/// payload, and that call can hold nested calls.
 #[derive(
 	Encode,
 	Decode,
@@ -63,7 +72,7 @@ impl<T: Config + Send + Sync> SetOrigin<T> {
 
 impl<Call, T> TransactionExtension<Call> for SetOrigin<T>
 where
-	Call: sp_runtime::traits::Dispatchable<RuntimeOrigin = OriginFor<T>>,
+	Call: Dispatchable<RuntimeOrigin = OriginFor<T>, Info = DispatchInfo> + Borrow<CallOf<T>>,
 	T: Config + Send + Sync,
 	OriginFor<T>: From<Origin<T>>,
 {
@@ -96,5 +105,24 @@ where
 		Ok((Default::default(), Default::default(), origin))
 	}
 
-	impl_tx_ext_default!(Call; prepare);
+	fn prepare(
+		self,
+		_val: Self::Val,
+		_origin: &OriginFor<T>,
+		call: &Call,
+		info: &DispatchInfoOf<Call>,
+		len: usize,
+	) -> Result<Self::Pre, TransactionValidityError> {
+		let decodes_as_copy = matches!(
+			call.borrow().is_sub_type(),
+			Some(crate::Call::eth_call { .. } | crate::Call::eth_instantiate_with_code { .. })
+		);
+		if self.is_eth_transaction && decodes_as_copy {
+			let decode_weight = frame_system::Pallet::<T>::decode_extrinsic_weight(len);
+			frame_system::BlockWeight::<T>::mutate(|weight| {
+				weight.reduce(decode_weight, info.class)
+			});
+		}
+		Ok(())
+	}
 }
