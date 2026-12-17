@@ -9,8 +9,7 @@ doc:
         collection is refunded to a distinct account.
       - `pay_tips`: every tip is paid to a distinct account that the transfer creates.
 
-      Runtimes should regenerate the weights of `pallet_nfts` to get the new weights of `destroy`
-      and `pay_tips`.
+      Runtimes should regenerate the weights of `pallet_nfts` to get the new weights.
 
 crates:
   - name: pallet-nfts
