@@ -1,0 +1,12 @@
+title: Make `with_weight` and `sudo_unchecked_weight` always `Operational`
+doc:
+- audience: [Runtime Dev, Runtime User]
+  description: |-
+    `pallet_utility::with_weight` and `pallet_sudo::sudo_unchecked_weight` take their weight from
+    the `weight` argument. Both calls are now always of the `Operational` dispatch class, whatever
+    the class of the inner call.
+crates:
+- name: pallet-utility
+  bump: patch
+- name: pallet-sudo
+  bump: patch
