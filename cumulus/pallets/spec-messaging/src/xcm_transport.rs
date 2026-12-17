@@ -306,7 +306,7 @@ impl<T: Config, ChannelInfo, VersionWrapper, Price> InspectMessageQueues
 		// Earlier sends still count against channel credit after their payloads are cleared.
 		if Pallet::<T>::has_pending_sends() {
 			for (stream, frontier) in Pallet::<T>::pending_frontiers() {
-				crate::OutboundFrontier::<T>::insert(stream, frontier);
+				Pallet::<T>::store_frontier(stream, &frontier);
 			}
 		}
 		Pallet::<T>::drain_outbound_messages();

@@ -198,6 +198,11 @@ pub mod pallet {
 	pub type OutboundMessages<T: Config> =
 		StorageMap<_, Twox64Concat, StreamId, Vec<Vec<u8>>, ValueQuery>;
 
+	/// Count uncommitted leaves without rereading the growing payload vector.
+	#[pallet::storage]
+	pub(super) type PendingLeafCount<T: Config> =
+		StorageMap<_, Twox64Concat, StreamId, u64, ValueQuery>;
+
 	/// Ordinary sends this block, across all streams.
 	#[pallet::storage]
 	pub type SendsThisBlock<T: Config> = StorageValue<_, u32, ValueQuery>;
@@ -1152,6 +1157,11 @@ impl<T: Config> Pallet<T> {
 		})
 	}
 
+	fn store_frontier(stream: StreamId, frontier: &MmrFrontier) {
+		OutboundFrontier::<T>::insert(stream, frontier);
+		PendingLeafCount::<T>::remove(stream);
+	}
+
 	fn has_pending_sends() -> bool {
 		let now = frame_system::Pallet::<T>::block_number();
 		RolledOver::<T>::get().is_some_and(|(at, _)| at == now) && !BlockStreamsRoot::<T>::exists()
@@ -1173,8 +1183,9 @@ impl<T: Config> Pallet<T> {
 	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
 		ensure!(payload.len() <= MAX_SPECULATIVE_MESSAGE_LEN as usize, Error::<T>::MessageTooBig);
 		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
-		let index = OutboundMessages::<T>::decode_len(stream).unwrap_or(0) as u64;
+		let index = PendingLeafCount::<T>::get(stream);
 		OutboundMessages::<T>::append(stream, payload);
+		PendingLeafCount::<T>::insert(stream, index + 1);
 
 		Ok(MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + index))
 	}
@@ -1196,7 +1207,7 @@ impl<T: Config> Pallet<T> {
 
 		// Archives keep these sends even if the trie update fails, so their positions stay used.
 		for (stream, frontier) in &touched {
-			OutboundFrontier::<T>::insert(stream, frontier);
+			Self::store_frontier(*stream, frontier);
 		}
 		let roots = touched.iter().map(|(stream, frontier)| (*stream, frontier.root().0));
 		let root = match Self::fold_into_tree(roots) {
@@ -1275,7 +1286,7 @@ impl<T: Config> Pallet<T> {
 	/// once per block, so only the stream's first send of the block pays for the fold.
 	pub fn send_weight(channel: OutChannelId, data_len: u32) -> Weight {
 		let send = T::WeightInfo::send(data_len);
-		if Self::has_pending_sends() && OutboundMessages::<T>::contains_key(channel.data_stream()) {
+		if Self::has_pending_sends() && PendingLeafCount::<T>::contains_key(channel.data_stream()) {
 			send
 		} else {
 			send.saturating_add(commit_weight::<T>(1, 0))
@@ -1461,13 +1472,9 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn sent_count(stream: StreamId) -> u64 {
-		// Before roll-over, reading the payload count would prove the entire previous batch.
-		let pending = if Self::has_pending_sends() {
-			OutboundMessages::<T>::decode_len(stream).unwrap_or(0)
-		} else {
-			0
-		};
-		OutboundFrontier::<T>::get(stream).leaf_count() + pending as u64
+		let pending =
+			if Self::has_pending_sends() { PendingLeafCount::<T>::get(stream) } else { 0 };
+		OutboundFrontier::<T>::get(stream).leaf_count() + pending
 	}
 
 	fn admit_register_read(

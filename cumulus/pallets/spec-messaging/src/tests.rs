@@ -222,6 +222,32 @@ fn oversized_leaves_are_rejected() {
 }
 
 #[test]
+fn interleaved_sends_keep_their_positions_across_rollback_and_finalization() {
+	new_test_ext().execute_with(|| {
+		let (a, b) = (stream(0), stream(1));
+		for (s, pos) in [(a, 0), (b, 0), (a, 1)] {
+			assert_eq!(SpecMessaging::append_to_stream(s, vec![42]), Ok(MessagePosition(pos)));
+		}
+		sp_io::storage::start_transaction();
+		assert_eq!(SpecMessaging::append_to_stream(b, vec![44]), Ok(MessagePosition(1)));
+		sp_io::storage::rollback_transaction();
+		assert_eq!(SpecMessaging::sent_count(a), 2);
+		assert_eq!(SpecMessaging::sent_count(b), 1);
+		assert_eq!(SpecMessaging::append_to_stream(b, vec![43]), Ok(MessagePosition(1)));
+		SpecMessaging::on_finalize(1);
+		assert_eq!(
+			read_streams_root(&System::digest()),
+			Some(expected_root(&[(a, &[&[42], &[42]]), (b, &[&[42], &[43]])]))
+		);
+		assert!(PendingLeafCount::<Test>::iter_keys().next().is_none());
+		assert_eq!(sent_on(b), vec![vec![42], vec![43]]);
+		System::initialize(&2, &Default::default(), &Default::default());
+		assert_eq!(SpecMessaging::append_to_stream(b, vec![45]), Ok(MessagePosition(2)));
+		assert_eq!(SpecMessaging::sent_count(a), 2);
+	});
+}
+
+#[test]
 fn one_stream_can_use_the_whole_ordinary_send_quota() {
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
@@ -335,6 +361,7 @@ fn a_missing_tree_node_commits_no_root_and_keeps_the_sends() {
 		SpecMessaging::append_to_stream(stream(0), b"b".to_vec()).unwrap();
 		assert_eq!(SpecMessaging::commit_streams_root(), None);
 		assert_eq!(sent_on(stream(0)), vec![b"b".to_vec()]);
+		assert!(!PendingLeafCount::<Test>::contains_key(stream(0)));
 		assert_eq!(read_streams_root(&System::digest()), None);
 		assert_eq!(TreeRoot::<Test>::get(), entry);
 		assert_eq!(TreeNodes::<Test>::iter().collect::<Vec<_>>(), nodes);
@@ -2489,6 +2516,7 @@ fn check_saturated_block(ordinary_first: bool) {
 		);
 		SpecMessaging::commit_streams_root();
 		assert_eq!(SendsThisBlock::<Test>::get(), MaxSendsPerBlock::get());
+		assert!(PendingLeafCount::<Test>::iter_keys().next().is_none());
 		assert!(PendingRegisterPublishes::<Test>::get().is_empty());
 		assert_eq!(
 			SpecMessaging::outbound_messages(),
@@ -2901,6 +2929,7 @@ mod xcm_layer {
 			Router::clear_messages();
 			assert!(Router::get_messages().is_empty());
 			assert_eq!(SpecMessaging::sent_count(xcm_out().data_stream()), 1);
+			assert!(!PendingLeafCount::<Test>::contains_key(xcm_out().data_stream()));
 		});
 	}
 
