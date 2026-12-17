@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797509402716,
+  "lastUpdate": 1797515727496,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "OmarAbdulla7@hotmail.com",
-            "name": "Omar",
-            "username": "0xOmarA"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "b018f456e08863df9e2d0742e577ebbc29f0fb24",
-          "message": "[pallet-revive] Version Trivial Runtime API Functions (#12447)\n\n# Description\n\nThis PR versions all of the runtime API functions in pallet-revive which\nhave a trivial interface and therefore doesn't require us to add a lot\nof new wire types or move too many things around. Any runtime API\nfunction which required a complex wire type to be defined for it is\nintentionally not versioned in this PR.\n\nThe following checklist shows all of the runtime API functions we have\nin pallet-revive. The checked-off functions are the ones which have been\nversioned in this PR (plus the `trace_block` function which was\nversioned in #12244).\n\n- [ ] `eth_block`\n- [x] `eth_block_hash`\n- [x] `eth_receipt_data`\n- [x] `balance`\n- [x] `block_author`\n- [x] `block_gas_limit`\n- [x] `max_extrinsic_weight_in_gas`\n- [x] `gas_price`\n- [x] `nonce`\n- [x] `address`\n- [ ] `eth_transact`\n- [ ] `eth_transact_with_config`\n- [ ] `eth_estimate_gas`\n- [x] `eth_pre_dispatch_weight`\n- [ ] `call`\n- [ ] `instantiate`\n- [x] `upload_code`\n- [x] `get_storage_var_key`\n- [x] `get_storage`\n- [x] `trace_block`\n- [x] `trace_tx`\n- [ ] `trace_call`\n- [ ] `trace_call_with_config`\n- [x] `runtime_pallets_address`\n- [x] `code`\n- [x] `account_id`\n- [x] `new_balance_with_dust`\n\nMost notably is that all of the functions which make use of\n`GenericTransaction` or of `Block` have not been versioned yet. This is\nplanned in an upcoming PR.\n\nAlso, this PR adds a `GUIDE.md` file into the `pallet-revive-types`\ncrate which serves as a guide on how versioning can be done. This file\nwas written such that it can be consumed by us or by agents to do all of\nthe mechanical work needed to version any runtime API function. It\ncurrently contains a guide on how to version an unversioned runtime API\nfunction and I'm planning on adding a section on updating a versioned\nruntime API function in the future.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-01T17:09:47Z",
-          "tree_id": "e71c7e4a2c4b59da14f58ef78e17bb81128041f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b018f456e08863df9e2d0742e577ebbc29f0fb24"
-        },
-        "date": 1782932671466,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13740958886666668,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.147939273500002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.11490229649999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marios@parity.io",
+            "name": "Marios",
+            "username": "mchristou"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d06d7b6909ed0b1614a61478091c0aad4c915538",
+          "message": "cumulus: don't crash the slot-based collator when the PoV parent is pruned (#14313)\n\nIf the validation code hash could not be fetched at the PoV parent, the\nslot-based block builder returned\nan error. The builder task is essential, so that error shut down the\nwhole node.\n\n  We hit this on Westend para 1111 (Asset Hub Next) on 2026-12-14:\n\n  1. A collator restarted with its relay chain about 90 blocks behind.\n2. Before it caught up, it built two blocks on its outdated head. Those\nblocks were on a fork the rest of\n  the network never used.\n3. A second later it caught up, finality moved past that fork, and the\nfork was pruned.\n4. The next core in the same slot tried to build on top of the pruned\nblock, the code-hash lookup failed,\n  and the node shut down.\n\nThe builder now logs a warning and skips the core instead. The remaining\ncores in that slot only resubmit,\nand the next slot builds from the new best block. That lookup was the\nonly error exit in\n`build_collation_parts_for_core`, so the function now returns `Option`\nand the core loop no longer has an\n  exit path for it.",
+          "timestamp": "2026-12-17T12:13:30Z",
+          "tree_id": "b50bf70eed461cc20bbee4f374424924fbef2442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d06d7b6909ed0b1614a61478091c0aad4c915538"
+        },
+        "date": 1797515685740,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.081954972266669,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12504604086666668,
             "unit": "seconds"
           }
         ]
