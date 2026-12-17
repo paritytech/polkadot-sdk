@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797514612056,
+  "lastUpdate": 1797522055890,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163079,6 +163079,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2826160111,
             "range": "± 21695881",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "58934981+formerlybolajahmad@users.noreply.github.com",
+            "name": "Ahmad Bolaji",
+            "username": "formerlybolajahmad"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4dce29adbc35c33d9b9f1f9804653900ab3ecb62",
+          "message": "collator-selection: don't let set_invulnerables empty the collator set (#14176)\n\nPart of #14175.\n\n## Description\n\n`pallet_collator_selection::set_invulnerables` refuses an empty list\nunless the candidate list alone can meet `MinEligibleCollators`. It runs\nthat check on the raw input, before it drops accounts that have no\nregistered session keys.\n\nA list made up only of such accounts passes the check and is then\nfiltered to nothing. The call returns `Ok`, only\n`InvalidInvulnerableSkipped` events are emitted, and `Invulnerables` is\nstored as empty. This is the state the guard exists to prevent. With no\ncandidates (or `DesiredCandidates = 0`), `assemble_collators` returns an\nempty set, `new_session` returns `Some(vec![])`, and two sessions later\nthe session validator set is empty.\n\nOnly `UpdateOrigin` can trigger this, so it is a hardening fix and not\nremotely exploitable. Every runtime in this repo sets\n`MinEligibleCollators = 4`, so the guard is meant to hold.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n    * Maintainers can also add labels manually\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>",
+          "timestamp": "2026-12-17T14:20:16Z",
+          "tree_id": "b69973bbaf1b6325e7a3ac781d9f6c13e6e38a25",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4dce29adbc35c33d9b9f1f9804653900ab3ecb62"
+        },
+        "date": 1797522015351,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19952740,
+            "range": "± 178406",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20485280,
+            "range": "± 97899",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21762732,
+            "range": "± 126388",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26024446,
+            "range": "± 147073",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 59326218,
+            "range": "± 681059",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 363192829,
+            "range": "± 2437202",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2915315085,
+            "range": "± 116849848",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17238027,
+            "range": "± 59499",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17447065,
+            "range": "± 73688",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18065482,
+            "range": "± 136242",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22794867,
+            "range": "± 112341",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62175228,
+            "range": "± 780955",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 365503511,
+            "range": "± 3878837",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2821766238,
+            "range": "± 23670014",
             "unit": "ns/iter"
           }
         ]
