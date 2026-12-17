@@ -37,6 +37,50 @@ pub(super) async fn batch_positions(
 	Ok(start..end)
 }
 
+/// The ids of the XCMs that `extrinsic` sent in `block`, if `block` holds it, in event order.
+pub(super) async fn sent_by(
+	block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>,
+	extrinsic: H256,
+) -> Result<Option<Vec<Vec<u8>>>, anyhow::Error> {
+	for xt in block.extrinsics().await?.iter() {
+		if xt.hash() != extrinsic {
+			continue;
+		}
+		let mut ids = Vec::new();
+		for event in xt.events().await?.iter() {
+			let event = event?;
+			if (event.pallet_name(), event.variant_name()) == ("PolkadotXcm", "Sent") {
+				let id = event.field_values()?.at("message_id").map(flatten);
+				ids.push(id.ok_or_else(|| anyhow!("send without id"))?);
+			}
+		}
+		anyhow::ensure!(!ids.is_empty(), "send extrinsic in block {:?} sent no XCM", block.hash());
+		return Ok(Some(ids));
+	}
+	Ok(None)
+}
+
+/// The block hash and sent ids on the chain from `head` down to just above `floor`, if a block
+/// there holds `extrinsic`. A send block can be abandoned and the extrinsic re-authored on another
+/// fork, so the extrinsic hash identifies the send.
+pub(super) async fn fork_send(
+	client: &OnlineClient<PolkadotConfig>,
+	mut head: H256,
+	floor: u32,
+	extrinsic: H256,
+) -> Result<Option<(H256, Vec<Vec<u8>>)>, anyhow::Error> {
+	loop {
+		let block = client.blocks().at(head).await?;
+		if block.number() <= floor {
+			return Ok(None);
+		}
+		if let Some(ids) = sent_by(&block, extrinsic).await? {
+			return Ok(Some((block.hash(), ids)));
+		}
+		head = block.header().parent_hash;
+	}
+}
+
 /// The ids among `ids` that `block` executed successfully from the sender's channel, in order.
 /// Any other outcome for a watched id is an error.
 pub(super) async fn delivered_ids(

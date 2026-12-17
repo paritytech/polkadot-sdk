@@ -95,12 +95,17 @@ async fn spec_msg_waits_for_a_withheld_sender_candidate() -> Result<(), anyhow::
 							let hash = H256::from(sp_crypto_hashing::blake2_256(&head));
 							match (para.map(|p| p as u32), event.variant_name()) {
 								(Some(SENDER), "CandidateBacked") => {
-									if let Some(fork_id) = fork_send(&sender, hash, floor, extrinsic).await? {
+									if let Some((_, ids)) =
+										fork_send(&sender, hash, floor, extrinsic).await?
+									{
+										let [fork_id] = ids.as_slice() else {
+											return Err(anyhow!("expected one send"));
+										};
 										log::info!(
 											"Relay #{number}: backed {SENDER} {hash:?} with the send as {:?}",
-											H256::from_slice(&fork_id),
+											H256::from_slice(fork_id),
 										);
-										fork_ids.insert(fork_id);
+										fork_ids.insert(fork_id.clone());
 										backed.insert(hash, number);
 									}
 								},
@@ -206,8 +211,11 @@ async fn spec_msg_waits_for_a_withheld_sender_candidate() -> Result<(), anyhow::
 		let canonical = async {
 			while let Some(block) = sender_blocks.next().await {
 				let block = block?;
-				if let Some(id) = sent_by(&block, extrinsic).await? {
-					return Ok((block.number(), id));
+				if let Some(ids) = sent_by(&block, extrinsic).await? {
+					let [id] = ids.as_slice() else {
+						return Err(anyhow!("expected one send"));
+					};
+					return Ok((block.number(), id.clone()));
 				}
 			}
 			Err(anyhow!("sender finality ended"))
@@ -252,48 +260,6 @@ async fn spec_msg_waits_for_a_withheld_sender_candidate() -> Result<(), anyhow::
 	let result = tokio::time::timeout(Duration::from_secs(900), test).await;
 	network.destroy().await?;
 	result.map_err(|_| anyhow!("withheld sender test exceeded 15 minutes"))?
-}
-
-/// The send's message id on the fork from `head` down to just above block `floor`, if a block
-/// there holds `extrinsic`. A withheld send block is abandoned and the signed extrinsic re-authored
-/// on another fork, so the extrinsic hash identifies the send.
-async fn fork_send(
-	client: &OnlineClient<PolkadotConfig>,
-	mut head: H256,
-	floor: u32,
-	extrinsic: H256,
-) -> Result<Option<Vec<u8>>, anyhow::Error> {
-	loop {
-		let block = client.blocks().at(head).await?;
-		if block.number() <= floor {
-			return Ok(None);
-		}
-		if let Some(id) = sent_by(&block, extrinsic).await? {
-			return Ok(Some(id));
-		}
-		head = block.header().parent_hash;
-	}
-}
-
-/// The id of the XCM that `extrinsic` sent in `block`, if `block` holds it.
-async fn sent_by(
-	block: &Block<PolkadotConfig, OnlineClient<PolkadotConfig>>,
-	extrinsic: H256,
-) -> Result<Option<Vec<u8>>, anyhow::Error> {
-	for xt in block.extrinsics().await?.iter() {
-		if xt.hash() != extrinsic {
-			continue;
-		}
-		for event in xt.events().await?.iter() {
-			let event = event?;
-			if (event.pallet_name(), event.variant_name()) == ("PolkadotXcm", "Sent") {
-				let id = event.field_values()?.at("message_id").map(flatten);
-				return Ok(Some(id.ok_or_else(|| anyhow!("send without id"))?));
-			}
-		}
-		return Err(anyhow!("send extrinsic in block {:?} sent no XCM", block.hash()));
-	}
-	Ok(None)
 }
 
 /// The longest the fork test sends traffic while waiting for a sender block to be reorged away:

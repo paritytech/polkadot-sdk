@@ -38,16 +38,16 @@ pub(super) async fn outage_and_follow(
 ) -> Result<(), anyhow::Error> {
 	let mut blocks = receiver.blocks().subscribe_finalized().await?;
 	let batch = batch_all((0..BACKLOG).map(|_| send_xcm_to(RECEIVER)).collect());
-	// Keep the receiver from draining the batch while the sender finalizes its message ids.
+	let start = sent_count(sender, 0).await?;
+	let end = start + BACKLOG;
+	let floor = finalized_number(sender).await?;
+	// Keep the receiver from draining the batch while it lands in a sender best block.
 	let destination = network.get_node(RECEIVER_COLLATOR)?;
 	destination.pause().await?;
-	let sent = submit_sudo(sender, batch, true).await;
+	let sent = submit_sudo_tracked(sender, batch, false).await;
 	destination.resume().await?;
-	let (hash, ids) = sent?;
-	anyhow::ensure!(ids.len() as u64 == BACKLOG, "incomplete outage batch");
-
-	let std::ops::Range { start, end } = batch_positions(sender, hash, &ids).await?;
-	log::info!("{SENDER} finalized leaves {start}..{end} at {hash:#x}");
+	let (first_hash, first_ids, extrinsic) = sent?;
+	anyhow::ensure!(first_ids.len() as u64 == BACKLOG, "incomplete outage batch");
 
 	// Pause once the receiver's best block consumed some: its node fetched the whole backlog.
 	let collator = network.get_node(SENDER_COLLATOR)?;
@@ -58,7 +58,8 @@ pub(super) async fn outage_and_follow(
 		tokio::time::sleep(Duration::from_secs(1)).await;
 	}
 	collator.pause().await?;
-	let mut processed = Vec::new();
+	let mut seen = Vec::new();
+	let mut last_consumed = start;
 	let follow = async {
 		let paused_at = inbound_count(receiver).await?;
 		anyhow::ensure!(
@@ -68,10 +69,10 @@ pub(super) async fn outage_and_follow(
 		log::info!("Paused {SENDER_COLLATOR} with leaves {paused_at}..{end} outstanding");
 		while let Some(block) = blocks.next().await {
 			let block = block?;
-			processed.extend(delivered_ids(&block, &ids).await?);
-			if processed.len() == ids.len() {
-				let consumed = inbound_count_at(receiver, block.hash()).await?;
-				anyhow::ensure!(consumed >= end, "finalized only {consumed} of {end} leaves");
+			let hash = block.hash();
+			seen.push(hash);
+			last_consumed = inbound_count_at(receiver, hash).await?;
+			if last_consumed >= end && queued_at(receiver, hash).await? == 0 {
 				return Ok((paused_at, block.number()));
 			}
 		}
@@ -79,12 +80,41 @@ pub(super) async fn outage_and_follow(
 	};
 	let followed = tokio::time::timeout(Duration::from_secs(240), follow).await;
 	collator.resume().await?;
-	let (paused_at, done) = followed.map_err(|_| {
-		anyhow!("{} of {BACKLOG} XCMs executed within 4 minutes of the outage", processed.len())
-	})??;
-	if processed != ids {
-		return Err(anyhow!("the backlog executed out of order"));
+	let (paused_at, done) = match followed {
+		Ok(result) => result?,
+		Err(_) => {
+			return Err(anyhow!(
+				"{RECEIVER} finalized consumption to {last_consumed} of {end} within 4 minutes of \
+				 the outage"
+			))
+		},
+	};
+	// Ids mix in block entropy across forks; the receiver only consumes relay-included roots, so
+	// the batch is identified on the sender's finalized chain after the outage.
+	let finalized_send = || async {
+		fork_send(sender, sender.blocks().at_latest().await?.hash(), floor, extrinsic).await
+	};
+	wait_for("the sender to finalize the outage batch", || async {
+		Ok(finalized_send().await?.is_some())
+	})
+	.await?;
+	let (hash, ids) = finalized_send().await?.ok_or_else(|| {
+		anyhow!("outage batch not on the sender's finalized chain above #{floor}")
+	})?;
+	anyhow::ensure!(ids.len() as u64 == BACKLOG, "incomplete outage batch");
+	anyhow::ensure!(
+		batch_positions(sender, hash, &ids).await? == (start..end),
+		"outage batch positions in {hash:#x} are not {start}..{end}"
+	);
+	log::info!("{SENDER} finalized leaves {start}..{end} in block {hash:#x}");
+	if hash != first_hash {
+		log::info!("{SENDER} batch moved from {first_hash:#x} to {hash:#x}");
 	}
+	let mut processed = Vec::new();
+	for h in &seen {
+		processed.extend(delivered_ids(&receiver.blocks().at(*h).await?, &ids).await?);
+	}
+	anyhow::ensure!(processed == ids, "the backlog executed out of order or incompletely");
 	log::info!(
 		"While {SENDER_COLLATOR} was paused, {RECEIVER} consumed leaves {paused_at}..{end} from \
 		 what its node held; all {BACKLOG} executed in order by block #{done}"
