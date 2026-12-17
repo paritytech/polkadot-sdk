@@ -1,0 +1,77 @@
+title: 'Introduce metering to operations of the ERC20 XCM transactor'
+doc:
+- audience: Runtime Dev
+  description: |-
+    An XCM that moves an ERC20 calls a smart contract. Benchmarks cannot know the weight of that
+    call. Until now the weigher charged a large fixed limit for each ERC20 up front and the
+    transactor reported the unused part as surplus.
+
+    XCM weight now has two parts:
+
+    - Instruction weight. It is benchmarked and paid up front, as before.
+    - Metered weight. It is the weight an asset transactor uses to call contracts. It is measured
+      while the call runs. The message pays only for what it uses.
+
+    How it works:
+
+    1. The weigher adds a metered weight reserve to a message that names a metered asset. The
+       reserve is the most metered weight the whole message can use. The barrier and the up-front
+       payment only see the instruction weight.
+    2. Before an instruction moves a metered asset, the executor buys a weight budget from the
+       fees register. If the fees cannot pay for all of it, the executor buys what they can pay
+       for.
+    3. The executor gives the budget to the asset transactor as a `WeightMeter`. The transactor
+       uses it as the gas limit of the contract call and records the weight used.
+    4. After the instruction, the executor refunds the unused budget to the fees register. Used
+       weight stays paid when the instruction fails.
+    5. At the end the message reports its instruction weight plus the metered weight it used.
+
+    The fees come from `PayFees`. A message has no budget before `PayFees`. A message that only
+    uses `BuyExecution` has no budget at all. A message that does not pay fees itself, such as one
+    run with `pallet_xcm::execute`, takes its budget from the reserve and its caller pays for the
+    used weight.
+
+    Trapped assets: no one pays for a contract call when a message ends. A metered asset left in
+    holding is trapped where it is and `pallet-xcm` records the claim as usual. `ClaimAsset` is
+    metered. For an ERC20 it reads the balance of the checking account and gives out the asset
+    only if the account holds it.
+
+    API changes:
+
+    - `TransactAsset`: the `*_with_surplus` methods are removed. The new `*_metered` methods take a
+      `WeightMeter`. `metered_weight_limit` returns the limit of one call for an asset.
+      `trap_asset` and `claim_trapped_asset` control where a trapped asset is kept. All new
+      methods have defaults, so a transactor without metered assets needs no change.
+    - `WeightBounds::metered_weight_reserve` returns the reserve of a message. The default is zero.
+    - `ClaimAssets::claim_assets_metered` is a claim that can use metered weight. The default
+      calls `claim_assets`.
+    - `xcm_builder::WithMeteredWeightReserve` wraps a weigher and adds the reserve.
+    - `ERC20Transactor` implements the metered methods. Its plain methods have no weight and fail
+      for an ERC20.
+- audience: Runtime User
+  description: |-
+    On Asset Hub Westend an XCM pays for the real weight of its ERC20 contract calls. It no longer
+    pays a large fixed weight for each ERC20.
+
+    - One ERC20 call can use at most `1_500_000_000` ref time and 128 KiB proof size. One message
+      can use at most four times that.
+    - Pay fees with `PayFees` before any instruction that moves an ERC20, for example
+      `[WithdrawAsset(fee), PayFees, WithdrawAsset(erc20), DepositAsset]`. The fees must also
+      cover the ERC20 calls. Unused fees stay in the fees register.
+    - A message that pays with `BuyExecution` cannot move ERC20s.
+    - With `pallet_xcm::execute`, `max_weight` must include the reserve of the message.
+    - The transfer extrinsics of `pallet-xcm` have a fixed weight and reject ERC20s.
+    - A trapped ERC20 stays in the ERC20 checking account. Claim it in a message that pays fees
+      first, or with `pallet_xcm::execute`.
+
+crates:
+- name: staging-xcm-executor
+  bump: major
+- name: staging-xcm-builder
+  bump: minor
+- name: pallet-xcm
+  bump: patch
+- name: assets-common
+  bump: patch
+- name: asset-hub-westend-runtime
+  bump: minor
