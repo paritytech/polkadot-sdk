@@ -16,9 +16,13 @@
 // limitations under the License.
 
 use sp_api::{
-	decl_runtime_apis, impl_runtime_apis, mock_impl_runtime_apis, ApiError, ApiExt, RuntimeApiInfo,
+	decl_runtime_apis, impl_runtime_apis, mock_impl_runtime_apis, ApiError, ApiExt, CallApiAt,
+	CallApiAtParams, CallContext, ConstructRuntimeApi, RuntimeApiInfo,
 };
+use sp_externalities::Extensions;
 use sp_runtime::traits::Block as BlockT;
+use sp_version::RuntimeVersion;
+use std::sync::Mutex;
 
 use substrate_test_runtime_client::runtime::{Block, Hash};
 
@@ -74,6 +78,12 @@ decl_runtime_apis! {
 		fn staging_one();
 	}
 
+	#[api_version(3)]
+	pub trait ApiWithMultipleRenames {
+		#[renamed("first_name", 2)]
+		#[renamed("second_name", 3)]
+		fn current_name();
+	}
 }
 
 impl_runtime_apis! {
@@ -133,6 +143,10 @@ impl_runtime_apis! {
 
 		#[cfg(feature = "enable-staging-api")]
 		fn staging_one() {}
+	}
+
+	impl self::ApiWithMultipleRenames<Block> for Runtime {
+		fn current_name() {}
 	}
 
 	impl sp_api::Core<Block> for Runtime {
@@ -375,4 +389,56 @@ fn runtime_api_metadata_matches_version_implemented() {
 			"staging_one",
 		],
 	);
+}
+
+/// Pretends to be a runtime implementing `version` of `ApiWithMultipleRenames` and records the name
+/// of the called function.
+struct RenameRecorder {
+	version: u32,
+	called: Mutex<Option<&'static str>>,
+}
+
+impl CallApiAt<Block> for RenameRecorder {
+	type StateBackend = <TestClient as CallApiAt<Block>>::StateBackend;
+
+	fn call_api_at(&self, params: CallApiAtParams<Block>) -> Result<Vec<u8>, ApiError> {
+		*self.called.lock().unwrap() = Some(params.function);
+		Ok(Vec::new())
+	}
+
+	fn runtime_version_at(&self, _: Hash, _: CallContext) -> Result<RuntimeVersion, ApiError> {
+		Ok(RuntimeVersion {
+			apis: vec![(<dyn ApiWithMultipleRenames<Block>>::ID, self.version)].into(),
+			..Default::default()
+		})
+	}
+
+	fn state_at(&self, _: Hash) -> Result<Self::StateBackend, ApiError> {
+		unimplemented!()
+	}
+
+	fn initialize_extensions(&self, _: Hash, _: &mut Extensions) -> Result<(), ApiError> {
+		Ok(())
+	}
+}
+
+#[test]
+fn multiple_renames_select_the_name_matching_the_runtime_version() {
+	for (version, expected) in [
+		(1, "ApiWithMultipleRenames_first_name"),
+		(2, "ApiWithMultipleRenames_second_name"),
+		(3, "ApiWithMultipleRenames_current_name"),
+	] {
+		let client = RenameRecorder { version, called: Default::default() };
+
+		RuntimeApi::construct_runtime_api(&client)
+			.current_name(Hash::default())
+			.unwrap();
+
+		assert_eq!(
+			client.called.into_inner().unwrap(),
+			Some(expected),
+			"runtime API version {version}"
+		);
+	}
 }
