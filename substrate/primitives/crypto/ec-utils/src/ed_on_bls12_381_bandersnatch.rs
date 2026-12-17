@@ -34,6 +34,12 @@
 //! validity or subgroup check on the result rejects it. The wire format
 //! stays byte-identical to `ArkScale<EdwardsAffine>`: no sentinel bit, no
 //! dedicated projective codec.
+//!
+//! In an MSM, the order of the additions decides if a `z = 0` point occurs, so
+//! the result would depend on the algorithm of the host. Thus the MSM host call
+//! first projects each base onto the prime-order subgroup
+//! (`utils::msm_te_projected`), where the formulas are complete. A base outside
+//! the prime-order subgroup contributes only its component in that subgroup.
 
 use crate::utils::{
 	self, invalid_projective_fallback, Error, HostcallResult, IntoAffineSafe, FAIL_MSG,
@@ -117,8 +123,9 @@ impl CurveHooks for HostHooks {
 /// When the projective result of a host call lands at `z = 0` (only reachable
 /// via non-subgroup inputs), the host returns `utils::Error::DegeneratePoint`
 /// instead of panicking, and the runtime-side `HostHooks` impl substitutes the
-/// all-zero projective point `(0, 0, 0, 0)`. See the module-level doc for the
-/// full contract.
+/// all-zero projective point `(0, 0, 0, 0)`. The MSM host call projects its
+/// bases onto the prime-order subgroup, so it does not land there. See the
+/// module-level doc for the full contract.
 #[runtime_interface]
 pub trait HostCalls {
 	/// Twisted Edwards multi scalar multiplication for *Ed-on-BLS12-381-Bandersnatch*.
@@ -132,7 +139,9 @@ pub trait HostCalls {
 		scalars: PassFatPointerAndRead<&[u8]>,
 		out: PassFatPointerAndWrite<&mut [u8]>,
 	) -> HostcallResult {
-		utils::msm_te::<ark_ed_on_bls12_381_bandersnatch::EdwardsConfig>(bases, scalars, out)
+		utils::msm_te_projected::<ark_ed_on_bls12_381_bandersnatch::EdwardsConfig>(
+			bases, scalars, out,
+		)
 	}
 
 	/// Twisted Edwards affine multiplication for *Ed-on-BLS12-381-Bandersnatch*.
@@ -159,7 +168,7 @@ mod tests {
 		CurveGroup,
 	};
 	use ark_ed_on_bls12_381_bandersnatch::{EdwardsConfig as RawConfig, Fq, Fr};
-	use ark_ff::{AdditiveGroup, MontFp, PrimeField, Zero};
+	use ark_ff::{AdditiveGroup, Field, MontFp, PrimeField, Zero};
 
 	#[test]
 	fn mul_works() {
@@ -169,6 +178,16 @@ mod tests {
 	#[test]
 	fn msm_works() {
 		msm_te_test::<EdwardsAffine, ark_ed_on_bls12_381_bandersnatch::EdwardsAffine>();
+	}
+
+	#[test]
+	fn off_curve_points_are_rejected() {
+		te_off_curve_test::<ark_ed_on_bls12_381_bandersnatch::EdwardsConfig>();
+	}
+
+	#[test]
+	fn projected_msm_matches_arkworks_for_subgroup_bases() {
+		assert_msm_matches_arkworks::<TEAffine<RawConfig>>(utils::msm_te_projected::<RawConfig>);
 	}
 
 	#[test]
@@ -347,40 +366,86 @@ mod tests {
 		);
 	}
 
+	/// `[scalar] Q`, where `Q` is the component of `point` in the prime-order subgroup.
+	/// One term of the serial reference for the MSM host call.
+	fn subgroup_component_mul(point: EdwardsAffine, scalar: Fr) -> TEProjective<RawConfig> {
+		let point = TEAffine::<RawConfig>::new_unchecked(point.x, point.y);
+		point.mul_by_cofactor() * (scalar * RawConfig::COFACTOR_INV)
+	}
+
 	#[test]
-	fn hwcd_exceptional_pair_msm_produces_all_zero() {
+	fn hwcd_exceptional_pair_msm_gives_sum_of_subgroup_components() {
 		use ark_ec::VariableBaseMSM;
 
 		let (a, b, _expected_sum) = exceptional_pair();
 
-		// msm([A, B], [2, 1]) = 2*A + B, but internally pippenger will
-		// compute A+B which hits the exceptional case.
+		// Pippenger computes A+B, which is the exceptional case. The host call first
+		// projects the bases onto the prime-order subgroup, where it cannot occur.
 		let bases = vec![a, b];
 		let scalars = vec![Fr::from(2u64), Fr::from(1u64)];
-		let result = EdwardsProjective::msm(&bases, &scalars).unwrap();
+		let result = EdwardsProjective::msm(&bases, &scalars).unwrap().into_affine();
 
-		assert_eq!(
-			result,
-			invalid_projective_fallback::<EdwardsConfig>(),
-			"msm([A, B], [2, 1]) must produce invalid projective fallback"
-		);
+		let expected =
+			subgroup_component_mul(a, scalars[0]) + subgroup_component_mul(b, scalars[1]);
+		assert_eq!(result.xy(), expected.into_affine().xy());
 	}
 
 	#[test]
-	fn hwcd_exceptional_pair_msm_te_returns_invalid_projective() {
+	fn hwcd_exceptional_pair_msm_te_gives_sum_of_subgroup_components() {
 		let (a, b, _expected_sum) = exceptional_pair();
 
-		// msm_te via the host call should detect the degenerate z=0 result
-		// and return the invalid projective point fallback.
 		let bases = vec![a, b];
 		let scalars = vec![Fr::from(2u64), Fr::from(1u64)];
-		let result = <HostHooks as CurveHooks>::msm_te(&bases, &scalars);
+		let result = <HostHooks as CurveHooks>::msm_te(&bases, &scalars).into_affine();
 
-		assert_eq!(
-			result,
-			invalid_projective_fallback::<EdwardsConfig>(),
-			"msm_te must return invalid projective fallback"
-		);
+		let expected =
+			subgroup_component_mul(a, scalars[0]) + subgroup_component_mul(b, scalars[1]);
+		assert_eq!(result.xy(), expected.into_affine().xy());
+	}
+
+	/// Whether an addition of points outside the prime-order subgroup fails depends on the
+	/// order of the additions, so on the MSM algorithm of the host. The host call must give
+	/// the result of a serial sum of single multiplications, which has no such addition.
+	#[test]
+	fn msm_with_bases_outside_subgroup_matches_serial_reference() {
+		let (a, b, _expected_sum) = exceptional_pair();
+		let (mut bases, mut scalars) = msm_args::<EdwardsAffine>(34);
+		bases[30] = a;
+		bases[31] = b;
+		bases[32] = y2_non_subgroup::<EdwardsConfig>();
+		bases[33] = EdwardsAffine::new_unchecked(Fq::ZERO, -Fq::ONE);
+		// The cofactor is 4, so only the point (0, -1) of order 2 keeps its small-order
+		// component in the plain sum.
+		scalars[30..33].fill(Fr::from(4u64));
+		scalars[33] = Fr::from(1u64);
+
+		let expected: TEProjective<RawConfig> = bases
+			.iter()
+			.zip(&scalars)
+			.map(|(base, scalar)| subgroup_component_mul(*base, *scalar))
+			.sum();
+
+		let mut out = utils::buffer_for::<EdwardsAffine>();
+		host_calls::ed_on_bls12_381_bandersnatch_msm(
+			&utils::encode(&bases[..]),
+			&utils::encode(&scalars[..]),
+			&mut out,
+		)
+		.unwrap();
+		assert_eq!(utils::decode::<TEAffine<RawConfig>>(&out).unwrap(), expected.into_affine());
+	}
+
+	#[test]
+	fn msm_with_exceptional_pair_is_same_for_all_thread_counts() {
+		let (a, b, _expected_sum) = exceptional_pair();
+		let (mut bases, _) = msm_args::<EdwardsAffine>(30);
+		bases.extend([a, b]);
+		let scalars = vec![Fr::from(1u64); bases.len()];
+		let (bases, scalars) = (utils::encode(&bases[..]), utils::encode(&scalars[..]));
+		assert_same_for_all_thread_counts(|| {
+			let mut out = utils::buffer_for::<EdwardsAffine>();
+			host_calls::ed_on_bls12_381_bandersnatch_msm(&bases, &scalars, &mut out).map(|_| out)
+		});
 	}
 
 	#[test]

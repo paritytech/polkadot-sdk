@@ -242,4 +242,15 @@ mod tests {
 	fn pairing_works() {
 		pairing_test::<Bls12_381, ark_bls12_381::Bls12_381>();
 	}
+
+	#[test]
+	fn off_curve_points_are_rejected() {
+		sw_off_curve_test::<ark_bls12_381::g1::Config>();
+		sw_off_curve_test::<ark_bls12_381::g2::Config>();
+		pairing_off_curve_test::<
+			ark_bls12_381::Bls12_381,
+			ark_bls12_381::g1::Config,
+			ark_bls12_381::g2::Config,
+		>();
+	}
 }
