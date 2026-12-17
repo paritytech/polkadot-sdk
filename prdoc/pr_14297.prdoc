@@ -1,0 +1,11 @@
+title: 'av-store: serialize pruning with the updates of the main loop'
+doc:
+- audience: Node Operator
+  description: |-
+    The availability store prunes expired candidates on a separate thread. Pruning could interleave
+    with storing a chunk or the available data of the same candidate, which left data in the
+    database that was never deleted. It could also delete the data of a candidate that was included
+    at the same time. Both are fixed by serializing the updates of a candidate with its pruning.
+crates:
+- name: polkadot-node-core-av-store
+  bump: patch
