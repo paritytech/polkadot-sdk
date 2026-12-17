@@ -265,10 +265,6 @@ impl Convert<Rank, Votes> for Geometric {
 
 /// How many votes a member gets on a poll of a given class, `rank_delta` ranks above the
 /// minimum required to vote on it.
-///
-/// Implemented for every existing `Convert<Rank, Votes>` (`Unit`, `Linear`, `Geometric`, and any
-/// custom scheme), so a `VoteWeight` that doesn't care about the poll's class keeps working
-/// unchanged. [`FlatOn`] is provided for schemes that do.
 pub trait VoteWeightOfClass<Class> {
 	/// Return the number of votes a member `rank_delta` ranks above the poll's minimum gets on a
 	/// poll of `class`.
@@ -278,21 +274,6 @@ pub trait VoteWeightOfClass<Class> {
 impl<Class, T: Convert<Rank, Votes>> VoteWeightOfClass<Class> for T {
 	fn vote_weight(_: &Class, rank_delta: Rank) -> Votes {
 		T::convert(rank_delta)
-	}
-}
-
-/// A [`VoteWeightOfClass`] that gives one vote per member, regardless of rank, on any class in
-/// `Flat`, and falls back to `Inner` for every other class.
-pub struct FlatOn<Flat, Inner>(PhantomData<(Flat, Inner)>);
-impl<Class, Flat: Contains<Class>, Inner: Convert<Rank, Votes>> VoteWeightOfClass<Class>
-	for FlatOn<Flat, Inner>
-{
-	fn vote_weight(class: &Class, rank_delta: Rank) -> Votes {
-		if Flat::contains(class) {
-			1
-		} else {
-			Inner::convert(rank_delta)
-		}
 	}
 }
 
@@ -485,13 +466,10 @@ pub mod pallet {
 			<Pallet<Self, I> as RankedMembers>::Rank,
 		>;
 
-		/// Convert a rank_delta into a number of votes the rank gets, optionally depending on the
-		/// poll's class.
+		/// Convert a rank_delta into a number of votes the rank gets.
 		///
 		/// Rank_delta is defined as the number of ranks above the minimum required to take part
-		/// in the poll. Any existing `Convert<Rank, Votes>` (`Unit`, `Linear`, `Geometric`, or a
-		/// custom one) keeps working here unchanged; see [`FlatOn`] for a scheme that varies by
-		/// class.
+		/// in the poll.
 		type VoteWeight: VoteWeightOfClass<ClassOf<Self, I>>;
 
 		/// The maximum number of members for a given rank in the collective.
