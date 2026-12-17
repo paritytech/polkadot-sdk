@@ -854,40 +854,83 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::OldIdentityJudgement |
 			ProxyType::OldAuction |
 			ProxyType::OldParaRegistration => false,
-			// NOTE: This is a deny-list, so it fails open: a pallet added to the runtime is
-			// reachable by a `NonTransfer` proxy unless it is listed here. Every call family that
-			// can move the delegator's funds or assets must therefore be denied explicitly.
-			ProxyType::NonTransfer => !matches!(
+			ProxyType::NonTransfer => matches!(
 				c,
-				RuntimeCall::Balances { .. } |
-					RuntimeCall::Assets { .. } |
-					// The other `pallet-assets` instances transfer value just like `Assets` does.
-					RuntimeCall::ForeignAssets { .. } |
-					RuntimeCall::PoolAssets { .. } |
-					RuntimeCall::NftFractionalization { .. } |
-					RuntimeCall::Nfts { .. } |
-					RuntimeCall::Uniques { .. } |
-					RuntimeCall::Scheduler(..) |
-					RuntimeCall::Treasury(..) |
-					// Swaps and liquidity provision move the caller's assets.
-					RuntimeCall::AssetConversion(..) |
-					// Minting and redeeming swap the caller's stablecoins.
-					RuntimeCall::Psm(..) |
-					// `transfer_assets`, `teleport_assets` and friends move assets to another
-					// chain, and `send`/`execute` can express the same thing as raw XCM.
-					RuntimeCall::PolkadotXcm(..) |
-					// Contract calls and instantiations carry a `value` to transfer.
-					RuntimeCall::Revive(..) |
-					// We allow calling `vest` and merging vesting schedules, but obviously not
-					// vested transfers.
-					RuntimeCall::Vesting(pallet_vesting::Call::vested_transfer { .. }) |
-					// Transferring an index repatriates its reserved deposit to the new owner.
-					// Claiming, freeing and freezing an index are still allowed.
-					RuntimeCall::Indices(pallet_indices::Call::transfer { .. }) |
-					RuntimeCall::Indices(pallet_indices::Call::force_transfer { .. }) |
-					RuntimeCall::ConvictionVoting(..) |
-					RuntimeCall::Referenda(..) |
-					RuntimeCall::Whitelist(..)
+				RuntimeCall::System(..) |
+					RuntimeCall::ParachainSystem(..) |
+					RuntimeCall::Timestamp(..) |
+					RuntimeCall::MultiBlockMigrations(..) |
+					RuntimeCall::Preimage(..) |
+					// Specifically omitting the entire Scheduler pallet
+					RuntimeCall::Sudo(..) |
+					// Specifically omitting the entire Balances pallet
+					RuntimeCall::Vesting(pallet_vesting::Call::vest { .. }) |
+					RuntimeCall::Vesting(pallet_vesting::Call::vest_other { .. }) |
+					RuntimeCall::Vesting(pallet_vesting::Call::force_vested_transfer { .. }) |
+					RuntimeCall::Vesting(pallet_vesting::Call::merge_schedules { .. }) |
+					RuntimeCall::Vesting(pallet_vesting::Call::force_remove_vesting_schedule { .. }) |
+					// Specifically omitting Vesting `vested_transfer`. `force_vested_transfer` is
+					// only callable by root.
+					RuntimeCall::CollatorSelection(..) |
+					RuntimeCall::Session(..) |
+					RuntimeCall::ValidatorCollators(..) |
+					RuntimeCall::StakingPointsConverter(..) |
+					RuntimeCall::XcmpQueue(..) |
+					// Specifically omitting the entire PolkadotXcm pallet: `transfer_assets`,
+					// `teleport_assets` and friends move assets to another chain, and
+					// `send`/`execute` can express the same thing as raw XCM.
+					RuntimeCall::CumulusXcm(..) |
+					RuntimeCall::ToRococoXcmRouter(..) |
+					RuntimeCall::MessageQueue(..) |
+					RuntimeCall::SnowbridgeSystemFrontend(..) |
+					RuntimeCall::Utility(..) |
+					RuntimeCall::Multisig(..) |
+					RuntimeCall::Proxy(..) |
+					RuntimeCall::Indices(pallet_indices::Call::claim { .. }) |
+					RuntimeCall::Indices(pallet_indices::Call::free { .. }) |
+					RuntimeCall::Indices(pallet_indices::Call::freeze { .. }) |
+					RuntimeCall::Indices(pallet_indices::Call::poke_deposit { .. }) |
+					// Specifically omitting Indices `transfer` and `force_transfer`: transferring
+					// an index repatriates its reserved deposit to the new owner.
+					RuntimeCall::MetaTx(..) |
+					RuntimeCall::Recovery(pallet_recovery::Call::revoke_inheritor { .. }) |
+					RuntimeCall::Recovery(pallet_recovery::Call::set_friend_groups { .. }) |
+					RuntimeCall::Recovery(pallet_recovery::Call::initiate_attempt { .. }) |
+					RuntimeCall::Recovery(pallet_recovery::Call::approve_attempt { .. }) |
+					RuntimeCall::Recovery(pallet_recovery::Call::finish_attempt { .. }) |
+					RuntimeCall::Recovery(pallet_recovery::Call::cancel_attempt { .. }) |
+					RuntimeCall::Recovery(pallet_recovery::Call::slash_attempt { .. }) |
+					// Specifically omitting Recovery `control_inherited_account`: it dispatches any
+					// call, transfers included, as the recovered account with a fresh origin that
+					// this filter does not apply to.
+					//
+					// Specifically omitting the entire Assets, Uniques, Nfts, ForeignAssets,
+					// NftFractionalization and PoolAssets pallets
+					//
+					// Specifically omitting the entire AssetConversion pallet: swaps and liquidity
+					// provision move the caller's assets.
+					//
+					// Specifically omitting the entire Revive pallet: contract calls and
+					// instantiations carry a `value` to transfer.
+					RuntimeCall::AssetRewards(..) |
+					// Specifically omitting the entire Psm pallet: minting and redeeming swap the
+					// caller's stablecoins.
+					RuntimeCall::StateTrieMigration(..) |
+					RuntimeCall::Staking(..) |
+					RuntimeCall::NominationPools(..) |
+					RuntimeCall::VoterList(..) |
+					RuntimeCall::StakingRcClient(..) |
+					RuntimeCall::MultiBlockElection(..) |
+					RuntimeCall::MultiBlockElectionVerifier(..) |
+					RuntimeCall::MultiBlockElectionUnsigned(..) |
+					RuntimeCall::MultiBlockElectionSigned(..) |
+					// Specifically omitting the entire ConvictionVoting, Referenda, Whitelist and
+					// Treasury pallets
+					RuntimeCall::AssetRate(..) |
+					RuntimeCall::MultiAssetBounties(..) |
+					RuntimeCall::Dap(..) |
+					RuntimeCall::AssetConversionMigration(..) |
+					RuntimeCall::AhOps(..)
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
