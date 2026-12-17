@@ -227,6 +227,14 @@ impl frame_system::Config for Runtime {
 	type SS58Prefix = SS58Prefix;
 	type OnSetCode = cumulus_pallet_parachain_system::ParachainSetCode<Self>;
 	type MaxConsumers = frame_support::traits::ConstU32<16>;
+	// Without `ConsumptionRecordSource = SpecMessaging`, leave the messaging hook out so the
+	// chain consumes nothing.
+	#[cfg(feature = "sync-backing")]
+	type PreInherents = cumulus_pallet_parachain_system::block_weight::DynamicMaxBlockWeightHooks<
+		Runtime,
+		ConstU32<{ block_processing_velocity() }>,
+	>;
+	#[cfg(not(feature = "sync-backing"))]
 	type PreInherents = (
 		cumulus_pallet_parachain_system::block_weight::DynamicMaxBlockWeightHooks<
 			Runtime,
