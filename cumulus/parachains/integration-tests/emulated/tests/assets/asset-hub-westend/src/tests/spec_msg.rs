@@ -16,9 +16,11 @@
 //! Sibling XCM over Speculative Messaging on Penpal and Asset Hub Westend.
 
 use crate::imports::*;
-use cumulus_pallet_spec_messaging::{Config, InChannels, OutChannels};
+use cumulus_pallet_spec_messaging::{
+	Config, InChannels, OutChannels, OutboundFrontier, OutboundMessages,
+};
 use cumulus_primitives_core::AggregateMessageOrigin;
-use cumulus_primitives_spec_messaging::MessagePosition;
+use cumulus_primitives_spec_messaging::{leaf_hash, MessagePosition, MmrFrontier};
 use cumulus_primitives_spec_messaging_protocol::{
 	InChannelId, Register, RegisterStatus, MAX_SPECULATIVE_MESSAGE_LEN,
 };
@@ -893,6 +895,12 @@ fn a_version_subscription_is_the_same_over_hrmp_and_spec_msg() {
 	}
 }
 
+fn frontier_of(leaves: &[Vec<u8>]) -> MmrFrontier {
+	let mut frontier = MmrFrontier::new();
+	leaves.iter().for_each(|leaf| frontier.append(leaf_hash(leaf)));
+	frontier
+}
+
 #[test]
 fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
 	let sovereign = sovereign_of_a_on_b();
@@ -906,10 +914,15 @@ fn malformed_xcm_is_consumed_and_does_not_block_following_xcm() {
 		let stream = lane.data_stream();
 		let leaf = cumulus_primitives_spec_messaging_protocol::ChannelMessage::Data(vec![0xff; 4])
 			.encode();
-		cumulus_pallet_spec_messaging::OutboundMessages::<Runtime>::mutate(stream, |batch| {
-			batch[0] = leaf;
-		});
+		assert_eq!(OutboundFrontier::<Runtime>::get(stream).leaf_count(), 1);
+		OutboundMessages::<Runtime>::insert(stream, vec![leaf.clone()]);
+		OutboundFrontier::<Runtime>::insert(stream, frontier_of(&[leaf.clone()]));
 		assert_ok!(route_to_b(paid_remark()));
+
+		// The trusted transport skips proofs, so check the frontier commits the delivered bytes.
+		let batch = OutboundMessages::<Runtime>::get(stream);
+		assert_eq!(batch[0], leaf);
+		assert_eq!(OutboundFrontier::<Runtime>::get(stream), frontier_of(&batch));
 		lane
 	});
 
