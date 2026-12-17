@@ -2863,9 +2863,13 @@ impl<T: Config> Pallet<T> {
 		let transaction_limits = TransactionLimits::EthereumGas {
 			eth_gas_limit: call_info.eth_gas_limit.saturated_into(),
 			// The weight the dry run reports as required can reach this limit, and the transaction
-			// adds its base weight on top, so the limit leaves room for it.
+			// adds the rest of its pre-dispatch weight on top, so the limit leaves room for it.
 			weight_limit: Self::evm_max_extrinsic_weight()
-				.saturating_sub(base_info.total_weight())
+				.saturating_sub(frame_system::extrinsic_pre_dispatch_weight::<T>(
+					&T::BlockWeights::get(),
+					&base_info,
+					call_info.encoded_len as usize,
+				))
 				// The transaction sets the call's weight limit before its authorizations run, so
 				// their refund does not give the call more weight. The dry run uses the same limit.
 				.min(call_info.weight_limit),
