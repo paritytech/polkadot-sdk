@@ -1,0 +1,13 @@
+title: 'collator-protocol: punish invalid collations reported after scheduling parent left
+  view'
+doc:
+- audience: Node Operator
+  description: |-
+    A collator which supplied an invalid candidate was not punished by the validator if the
+    candidate's scheduling parent left the view before validation concluded. Candidate backing
+    now reports such candidates, and the collator protocol remembers who supplied them.
+crates:
+- name: polkadot-node-core-backing
+  bump: patch
+- name: polkadot-collator-protocol
+  bump: patch
