@@ -239,7 +239,6 @@ fn interleaved_sends_keep_their_positions_across_rollback_and_finalization() {
 			read_streams_root(&System::digest()),
 			Some(expected_root(&[(a, &[&[42], &[42]]), (b, &[&[42], &[43]])]))
 		);
-		assert!(PendingLeafCount::<Test>::iter_keys().next().is_none());
 		assert_eq!(sent_on(b), vec![vec![42], vec![43]]);
 		System::initialize(&2, &Default::default(), &Default::default());
 		assert_eq!(SpecMessaging::append_to_stream(b, vec![45]), Ok(MessagePosition(2)));
@@ -300,17 +299,10 @@ fn root_accumulates_across_blocks_and_multiple_streams() {
 	});
 }
 
-/// The root over every stream's frontier with this block's sends folded in, built from scratch.
+/// The root over every stream's frontier, built from scratch.
 fn scratch_root() -> Option<StreamsRoot> {
-	let mut entries: BTreeMap<StreamId, polkadot_core_primitives::Hash> =
+	let entries: BTreeMap<StreamId, polkadot_core_primitives::Hash> =
 		OutboundFrontier::<Test>::iter().map(|(s, f)| (s, f.root().0)).collect();
-	for (stream, payloads) in SpecMessaging::outbound_messages() {
-		let mut frontier = OutboundFrontier::<Test>::get(stream);
-		for payload in &payloads {
-			frontier.append(leaf_hash_with_version(LEAF_VERSION, payload));
-		}
-		entries.insert(stream, frontier.root().0);
-	}
 	streams_root(&entries)
 }
 
@@ -361,7 +353,6 @@ fn a_missing_tree_node_commits_no_root_and_keeps_the_sends() {
 		SpecMessaging::append_to_stream(stream(0), b"b".to_vec()).unwrap();
 		assert_eq!(SpecMessaging::commit_streams_root(), None);
 		assert_eq!(sent_on(stream(0)), vec![b"b".to_vec()]);
-		assert!(!PendingLeafCount::<Test>::contains_key(stream(0)));
 		assert_eq!(read_streams_root(&System::digest()), None);
 		assert_eq!(TreeRoot::<Test>::get(), entry);
 		assert_eq!(TreeNodes::<Test>::iter().collect::<Vec<_>>(), nodes);
@@ -421,14 +412,13 @@ fn outbound_messages_lists_this_blocks_sends_sorted() {
 }
 
 #[test]
-fn finalization_persists_frontiers_once_and_keeps_the_payloads() {
+fn frontiers_include_this_blocks_sends_and_finalization_keeps_the_payloads() {
 	new_test_ext().execute_with(|| {
 		let (old, new) = (stream(0), stream(1));
 		SpecMessaging::append_to_stream(old, b"a".to_vec()).unwrap();
 		roll_one_block();
 		SpecMessaging::append_to_stream(old, b"b".to_vec()).unwrap();
 		SpecMessaging::append_to_stream(new, b"c".to_vec()).unwrap();
-		assert!(!OutboundFrontier::<Test>::contains_key(new));
 
 		let frontiers = SpecMessaging::outbound_frontiers();
 		let messages = SpecMessaging::outbound_messages();
@@ -2506,7 +2496,6 @@ fn check_saturated_block(ordinary_first: bool) {
 		);
 		SpecMessaging::commit_streams_root();
 		assert_eq!(sends_this_block(), MaxSendsPerBlock::get());
-		assert!(PendingLeafCount::<Test>::iter_keys().next().is_none());
 		assert!(PendingRegisterPublishes::<Test>::get().is_empty());
 		assert_eq!(
 			SpecMessaging::outbound_messages(),
@@ -2884,7 +2873,6 @@ mod xcm_layer {
 			Router::clear_messages();
 			assert!(Router::get_messages().is_empty());
 			assert_eq!(SpecMessaging::sent_count(xcm_out().data_stream()), 1);
-			assert!(!PendingLeafCount::<Test>::contains_key(xcm_out().data_stream()));
 		});
 	}
 

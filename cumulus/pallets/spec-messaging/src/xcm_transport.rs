@@ -250,12 +250,6 @@ impl<T: Config, VersionWrapper, Price> InspectMessageQueues
 	for SpecMsgRouter<T, VersionWrapper, Price>
 {
 	fn clear_messages() {
-		// Earlier sends still count against channel credit after their payloads are cleared.
-		if Pallet::<T>::has_pending_sends() {
-			for (stream, frontier) in Pallet::<T>::pending_frontiers() {
-				Pallet::<T>::store_frontier(stream, &frontier);
-			}
-		}
 		Pallet::<T>::drain_outbound_messages();
 		// The state is the last block's, whose `on_finalize` may have committed a root: a send
 		// would then fail with `RootCommitted`, though it would not in a real block.
