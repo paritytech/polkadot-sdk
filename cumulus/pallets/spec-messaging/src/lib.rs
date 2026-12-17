@@ -193,7 +193,7 @@ pub mod pallet {
 		StorageMap<_, Twox64Concat, StreamId, MmrFrontier, ValueQuery>;
 
 	/// Outbound payloads stay readable in the block's post-state for the archive.
-	/// Enforce limits on append so upgrades can still decode the previous batch.
+	/// Unbounded, so an upgrade that lowers `MaxSendsPerBlock` can still decode the batch.
 	#[pallet::storage]
 	pub type OutboundMessages<T: Config> =
 		StorageMap<_, Twox64Concat, StreamId, Vec<Vec<u8>>, ValueQuery>;
@@ -1268,7 +1268,9 @@ impl<T: Config> Pallet<T> {
 					status: state.register_status(),
 				};
 				Self::append_leaf(channel.ack_stream(), current.encode())
-					.expect("one bounded register per ACK stream before root commitment; qed");
+					.expect(
+						"a register fits `MAX_SPECULATIVE_MESSAGE_LEN` and the root is not committed yet; qed",
+					);
 				Self::deposit_event(Event::RegisterPublished {
 					channel,
 					up_to: current.up_to,
