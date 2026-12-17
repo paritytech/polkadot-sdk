@@ -504,47 +504,56 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#354 id=354 data-nosnippet>354</a>		C::maximal_incoming_message_dispatch_weight(),
 <a href=#355 id=355 data-nosnippet>355</a>	);
 <a href=#356 id=356 data-nosnippet>356</a>
-<a href=#357 id=357 data-nosnippet>357</a>	<span class="comment">// check that weights allow us to receive messages
-<a href=#358 id=358 data-nosnippet>358</a>	</span><span class="kw">let </span>max_incoming_message_proof_size =
-<a href=#359 id=359 data-nosnippet>359</a>		bridged_chain_extra_storage_proof_size.saturating_add(C::maximal_incoming_message_size());
-<a href=#360 id=360 data-nosnippet>360</a>	pallet_bridge_messages::ensure_able_to_receive_message::&lt;Weights&lt;T, MessagesPalletInstance&gt;&gt;(
-<a href=#361 id=361 data-nosnippet>361</a>		C::max_extrinsic_size(),
-<a href=#362 id=362 data-nosnippet>362</a>		C::max_extrinsic_weight(),
-<a href=#363 id=363 data-nosnippet>363</a>		max_incoming_message_proof_size,
-<a href=#364 id=364 data-nosnippet>364</a>		C::maximal_incoming_message_dispatch_weight(),
-<a href=#365 id=365 data-nosnippet>365</a>	);
-<a href=#366 id=366 data-nosnippet>366</a>
-<a href=#367 id=367 data-nosnippet>367</a>	<span class="comment">// check that weights allow us to receive delivery confirmations
-<a href=#368 id=368 data-nosnippet>368</a>	</span><span class="kw">let </span>max_incoming_inbound_lane_data_proof_size = InboundLaneData::&lt;
-<a href=#369 id=369 data-nosnippet>369</a>		AccountIdOf&lt;ThisChainOf&lt;T, MessagesPalletInstance&gt;&gt;,
-<a href=#370 id=370 data-nosnippet>370</a>	&gt;::encoded_size_hint_u32(
-<a href=#371 id=371 data-nosnippet>371</a>		this_chain_max_unrewarded_relayers <span class="kw">as _
-<a href=#372 id=372 data-nosnippet>372</a>	</span>);
-<a href=#373 id=373 data-nosnippet>373</a>	pallet_bridge_messages::ensure_able_to_receive_confirmation::&lt;Weights&lt;T, MessagesPalletInstance&gt;&gt;(
-<a href=#374 id=374 data-nosnippet>374</a>		C::max_extrinsic_size(),
-<a href=#375 id=375 data-nosnippet>375</a>		C::max_extrinsic_weight(),
-<a href=#376 id=376 data-nosnippet>376</a>		max_incoming_inbound_lane_data_proof_size,
-<a href=#377 id=377 data-nosnippet>377</a>		this_chain_max_unrewarded_relayers,
-<a href=#378 id=378 data-nosnippet>378</a>		this_chain_max_unconfirmed_messages,
-<a href=#379 id=379 data-nosnippet>379</a>	);
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a>	<span class="comment">// check that extra weights of delivery/confirmation transactions include the weight
-<a href=#382 id=382 data-nosnippet>382</a>	// of `RefundBridgedParachainMessages` operations. This signed extension assumes the worst case
-<a href=#383 id=383 data-nosnippet>383</a>	// (i.e. slashing if delivery transaction was invalid) and refunds some weight if
-<a href=#384 id=384 data-nosnippet>384</a>	// assumption was wrong (i.e. if we did refund instead of slashing). This check
-<a href=#385 id=385 data-nosnippet>385</a>	// ensures the extension will not refund weight when it doesn't need to (i.e. if pallet
-<a href=#386 id=386 data-nosnippet>386</a>	// weights do not account weights of refund extension).
-<a href=#387 id=387 data-nosnippet>387</a>	</span><span class="kw">if </span>runtime_includes_refund_extension {
-<a href=#388 id=388 data-nosnippet>388</a>		<span class="macro">assert_ne!</span>(
-<a href=#389 id=389 data-nosnippet>389</a>			Weights::&lt;T, MessagesPalletInstance&gt;::receive_messages_proof_overhead_from_runtime(),
-<a href=#390 id=390 data-nosnippet>390</a>			Weight::zero()
-<a href=#391 id=391 data-nosnippet>391</a>		);
-<a href=#392 id=392 data-nosnippet>392</a>		<span class="macro">assert_ne!</span>(
-<a href=#393 id=393 data-nosnippet>393</a>			Weights::&lt;T, MessagesPalletInstance&gt;::receive_messages_delivery_proof_overhead_from_runtime(),
-<a href=#394 id=394 data-nosnippet>394</a>			Weight::zero()
-<a href=#395 id=395 data-nosnippet>395</a>		);
-<a href=#396 id=396 data-nosnippet>396</a>	}
-<a href=#397 id=397 data-nosnippet>397</a>}
+<a href=#357 id=357 data-nosnippet>357</a>	<span class="comment">// The maximal extrinsic weight bounds everything booked for a transaction before dispatch, so
+<a href=#358 id=358 data-nosnippet>358</a>	// what is left for its call is that weight without the base weight for its size.
+<a href=#359 id=359 data-nosnippet>359</a>	</span><span class="kw">let </span>max_call_weight = |transaction_size: u32| {
+<a href=#360 id=360 data-nosnippet>360</a>		C::max_extrinsic_weight().saturating_sub(frame_system::Pallet::&lt;T&gt;::base_extrinsic_weight(
+<a href=#361 id=361 data-nosnippet>361</a>			frame_support::dispatch::DispatchClass::Normal,
+<a href=#362 id=362 data-nosnippet>362</a>			transaction_size <span class="kw">as </span>usize,
+<a href=#363 id=363 data-nosnippet>363</a>		))
+<a href=#364 id=364 data-nosnippet>364</a>	};
+<a href=#365 id=365 data-nosnippet>365</a>
+<a href=#366 id=366 data-nosnippet>366</a>	<span class="comment">// check that weights allow us to receive messages
+<a href=#367 id=367 data-nosnippet>367</a>	</span><span class="kw">let </span>max_incoming_message_proof_size =
+<a href=#368 id=368 data-nosnippet>368</a>		bridged_chain_extra_storage_proof_size.saturating_add(C::maximal_incoming_message_size());
+<a href=#369 id=369 data-nosnippet>369</a>	pallet_bridge_messages::ensure_able_to_receive_message::&lt;Weights&lt;T, MessagesPalletInstance&gt;&gt;(
+<a href=#370 id=370 data-nosnippet>370</a>		C::max_extrinsic_size(),
+<a href=#371 id=371 data-nosnippet>371</a>		max_call_weight(max_incoming_message_proof_size),
+<a href=#372 id=372 data-nosnippet>372</a>		max_incoming_message_proof_size,
+<a href=#373 id=373 data-nosnippet>373</a>		C::maximal_incoming_message_dispatch_weight(),
+<a href=#374 id=374 data-nosnippet>374</a>	);
+<a href=#375 id=375 data-nosnippet>375</a>
+<a href=#376 id=376 data-nosnippet>376</a>	<span class="comment">// check that weights allow us to receive delivery confirmations
+<a href=#377 id=377 data-nosnippet>377</a>	</span><span class="kw">let </span>max_incoming_inbound_lane_data_proof_size = InboundLaneData::&lt;
+<a href=#378 id=378 data-nosnippet>378</a>		AccountIdOf&lt;ThisChainOf&lt;T, MessagesPalletInstance&gt;&gt;,
+<a href=#379 id=379 data-nosnippet>379</a>	&gt;::encoded_size_hint_u32(
+<a href=#380 id=380 data-nosnippet>380</a>		this_chain_max_unrewarded_relayers <span class="kw">as _
+<a href=#381 id=381 data-nosnippet>381</a>	</span>);
+<a href=#382 id=382 data-nosnippet>382</a>	pallet_bridge_messages::ensure_able_to_receive_confirmation::&lt;Weights&lt;T, MessagesPalletInstance&gt;&gt;(
+<a href=#383 id=383 data-nosnippet>383</a>		C::max_extrinsic_size(),
+<a href=#384 id=384 data-nosnippet>384</a>		max_call_weight(max_incoming_inbound_lane_data_proof_size),
+<a href=#385 id=385 data-nosnippet>385</a>		max_incoming_inbound_lane_data_proof_size,
+<a href=#386 id=386 data-nosnippet>386</a>		this_chain_max_unrewarded_relayers,
+<a href=#387 id=387 data-nosnippet>387</a>		this_chain_max_unconfirmed_messages,
+<a href=#388 id=388 data-nosnippet>388</a>	);
+<a href=#389 id=389 data-nosnippet>389</a>
+<a href=#390 id=390 data-nosnippet>390</a>	<span class="comment">// check that extra weights of delivery/confirmation transactions include the weight
+<a href=#391 id=391 data-nosnippet>391</a>	// of `RefundBridgedParachainMessages` operations. This signed extension assumes the worst case
+<a href=#392 id=392 data-nosnippet>392</a>	// (i.e. slashing if delivery transaction was invalid) and refunds some weight if
+<a href=#393 id=393 data-nosnippet>393</a>	// assumption was wrong (i.e. if we did refund instead of slashing). This check
+<a href=#394 id=394 data-nosnippet>394</a>	// ensures the extension will not refund weight when it doesn't need to (i.e. if pallet
+<a href=#395 id=395 data-nosnippet>395</a>	// weights do not account weights of refund extension).
+<a href=#396 id=396 data-nosnippet>396</a>	</span><span class="kw">if </span>runtime_includes_refund_extension {
+<a href=#397 id=397 data-nosnippet>397</a>		<span class="macro">assert_ne!</span>(
+<a href=#398 id=398 data-nosnippet>398</a>			Weights::&lt;T, MessagesPalletInstance&gt;::receive_messages_proof_overhead_from_runtime(),
+<a href=#399 id=399 data-nosnippet>399</a>			Weight::zero()
+<a href=#400 id=400 data-nosnippet>400</a>		);
+<a href=#401 id=401 data-nosnippet>401</a>		<span class="macro">assert_ne!</span>(
+<a href=#402 id=402 data-nosnippet>402</a>			Weights::&lt;T, MessagesPalletInstance&gt;::receive_messages_delivery_proof_overhead_from_runtime(),
+<a href=#403 id=403 data-nosnippet>403</a>			Weight::zero()
+<a href=#404 id=404 data-nosnippet>404</a>		);
+<a href=#405 id=405 data-nosnippet>405</a>	}
+<a href=#406 id=406 data-nosnippet>406</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

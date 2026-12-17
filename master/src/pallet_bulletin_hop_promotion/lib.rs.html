@@ -531,6 +531,46 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#381 id=381 data-nosnippet>381</a>		}
 <a href=#382 id=382 data-nosnippet>382</a>	}
 <a href=#383 id=383 data-nosnippet>383</a>}
+<a href=#384 id=384 data-nosnippet>384</a>
+<a href=#385 id=385 data-nosnippet>385</a><span class="doccomment">/// This pallet's part in the call-tree walk of `ValidateAuthorizedCalls`: it validates nothing,
+<a href=#386 id=386 data-nosnippet>386</a>/// since a promotion is authorized by its own hook, and marks the promotion calls as blob calls.
+<a href=#387 id=387 data-nosnippet>387</a></span><span class="kw">pub struct </span>PromotionLeaves&lt;T&gt;(core::marker::PhantomData&lt;T&gt;);
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a><span class="kw">impl</span>&lt;T: Config&gt; pallet_bulletin_transaction_storage::extension::LeafValidator&lt;T&gt;
+<a href=#390 id=390 data-nosnippet>390</a>	<span class="kw">for </span>PromotionLeaves&lt;T&gt;
+<a href=#391 id=391 data-nosnippet>391</a><span class="kw">where
+<a href=#392 id=392 data-nosnippet>392</a>	</span>&lt;T <span class="kw">as </span>frame::deps::frame_system::Config&gt;::RuntimeCall: frame::traits::IsSubType&lt;Call&lt;T&gt;&gt;,
+<a href=#393 id=393 data-nosnippet>393</a>{
+<a href=#394 id=394 data-nosnippet>394</a>	<span class="kw">fn </span>validate_leaf(
+<a href=#395 id=395 data-nosnippet>395</a>		_who: <span class="kw-2">&amp;</span>T::AccountId,
+<a href=#396 id=396 data-nosnippet>396</a>		_call: <span class="kw-2">&amp;</span>&lt;T <span class="kw">as </span>frame::deps::frame_system::Config&gt;::RuntimeCall,
+<a href=#397 id=397 data-nosnippet>397</a>		_depth: u32,
+<a href=#398 id=398 data-nosnippet>398</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;
+<a href=#399 id=399 data-nosnippet>399</a>		pallet_bulletin_transaction_storage::extension::LeafValidation&lt;T&gt;,
+<a href=#400 id=400 data-nosnippet>400</a>		frame::deps::sp_runtime::transaction_validity::TransactionValidityError,
+<a href=#401 id=401 data-nosnippet>401</a>	&gt; {
+<a href=#402 id=402 data-nosnippet>402</a>		<span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)
+<a href=#403 id=403 data-nosnippet>403</a>	}
+<a href=#404 id=404 data-nosnippet>404</a>
+<a href=#405 id=405 data-nosnippet>405</a>	<span class="kw">fn </span>prepare_leaf(
+<a href=#406 id=406 data-nosnippet>406</a>		_who: <span class="kw-2">&amp;</span>T::AccountId,
+<a href=#407 id=407 data-nosnippet>407</a>		_call: <span class="kw-2">&amp;</span>&lt;T <span class="kw">as </span>frame::deps::frame_system::Config&gt;::RuntimeCall,
+<a href=#408 id=408 data-nosnippet>408</a>		_depth: u32,
+<a href=#409 id=409 data-nosnippet>409</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;bool, frame::deps::sp_runtime::transaction_validity::TransactionValidityError&gt; {
+<a href=#410 id=410 data-nosnippet>410</a>		<span class="prelude-val">Ok</span>(<span class="bool-val">false</span>)
+<a href=#411 id=411 data-nosnippet>411</a>	}
+<a href=#412 id=412 data-nosnippet>412</a>
+<a href=#413 id=413 data-nosnippet>413</a>	<span class="kw">fn </span>leaf_weight(
+<a href=#414 id=414 data-nosnippet>414</a>		_call: <span class="kw-2">&amp;</span>&lt;T <span class="kw">as </span>frame::deps::frame_system::Config&gt;::RuntimeCall,
+<a href=#415 id=415 data-nosnippet>415</a>	) -&gt; frame::prelude::Weight {
+<a href=#416 id=416 data-nosnippet>416</a>		frame::prelude::Weight::zero()
+<a href=#417 id=417 data-nosnippet>417</a>	}
+<a href=#418 id=418 data-nosnippet>418</a>
+<a href=#419 id=419 data-nosnippet>419</a>	<span class="kw">fn </span>is_blob_call(call: <span class="kw-2">&amp;</span>&lt;T <span class="kw">as </span>frame::deps::frame_system::Config&gt;::RuntimeCall) -&gt; bool {
+<a href=#420 id=420 data-nosnippet>420</a>		<span class="kw">use </span>frame::traits::IsSubType;
+<a href=#421 id=421 data-nosnippet>421</a>		<span class="macro">matches!</span>(call.is_sub_type(), <span class="prelude-val">Some</span>(Call::promote { .. } | Call::promote_v2 { .. }))
+<a href=#422 id=422 data-nosnippet>422</a>	}
+<a href=#423 id=423 data-nosnippet>423</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

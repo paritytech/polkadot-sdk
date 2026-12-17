@@ -276,7 +276,12 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#126 id=126 data-nosnippet>126</a>		</span>Weight::from_parts(<span class="number">2_570_000</span>, <span class="number">0</span>)
 <a href=#127 id=127 data-nosnippet>127</a>			.saturating_add(Weight::from_parts(<span class="number">0</span>, <span class="number">0</span>))
 <a href=#128 id=128 data-nosnippet>128</a>	}
-<a href=#129 id=129 data-nosnippet>129</a>}
+<a href=#129 id=129 data-nosnippet>129</a>	<span class="comment">// Placeholder, not a benchmark result.
+<a href=#130 id=130 data-nosnippet>130</a>	</span><span class="doccomment">/// The range of component `l` is `[0, 100000]`.
+<a href=#131 id=131 data-nosnippet>131</a>	</span><span class="kw">fn </span>decode_extrinsic(l: u32, ) -&gt; Weight {
+<a href=#132 id=132 data-nosnippet>132</a>		Weight::from_parts(<span class="number">124_515</span>, <span class="number">0</span>).saturating_mul(l.into())
+<a href=#133 id=133 data-nosnippet>133</a>	}
+<a href=#134 id=134 data-nosnippet>134</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

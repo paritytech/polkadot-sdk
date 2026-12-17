@@ -301,7 +301,12 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#151 id=151 data-nosnippet>151</a>			.saturating_add(T::DbWeight::get().reads(<span class="number">2</span>))
 <a href=#152 id=152 data-nosnippet>152</a>			.saturating_add(T::DbWeight::get().writes(<span class="number">2</span>))
 <a href=#153 id=153 data-nosnippet>153</a>	}
-<a href=#154 id=154 data-nosnippet>154</a>}
+<a href=#154 id=154 data-nosnippet>154</a>	<span class="comment">// Placeholder, not a benchmark result.
+<a href=#155 id=155 data-nosnippet>155</a>	</span><span class="doccomment">/// The range of component `l` is `[0, 100000]`.
+<a href=#156 id=156 data-nosnippet>156</a>	</span><span class="kw">fn </span>decode_extrinsic(l: u32, ) -&gt; Weight {
+<a href=#157 id=157 data-nosnippet>157</a>		Weight::from_parts(<span class="number">124_515</span>, <span class="number">0</span>).saturating_mul(l.into())
+<a href=#158 id=158 data-nosnippet>158</a>	}
+<a href=#159 id=159 data-nosnippet>159</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

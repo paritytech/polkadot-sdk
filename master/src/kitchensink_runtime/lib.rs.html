@@ -4219,70 +4219,76 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#4069 id=4069 data-nosnippet>4069</a>			}
 <a href=#4070 id=4070 data-nosnippet>4070</a>			<span class="kw">impl </span>pallet_offences_benchmarking::Config <span class="kw">for </span>Runtime {}
 <a href=#4071 id=4071 data-nosnippet>4071</a>			<span class="kw">impl </span>pallet_election_provider_support_benchmarking::Config <span class="kw">for </span>Runtime {}
-<a href=#4072 id=4072 data-nosnippet>4072</a>			<span class="kw">impl </span>frame_system_benchmarking::Config <span class="kw">for </span>Runtime {}
-<a href=#4073 id=4073 data-nosnippet>4073</a>			<span class="kw">impl </span>pallet_transaction_payment::BenchmarkConfig <span class="kw">for </span>Runtime {}
-<a href=#4074 id=4074 data-nosnippet>4074</a>			<span class="kw">impl </span>baseline::Config <span class="kw">for </span>Runtime {}
-<a href=#4075 id=4075 data-nosnippet>4075</a>
-<a href=#4076 id=4076 data-nosnippet>4076</a>			<span class="kw">use </span>frame_support::traits::WhitelistedStorageKeys;
-<a href=#4077 id=4077 data-nosnippet>4077</a>			<span class="kw">let </span><span class="kw-2">mut </span>whitelist: Vec&lt;TrackedStorageKey&gt; = AllPalletsWithSystem::whitelisted_storage_keys();
-<a href=#4078 id=4078 data-nosnippet>4078</a>
-<a href=#4079 id=4079 data-nosnippet>4079</a>			<span class="comment">// Treasury Account
-<a href=#4080 id=4080 data-nosnippet>4080</a>			// TODO: this is manual for now, someday we might be able to use a
-<a href=#4081 id=4081 data-nosnippet>4081</a>			// macro for this particular key
-<a href=#4082 id=4082 data-nosnippet>4082</a>			</span><span class="kw">let </span>treasury_key = frame_system::Account::&lt;Runtime&gt;::hashed_key_for(Treasury::account_id());
-<a href=#4083 id=4083 data-nosnippet>4083</a>			whitelist.push(treasury_key.to_vec().into());
+<a href=#4072 id=4072 data-nosnippet>4072</a>			<span class="kw">impl </span>frame_system_benchmarking::Config <span class="kw">for </span>Runtime {
+<a href=#4073 id=4073 data-nosnippet>4073</a>				<span class="kw">fn </span>batch_call(calls: Vec&lt;RuntimeCall&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;RuntimeCall&gt; {
+<a href=#4074 id=4074 data-nosnippet>4074</a>					<span class="prelude-val">Some</span>(RuntimeCall::Utility(pallet_utility::Call::batch {
+<a href=#4075 id=4075 data-nosnippet>4075</a>						calls: calls.into_iter().map(Into::into).collect(),
+<a href=#4076 id=4076 data-nosnippet>4076</a>					}))
+<a href=#4077 id=4077 data-nosnippet>4077</a>				}
+<a href=#4078 id=4078 data-nosnippet>4078</a>			}
+<a href=#4079 id=4079 data-nosnippet>4079</a>			<span class="kw">impl </span>pallet_transaction_payment::BenchmarkConfig <span class="kw">for </span>Runtime {}
+<a href=#4080 id=4080 data-nosnippet>4080</a>			<span class="kw">impl </span>baseline::Config <span class="kw">for </span>Runtime {}
+<a href=#4081 id=4081 data-nosnippet>4081</a>
+<a href=#4082 id=4082 data-nosnippet>4082</a>			<span class="kw">use </span>frame_support::traits::WhitelistedStorageKeys;
+<a href=#4083 id=4083 data-nosnippet>4083</a>			<span class="kw">let </span><span class="kw-2">mut </span>whitelist: Vec&lt;TrackedStorageKey&gt; = AllPalletsWithSystem::whitelisted_storage_keys();
 <a href=#4084 id=4084 data-nosnippet>4084</a>
-<a href=#4085 id=4085 data-nosnippet>4085</a>			<span class="kw">let </span><span class="kw-2">mut </span>batches = Vec::&lt;BenchmarkBatch&gt;::new();
-<a href=#4086 id=4086 data-nosnippet>4086</a>			<span class="kw">let </span>params = (<span class="kw-2">&amp;</span>config, <span class="kw-2">&amp;</span>whitelist);
-<a href=#4087 id=4087 data-nosnippet>4087</a>			<span class="macro">add_benchmarks!</span>(params, batches);
-<a href=#4088 id=4088 data-nosnippet>4088</a>			<span class="prelude-val">Ok</span>(batches)
-<a href=#4089 id=4089 data-nosnippet>4089</a>		}
-<a href=#4090 id=4090 data-nosnippet>4090</a>	}
-<a href=#4091 id=4091 data-nosnippet>4091</a>
-<a href=#4092 id=4092 data-nosnippet>4092</a>	<span class="kw">impl </span>sp_genesis_builder::GenesisBuilder&lt;Block&gt; <span class="kw">for </span>Runtime {
-<a href=#4093 id=4093 data-nosnippet>4093</a>		<span class="kw">fn </span>build_state(config: Vec&lt;u8&gt;) -&gt; sp_genesis_builder::Result {
-<a href=#4094 id=4094 data-nosnippet>4094</a>			build_state::&lt;RuntimeGenesisConfig&gt;(config)
+<a href=#4085 id=4085 data-nosnippet>4085</a>			<span class="comment">// Treasury Account
+<a href=#4086 id=4086 data-nosnippet>4086</a>			// TODO: this is manual for now, someday we might be able to use a
+<a href=#4087 id=4087 data-nosnippet>4087</a>			// macro for this particular key
+<a href=#4088 id=4088 data-nosnippet>4088</a>			</span><span class="kw">let </span>treasury_key = frame_system::Account::&lt;Runtime&gt;::hashed_key_for(Treasury::account_id());
+<a href=#4089 id=4089 data-nosnippet>4089</a>			whitelist.push(treasury_key.to_vec().into());
+<a href=#4090 id=4090 data-nosnippet>4090</a>
+<a href=#4091 id=4091 data-nosnippet>4091</a>			<span class="kw">let </span><span class="kw-2">mut </span>batches = Vec::&lt;BenchmarkBatch&gt;::new();
+<a href=#4092 id=4092 data-nosnippet>4092</a>			<span class="kw">let </span>params = (<span class="kw-2">&amp;</span>config, <span class="kw-2">&amp;</span>whitelist);
+<a href=#4093 id=4093 data-nosnippet>4093</a>			<span class="macro">add_benchmarks!</span>(params, batches);
+<a href=#4094 id=4094 data-nosnippet>4094</a>			<span class="prelude-val">Ok</span>(batches)
 <a href=#4095 id=4095 data-nosnippet>4095</a>		}
-<a href=#4096 id=4096 data-nosnippet>4096</a>
-<a href=#4097 id=4097 data-nosnippet>4097</a>		<span class="kw">fn </span>get_preset(id: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;sp_genesis_builder::PresetId&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Vec&lt;u8&gt;&gt; {
-<a href=#4098 id=4098 data-nosnippet>4098</a>			get_preset::&lt;RuntimeGenesisConfig&gt;(id, <span class="kw-2">&amp;</span>genesis_config_presets::get_preset)
-<a href=#4099 id=4099 data-nosnippet>4099</a>		}
-<a href=#4100 id=4100 data-nosnippet>4100</a>
-<a href=#4101 id=4101 data-nosnippet>4101</a>		<span class="kw">fn </span>preset_names() -&gt; Vec&lt;sp_genesis_builder::PresetId&gt; {
-<a href=#4102 id=4102 data-nosnippet>4102</a>			genesis_config_presets::preset_names()
-<a href=#4103 id=4103 data-nosnippet>4103</a>		}
-<a href=#4104 id=4104 data-nosnippet>4104</a>	}
-<a href=#4105 id=4105 data-nosnippet>4105</a>
-<a href=#4106 id=4106 data-nosnippet>4106</a>);
-<a href=#4107 id=4107 data-nosnippet>4107</a>
-<a href=#4108 id=4108 data-nosnippet>4108</a><span class="attr">#[cfg(test)]
-<a href=#4109 id=4109 data-nosnippet>4109</a></span><span class="kw">mod </span>tests {
-<a href=#4110 id=4110 data-nosnippet>4110</a>	<span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#4111 id=4111 data-nosnippet>4111</a>	<span class="kw">use </span>frame_system::offchain::CreateSignedTransaction;
-<a href=#4112 id=4112 data-nosnippet>4112</a>
-<a href=#4113 id=4113 data-nosnippet>4113</a>	<span class="attr">#[test]
-<a href=#4114 id=4114 data-nosnippet>4114</a>	</span><span class="kw">fn </span>validate_transaction_submitter_bounds() {
-<a href=#4115 id=4115 data-nosnippet>4115</a>		<span class="kw">fn </span>is_submit_signed_transaction&lt;T&gt;()
-<a href=#4116 id=4116 data-nosnippet>4116</a>		<span class="kw">where
-<a href=#4117 id=4117 data-nosnippet>4117</a>			</span>T: CreateSignedTransaction&lt;RuntimeCall&gt;,
-<a href=#4118 id=4118 data-nosnippet>4118</a>		{
-<a href=#4119 id=4119 data-nosnippet>4119</a>		}
-<a href=#4120 id=4120 data-nosnippet>4120</a>
-<a href=#4121 id=4121 data-nosnippet>4121</a>		is_submit_signed_transaction::&lt;Runtime&gt;();
-<a href=#4122 id=4122 data-nosnippet>4122</a>	}
-<a href=#4123 id=4123 data-nosnippet>4123</a>
-<a href=#4124 id=4124 data-nosnippet>4124</a>	<span class="attr">#[test]
-<a href=#4125 id=4125 data-nosnippet>4125</a>	</span><span class="kw">fn </span>call_size() {
-<a href=#4126 id=4126 data-nosnippet>4126</a>		<span class="kw">let </span>size = core::mem::size_of::&lt;RuntimeCall&gt;();
-<a href=#4127 id=4127 data-nosnippet>4127</a>		<span class="macro">assert!</span>(
-<a href=#4128 id=4128 data-nosnippet>4128</a>			size &lt;= CALL_PARAMS_MAX_SIZE,
-<a href=#4129 id=4129 data-nosnippet>4129</a>			<span class="string">"size of RuntimeCall {} is more than {CALL_PARAMS_MAX_SIZE} bytes.
-<a href=#4130 id=4130 data-nosnippet>4130</a>			 Some calls have too big arguments, use Box to reduce the size of RuntimeCall.
-<a href=#4131 id=4131 data-nosnippet>4131</a>			 If the limit is too strong, maybe consider increase the limit."</span>,
-<a href=#4132 id=4132 data-nosnippet>4132</a>			size,
-<a href=#4133 id=4133 data-nosnippet>4133</a>		);
-<a href=#4134 id=4134 data-nosnippet>4134</a>	}
-<a href=#4135 id=4135 data-nosnippet>4135</a>}
+<a href=#4096 id=4096 data-nosnippet>4096</a>	}
+<a href=#4097 id=4097 data-nosnippet>4097</a>
+<a href=#4098 id=4098 data-nosnippet>4098</a>	<span class="kw">impl </span>sp_genesis_builder::GenesisBuilder&lt;Block&gt; <span class="kw">for </span>Runtime {
+<a href=#4099 id=4099 data-nosnippet>4099</a>		<span class="kw">fn </span>build_state(config: Vec&lt;u8&gt;) -&gt; sp_genesis_builder::Result {
+<a href=#4100 id=4100 data-nosnippet>4100</a>			build_state::&lt;RuntimeGenesisConfig&gt;(config)
+<a href=#4101 id=4101 data-nosnippet>4101</a>		}
+<a href=#4102 id=4102 data-nosnippet>4102</a>
+<a href=#4103 id=4103 data-nosnippet>4103</a>		<span class="kw">fn </span>get_preset(id: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;sp_genesis_builder::PresetId&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Vec&lt;u8&gt;&gt; {
+<a href=#4104 id=4104 data-nosnippet>4104</a>			get_preset::&lt;RuntimeGenesisConfig&gt;(id, <span class="kw-2">&amp;</span>genesis_config_presets::get_preset)
+<a href=#4105 id=4105 data-nosnippet>4105</a>		}
+<a href=#4106 id=4106 data-nosnippet>4106</a>
+<a href=#4107 id=4107 data-nosnippet>4107</a>		<span class="kw">fn </span>preset_names() -&gt; Vec&lt;sp_genesis_builder::PresetId&gt; {
+<a href=#4108 id=4108 data-nosnippet>4108</a>			genesis_config_presets::preset_names()
+<a href=#4109 id=4109 data-nosnippet>4109</a>		}
+<a href=#4110 id=4110 data-nosnippet>4110</a>	}
+<a href=#4111 id=4111 data-nosnippet>4111</a>
+<a href=#4112 id=4112 data-nosnippet>4112</a>);
+<a href=#4113 id=4113 data-nosnippet>4113</a>
+<a href=#4114 id=4114 data-nosnippet>4114</a><span class="attr">#[cfg(test)]
+<a href=#4115 id=4115 data-nosnippet>4115</a></span><span class="kw">mod </span>tests {
+<a href=#4116 id=4116 data-nosnippet>4116</a>	<span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#4117 id=4117 data-nosnippet>4117</a>	<span class="kw">use </span>frame_system::offchain::CreateSignedTransaction;
+<a href=#4118 id=4118 data-nosnippet>4118</a>
+<a href=#4119 id=4119 data-nosnippet>4119</a>	<span class="attr">#[test]
+<a href=#4120 id=4120 data-nosnippet>4120</a>	</span><span class="kw">fn </span>validate_transaction_submitter_bounds() {
+<a href=#4121 id=4121 data-nosnippet>4121</a>		<span class="kw">fn </span>is_submit_signed_transaction&lt;T&gt;()
+<a href=#4122 id=4122 data-nosnippet>4122</a>		<span class="kw">where
+<a href=#4123 id=4123 data-nosnippet>4123</a>			</span>T: CreateSignedTransaction&lt;RuntimeCall&gt;,
+<a href=#4124 id=4124 data-nosnippet>4124</a>		{
+<a href=#4125 id=4125 data-nosnippet>4125</a>		}
+<a href=#4126 id=4126 data-nosnippet>4126</a>
+<a href=#4127 id=4127 data-nosnippet>4127</a>		is_submit_signed_transaction::&lt;Runtime&gt;();
+<a href=#4128 id=4128 data-nosnippet>4128</a>	}
+<a href=#4129 id=4129 data-nosnippet>4129</a>
+<a href=#4130 id=4130 data-nosnippet>4130</a>	<span class="attr">#[test]
+<a href=#4131 id=4131 data-nosnippet>4131</a>	</span><span class="kw">fn </span>call_size() {
+<a href=#4132 id=4132 data-nosnippet>4132</a>		<span class="kw">let </span>size = core::mem::size_of::&lt;RuntimeCall&gt;();
+<a href=#4133 id=4133 data-nosnippet>4133</a>		<span class="macro">assert!</span>(
+<a href=#4134 id=4134 data-nosnippet>4134</a>			size &lt;= CALL_PARAMS_MAX_SIZE,
+<a href=#4135 id=4135 data-nosnippet>4135</a>			<span class="string">"size of RuntimeCall {} is more than {CALL_PARAMS_MAX_SIZE} bytes.
+<a href=#4136 id=4136 data-nosnippet>4136</a>			 Some calls have too big arguments, use Box to reduce the size of RuntimeCall.
+<a href=#4137 id=4137 data-nosnippet>4137</a>			 If the limit is too strong, maybe consider increase the limit."</span>,
+<a href=#4138 id=4138 data-nosnippet>4138</a>			size,
+<a href=#4139 id=4139 data-nosnippet>4139</a>		);
+<a href=#4140 id=4140 data-nosnippet>4140</a>	}
+<a href=#4141 id=4141 data-nosnippet>4141</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

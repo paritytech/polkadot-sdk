@@ -305,161 +305,161 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#155 id=155 data-nosnippet>155</a><span class="doccomment">/// `DispatchClass`-specific weight configuration.
 <a href=#156 id=156 data-nosnippet>156</a></span><span class="attr">#[derive(Debug, Clone, codec::Encode, codec::Decode, TypeInfo)]
 <a href=#157 id=157 data-nosnippet>157</a></span><span class="kw">pub struct </span>WeightsPerClass {
-<a href=#158 id=158 data-nosnippet>158</a>	<span class="doccomment">/// Base weight of single extrinsic of given class.
+<a href=#158 id=158 data-nosnippet>158</a>	<span class="doccomment">/// Base weight of single extrinsic of given class, without the weight of decoding it.
 <a href=#159 id=159 data-nosnippet>159</a>	</span><span class="kw">pub </span>base_extrinsic: Weight,
-<a href=#160 id=160 data-nosnippet>160</a>	<span class="doccomment">/// Maximal weight of single extrinsic. Should NOT include `base_extrinsic` cost.
-<a href=#161 id=161 data-nosnippet>161</a>	///
-<a href=#162 id=162 data-nosnippet>162</a>	/// `None` indicates that this class of extrinsics doesn't have a limit.
-<a href=#163 id=163 data-nosnippet>163</a>	</span><span class="kw">pub </span>max_extrinsic: <span class="prelude-ty">Option</span>&lt;Weight&gt;,
-<a href=#164 id=164 data-nosnippet>164</a>	<span class="doccomment">/// Block maximal total weight for all extrinsics of given class.
-<a href=#165 id=165 data-nosnippet>165</a>	///
-<a href=#166 id=166 data-nosnippet>166</a>	/// `None` indicates that weight sum of this class of extrinsics is not
-<a href=#167 id=167 data-nosnippet>167</a>	/// restricted. Use this value carefully, since it might produce heavily oversized
-<a href=#168 id=168 data-nosnippet>168</a>	/// blocks.
-<a href=#169 id=169 data-nosnippet>169</a>	///
-<a href=#170 id=170 data-nosnippet>170</a>	/// In the worst case, the total weight consumed by the class is going to be:
-<a href=#171 id=171 data-nosnippet>171</a>	/// `MAX(max_total) + MAX(reserved)`.
-<a href=#172 id=172 data-nosnippet>172</a>	</span><span class="kw">pub </span>max_total: <span class="prelude-ty">Option</span>&lt;Weight&gt;,
-<a href=#173 id=173 data-nosnippet>173</a>	<span class="doccomment">/// Block reserved allowance for all extrinsics of a particular class.
-<a href=#174 id=174 data-nosnippet>174</a>	///
-<a href=#175 id=175 data-nosnippet>175</a>	/// Setting to `None` indicates that extrinsics of that class are allowed
-<a href=#176 id=176 data-nosnippet>176</a>	/// to go over total block weight (but at most `max_total` for that class).
-<a href=#177 id=177 data-nosnippet>177</a>	/// Setting to `Some(x)` guarantees that at least `x` weight of particular class
-<a href=#178 id=178 data-nosnippet>178</a>	/// is processed in every block.
-<a href=#179 id=179 data-nosnippet>179</a>	</span><span class="kw">pub </span>reserved: <span class="prelude-ty">Option</span>&lt;Weight&gt;,
-<a href=#180 id=180 data-nosnippet>180</a>}
-<a href=#181 id=181 data-nosnippet>181</a>
-<a href=#182 id=182 data-nosnippet>182</a><span class="doccomment">/// Block weight limits &amp; base values configuration.
-<a href=#183 id=183 data-nosnippet>183</a>///
-<a href=#184 id=184 data-nosnippet>184</a>/// This object is responsible for defining weight limits and base weight values tracked
-<a href=#185 id=185 data-nosnippet>185</a>/// during extrinsic execution.
+<a href=#160 id=160 data-nosnippet>160</a>	<span class="doccomment">/// Maximal weight of single extrinsic before dispatch, as
+<a href=#161 id=161 data-nosnippet>161</a>	/// [`extrinsic_pre_dispatch_weight`] returns it.
+<a href=#162 id=162 data-nosnippet>162</a>	///
+<a href=#163 id=163 data-nosnippet>163</a>	/// `None` indicates that this class of extrinsics doesn't have a limit.
+<a href=#164 id=164 data-nosnippet>164</a>	///
+<a href=#165 id=165 data-nosnippet>165</a>	/// [`extrinsic_pre_dispatch_weight`]: crate::extrinsic_pre_dispatch_weight
+<a href=#166 id=166 data-nosnippet>166</a>	</span><span class="kw">pub </span>max_extrinsic: <span class="prelude-ty">Option</span>&lt;Weight&gt;,
+<a href=#167 id=167 data-nosnippet>167</a>	<span class="doccomment">/// Block maximal total weight for all extrinsics of given class.
+<a href=#168 id=168 data-nosnippet>168</a>	///
+<a href=#169 id=169 data-nosnippet>169</a>	/// `None` indicates that weight sum of this class of extrinsics is not
+<a href=#170 id=170 data-nosnippet>170</a>	/// restricted. Use this value carefully, since it might produce heavily oversized
+<a href=#171 id=171 data-nosnippet>171</a>	/// blocks.
+<a href=#172 id=172 data-nosnippet>172</a>	///
+<a href=#173 id=173 data-nosnippet>173</a>	/// In the worst case, the total weight consumed by the class is going to be:
+<a href=#174 id=174 data-nosnippet>174</a>	/// `MAX(max_total) + MAX(reserved)`.
+<a href=#175 id=175 data-nosnippet>175</a>	</span><span class="kw">pub </span>max_total: <span class="prelude-ty">Option</span>&lt;Weight&gt;,
+<a href=#176 id=176 data-nosnippet>176</a>	<span class="doccomment">/// Block reserved allowance for all extrinsics of a particular class.
+<a href=#177 id=177 data-nosnippet>177</a>	///
+<a href=#178 id=178 data-nosnippet>178</a>	/// Setting to `None` indicates that extrinsics of that class are allowed
+<a href=#179 id=179 data-nosnippet>179</a>	/// to go over total block weight (but at most `max_total` for that class).
+<a href=#180 id=180 data-nosnippet>180</a>	/// Setting to `Some(x)` guarantees that at least `x` weight of particular class
+<a href=#181 id=181 data-nosnippet>181</a>	/// is processed in every block.
+<a href=#182 id=182 data-nosnippet>182</a>	</span><span class="kw">pub </span>reserved: <span class="prelude-ty">Option</span>&lt;Weight&gt;,
+<a href=#183 id=183 data-nosnippet>183</a>}
+<a href=#184 id=184 data-nosnippet>184</a>
+<a href=#185 id=185 data-nosnippet>185</a><span class="doccomment">/// Block weight limits &amp; base values configuration.
 <a href=#186 id=186 data-nosnippet>186</a>///
-<a href=#187 id=187 data-nosnippet>187</a>/// Each block starts with `base_block` weight being consumed right away. Next up the
-<a href=#188 id=188 data-nosnippet>188</a>/// `on_initialize` pallet callbacks are invoked and their cost is added before any extrinsic
-<a href=#189 id=189 data-nosnippet>189</a>/// is executed. This cost is tracked as `Mandatory` dispatch class.
-<a href=#190 id=190 data-nosnippet>190</a>///
-<a href=#191 id=191 data-nosnippet>191</a>/// ```text,ignore
-<a href=#192 id=192 data-nosnippet>192</a>/// |   | `max_block`    |   |
-<a href=#193 id=193 data-nosnippet>193</a>/// |   |                |   |
-<a href=#194 id=194 data-nosnippet>194</a>/// |   |                |   |
-<a href=#195 id=195 data-nosnippet>195</a>/// |   |                |   |
-<a href=#196 id=196 data-nosnippet>196</a>/// |   |                |  #| `on_initialize`
-<a href=#197 id=197 data-nosnippet>197</a>/// |  #| `base_block`   |  #|
-<a href=#198 id=198 data-nosnippet>198</a>/// |NOM|                |NOM|
-<a href=#199 id=199 data-nosnippet>199</a>///  ||\_ Mandatory
-<a href=#200 id=200 data-nosnippet>200</a>///  |\__ Operational
-<a href=#201 id=201 data-nosnippet>201</a>///  \___ Normal
-<a href=#202 id=202 data-nosnippet>202</a>/// ```
-<a href=#203 id=203 data-nosnippet>203</a>///
-<a href=#204 id=204 data-nosnippet>204</a>/// The remaining capacity can be used to dispatch extrinsics. Note that each dispatch class
-<a href=#205 id=205 data-nosnippet>205</a>/// is being tracked separately, but the sum can't exceed `max_block` (except for `reserved`).
-<a href=#206 id=206 data-nosnippet>206</a>/// Below you can see a picture representing full block with 3 extrinsics (two `Operational` and
-<a href=#207 id=207 data-nosnippet>207</a>/// one `Normal`). Each class has it's own limit `max_total`, but also the sum cannot exceed
-<a href=#208 id=208 data-nosnippet>208</a>/// `max_block` value.
-<a href=#209 id=209 data-nosnippet>209</a>///
-<a href=#210 id=210 data-nosnippet>210</a>/// ```text,ignore
-<a href=#211 id=211 data-nosnippet>211</a>///                          -- `Mandatory` limit (unlimited)
-<a href=#212 id=212 data-nosnippet>212</a>/// | # |                 |   |
-<a href=#213 id=213 data-nosnippet>213</a>/// | # | `Ext3`          | - - `Operational` limit
-<a href=#214 id=214 data-nosnippet>214</a>/// |#  | `Ext2`          |-  - `Normal` limit
-<a href=#215 id=215 data-nosnippet>215</a>/// | # | `Ext1`          | # |
-<a href=#216 id=216 data-nosnippet>216</a>/// |  #| `on_initialize` | ##|
-<a href=#217 id=217 data-nosnippet>217</a>/// |  #| `base_block`    |###|
-<a href=#218 id=218 data-nosnippet>218</a>/// |NOM|                 |NOM|
-<a href=#219 id=219 data-nosnippet>219</a>/// ```
-<a href=#220 id=220 data-nosnippet>220</a>///
-<a href=#221 id=221 data-nosnippet>221</a>/// It should be obvious now that it's possible for one class to reach it's limit (say `Normal`),
-<a href=#222 id=222 data-nosnippet>222</a>/// while the block has still capacity to process more transactions (`max_block` not reached,
-<a href=#223 id=223 data-nosnippet>223</a>/// `Operational` transactions can still go in). Setting `max_total` to `None` disables the
-<a href=#224 id=224 data-nosnippet>224</a>/// per-class limit. This is generally highly recommended for `Mandatory` dispatch class, while it
-<a href=#225 id=225 data-nosnippet>225</a>/// can be dangerous for `Normal` class and should only be done with extra care and consideration.
-<a href=#226 id=226 data-nosnippet>226</a>///
-<a href=#227 id=227 data-nosnippet>227</a>/// Often it's desirable for some class of transactions to be added to the block despite it being
-<a href=#228 id=228 data-nosnippet>228</a>/// full. For instance one might want to prevent high-priority `Normal` transactions from pushing
-<a href=#229 id=229 data-nosnippet>229</a>/// out lower-priority `Operational` transactions. In such cases you might add a `reserved` capacity
-<a href=#230 id=230 data-nosnippet>230</a>/// for given class.
-<a href=#231 id=231 data-nosnippet>231</a>///
-<a href=#232 id=232 data-nosnippet>232</a>/// ```test,ignore
-<a href=#233 id=233 data-nosnippet>233</a>///              _
-<a href=#234 id=234 data-nosnippet>234</a>///   #           \
-<a href=#235 id=235 data-nosnippet>235</a>///   #   `Ext8`   - `reserved`
-<a href=#236 id=236 data-nosnippet>236</a>///   #          _/
-<a href=#237 id=237 data-nosnippet>237</a>/// | # | `Ext7                 | - - `Operational` limit
-<a href=#238 id=238 data-nosnippet>238</a>/// |#  | `Ext6`                |   |
-<a href=#239 id=239 data-nosnippet>239</a>/// |#  | `Ext5`                |-# - `Normal` limit
-<a href=#240 id=240 data-nosnippet>240</a>/// |#  | `Ext4`                |## |
-<a href=#241 id=241 data-nosnippet>241</a>/// |  #| `on_initialize`       |###|
-<a href=#242 id=242 data-nosnippet>242</a>/// |  #| `base_block`          |###|
-<a href=#243 id=243 data-nosnippet>243</a>/// |NOM|                       |NOM|
-<a href=#244 id=244 data-nosnippet>244</a>/// ```
-<a href=#245 id=245 data-nosnippet>245</a>///
-<a href=#246 id=246 data-nosnippet>246</a>/// In the above example, `Ext4-6` fill up the block almost up to `max_block`. `Ext7` would not fit
-<a href=#247 id=247 data-nosnippet>247</a>/// if there wasn't the extra `reserved` space for `Operational` transactions. Note that `max_total`
-<a href=#248 id=248 data-nosnippet>248</a>/// limit applies to `reserved` space as well (i.e. the sum of weights of `Ext7` &amp; `Ext8` mustn't
-<a href=#249 id=249 data-nosnippet>249</a>/// exceed it). Setting `reserved` to `None` allows the extrinsics to always get into the block up
-<a href=#250 id=250 data-nosnippet>250</a>/// to their `max_total` limit. If `max_total` is set to `None` as well, all extrinsics witch
-<a href=#251 id=251 data-nosnippet>251</a>/// dispatchables of given class will always end up in the block (recommended for `Mandatory`
-<a href=#252 id=252 data-nosnippet>252</a>/// dispatch class).
-<a href=#253 id=253 data-nosnippet>253</a>///
-<a href=#254 id=254 data-nosnippet>254</a>/// As a consequence of `reserved` space, total consumed block weight might exceed `max_block`
-<a href=#255 id=255 data-nosnippet>255</a>/// value, so this parameter should rather be thought of as "target block weight" than a hard limit.
-<a href=#256 id=256 data-nosnippet>256</a></span><span class="attr">#[derive(Debug, Clone, codec::Encode, codec::Decode, TypeInfo)]
-<a href=#257 id=257 data-nosnippet>257</a></span><span class="kw">pub struct </span>BlockWeights {
-<a href=#258 id=258 data-nosnippet>258</a>	<span class="doccomment">/// Base weight of block execution.
-<a href=#259 id=259 data-nosnippet>259</a>	</span><span class="kw">pub </span>base_block: Weight,
-<a href=#260 id=260 data-nosnippet>260</a>	<span class="doccomment">/// Maximal total weight consumed by all kinds of extrinsics (without `reserved` space).
-<a href=#261 id=261 data-nosnippet>261</a>	</span><span class="kw">pub </span>max_block: Weight,
-<a href=#262 id=262 data-nosnippet>262</a>	<span class="doccomment">/// Weight limits for extrinsics of given dispatch class.
-<a href=#263 id=263 data-nosnippet>263</a>	</span><span class="kw">pub </span>per_class: PerDispatchClass&lt;WeightsPerClass&gt;,
-<a href=#264 id=264 data-nosnippet>264</a>}
-<a href=#265 id=265 data-nosnippet>265</a>
-<a href=#266 id=266 data-nosnippet>266</a><span class="kw">impl </span>Default <span class="kw">for </span>BlockWeights {
-<a href=#267 id=267 data-nosnippet>267</a>	<span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#268 id=268 data-nosnippet>268</a>		<span class="self">Self</span>::with_sensible_defaults(
-<a href=#269 id=269 data-nosnippet>269</a>			Weight::from_parts(constants::WEIGHT_REF_TIME_PER_SECOND, u64::MAX),
-<a href=#270 id=270 data-nosnippet>270</a>			DEFAULT_NORMAL_RATIO,
-<a href=#271 id=271 data-nosnippet>271</a>		)
-<a href=#272 id=272 data-nosnippet>272</a>	}
-<a href=#273 id=273 data-nosnippet>273</a>}
-<a href=#274 id=274 data-nosnippet>274</a>
-<a href=#275 id=275 data-nosnippet>275</a><span class="kw">impl </span>BlockWeights {
-<a href=#276 id=276 data-nosnippet>276</a>	<span class="doccomment">/// Get per-class weight settings.
-<a href=#277 id=277 data-nosnippet>277</a>	</span><span class="kw">pub fn </span>get(<span class="kw-2">&amp;</span><span class="self">self</span>, class: DispatchClass) -&gt; <span class="kw-2">&amp;</span>WeightsPerClass {
-<a href=#278 id=278 data-nosnippet>278</a>		<span class="self">self</span>.per_class.get(class)
-<a href=#279 id=279 data-nosnippet>279</a>	}
-<a href=#280 id=280 data-nosnippet>280</a>
-<a href=#281 id=281 data-nosnippet>281</a>	<span class="doccomment">/// Verifies correctness of this `BlockWeights` object.
-<a href=#282 id=282 data-nosnippet>282</a>	</span><span class="kw">pub fn </span>validate(<span class="self">self</span>) -&gt; ValidationResult {
-<a href=#283 id=283 data-nosnippet>283</a>		<span class="kw">fn </span>or_max(w: <span class="prelude-ty">Option</span>&lt;Weight&gt;) -&gt; Weight {
-<a href=#284 id=284 data-nosnippet>284</a>			w.unwrap_or_else(Weight::max_value)
-<a href=#285 id=285 data-nosnippet>285</a>		}
-<a href=#286 id=286 data-nosnippet>286</a>		<span class="kw">let </span><span class="kw-2">mut </span>error = ValidationErrors::default();
-<a href=#287 id=287 data-nosnippet>287</a>
-<a href=#288 id=288 data-nosnippet>288</a>		<span class="kw">for </span>class <span class="kw">in </span>DispatchClass::all() {
-<a href=#289 id=289 data-nosnippet>289</a>			<span class="kw">let </span>weights = <span class="self">self</span>.per_class.get(<span class="kw-2">*</span>class);
-<a href=#290 id=290 data-nosnippet>290</a>			<span class="kw">let </span>max_for_class = or_max(weights.max_total);
-<a href=#291 id=291 data-nosnippet>291</a>			<span class="kw">let </span>base_for_class = weights.base_extrinsic;
-<a href=#292 id=292 data-nosnippet>292</a>			<span class="kw">let </span>reserved = or_max(weights.reserved);
-<a href=#293 id=293 data-nosnippet>293</a>			<span class="comment">// Make sure that if total is set it's greater than base_block &amp;&amp;
-<a href=#294 id=294 data-nosnippet>294</a>			// base_for_class
-<a href=#295 id=295 data-nosnippet>295</a>			</span><span class="macro">error_assert!</span>(
-<a href=#296 id=296 data-nosnippet>296</a>				(max_for_class.all_gt(<span class="self">self</span>.base_block) &amp;&amp; max_for_class.all_gt(base_for_class))
-<a href=#297 id=297 data-nosnippet>297</a>				|| max_for_class == Weight::zero(),
-<a href=#298 id=298 data-nosnippet>298</a>				<span class="kw-2">&amp;mut </span>error,
-<a href=#299 id=299 data-nosnippet>299</a>				<span class="string">"[{:?}] {:?} (total) has to be greater than {:?} (base block) &amp; {:?} (base extrinsic)"</span>,
-<a href=#300 id=300 data-nosnippet>300</a>				class, max_for_class, <span class="self">self</span>.base_block, base_for_class,
-<a href=#301 id=301 data-nosnippet>301</a>			);
-<a href=#302 id=302 data-nosnippet>302</a>			<span class="comment">// Max extrinsic can't be greater than max_for_class.
-<a href=#303 id=303 data-nosnippet>303</a>			</span><span class="macro">error_assert!</span>(
-<a href=#304 id=304 data-nosnippet>304</a>				weights
-<a href=#305 id=305 data-nosnippet>305</a>					.max_extrinsic
-<a href=#306 id=306 data-nosnippet>306</a>					.unwrap_or(Weight::zero())
-<a href=#307 id=307 data-nosnippet>307</a>					.all_lte(max_for_class.saturating_sub(base_for_class)),
+<a href=#187 id=187 data-nosnippet>187</a>/// This object is responsible for defining weight limits and base weight values tracked
+<a href=#188 id=188 data-nosnippet>188</a>/// during extrinsic execution.
+<a href=#189 id=189 data-nosnippet>189</a>///
+<a href=#190 id=190 data-nosnippet>190</a>/// Each block starts with `base_block` weight being consumed right away. Next up the
+<a href=#191 id=191 data-nosnippet>191</a>/// `on_initialize` pallet callbacks are invoked and their cost is added before any extrinsic
+<a href=#192 id=192 data-nosnippet>192</a>/// is executed. This cost is tracked as `Mandatory` dispatch class.
+<a href=#193 id=193 data-nosnippet>193</a>///
+<a href=#194 id=194 data-nosnippet>194</a>/// ```text,ignore
+<a href=#195 id=195 data-nosnippet>195</a>/// |   | `max_block`    |   |
+<a href=#196 id=196 data-nosnippet>196</a>/// |   |                |   |
+<a href=#197 id=197 data-nosnippet>197</a>/// |   |                |   |
+<a href=#198 id=198 data-nosnippet>198</a>/// |   |                |   |
+<a href=#199 id=199 data-nosnippet>199</a>/// |   |                |  #| `on_initialize`
+<a href=#200 id=200 data-nosnippet>200</a>/// |  #| `base_block`   |  #|
+<a href=#201 id=201 data-nosnippet>201</a>/// |NOM|                |NOM|
+<a href=#202 id=202 data-nosnippet>202</a>///  ||\_ Mandatory
+<a href=#203 id=203 data-nosnippet>203</a>///  |\__ Operational
+<a href=#204 id=204 data-nosnippet>204</a>///  \___ Normal
+<a href=#205 id=205 data-nosnippet>205</a>/// ```
+<a href=#206 id=206 data-nosnippet>206</a>///
+<a href=#207 id=207 data-nosnippet>207</a>/// The remaining capacity can be used to dispatch extrinsics. Note that each dispatch class
+<a href=#208 id=208 data-nosnippet>208</a>/// is being tracked separately, but the sum can't exceed `max_block` (except for `reserved`).
+<a href=#209 id=209 data-nosnippet>209</a>/// Below you can see a picture representing full block with 3 extrinsics (two `Operational` and
+<a href=#210 id=210 data-nosnippet>210</a>/// one `Normal`). Each class has it's own limit `max_total`, but also the sum cannot exceed
+<a href=#211 id=211 data-nosnippet>211</a>/// `max_block` value.
+<a href=#212 id=212 data-nosnippet>212</a>///
+<a href=#213 id=213 data-nosnippet>213</a>/// ```text,ignore
+<a href=#214 id=214 data-nosnippet>214</a>///                          -- `Mandatory` limit (unlimited)
+<a href=#215 id=215 data-nosnippet>215</a>/// | # |                 |   |
+<a href=#216 id=216 data-nosnippet>216</a>/// | # | `Ext3`          | - - `Operational` limit
+<a href=#217 id=217 data-nosnippet>217</a>/// |#  | `Ext2`          |-  - `Normal` limit
+<a href=#218 id=218 data-nosnippet>218</a>/// | # | `Ext1`          | # |
+<a href=#219 id=219 data-nosnippet>219</a>/// |  #| `on_initialize` | ##|
+<a href=#220 id=220 data-nosnippet>220</a>/// |  #| `base_block`    |###|
+<a href=#221 id=221 data-nosnippet>221</a>/// |NOM|                 |NOM|
+<a href=#222 id=222 data-nosnippet>222</a>/// ```
+<a href=#223 id=223 data-nosnippet>223</a>///
+<a href=#224 id=224 data-nosnippet>224</a>/// It should be obvious now that it's possible for one class to reach it's limit (say `Normal`),
+<a href=#225 id=225 data-nosnippet>225</a>/// while the block has still capacity to process more transactions (`max_block` not reached,
+<a href=#226 id=226 data-nosnippet>226</a>/// `Operational` transactions can still go in). Setting `max_total` to `None` disables the
+<a href=#227 id=227 data-nosnippet>227</a>/// per-class limit. This is generally highly recommended for `Mandatory` dispatch class, while it
+<a href=#228 id=228 data-nosnippet>228</a>/// can be dangerous for `Normal` class and should only be done with extra care and consideration.
+<a href=#229 id=229 data-nosnippet>229</a>///
+<a href=#230 id=230 data-nosnippet>230</a>/// Often it's desirable for some class of transactions to be added to the block despite it being
+<a href=#231 id=231 data-nosnippet>231</a>/// full. For instance one might want to prevent high-priority `Normal` transactions from pushing
+<a href=#232 id=232 data-nosnippet>232</a>/// out lower-priority `Operational` transactions. In such cases you might add a `reserved` capacity
+<a href=#233 id=233 data-nosnippet>233</a>/// for given class.
+<a href=#234 id=234 data-nosnippet>234</a>///
+<a href=#235 id=235 data-nosnippet>235</a>/// ```test,ignore
+<a href=#236 id=236 data-nosnippet>236</a>///              _
+<a href=#237 id=237 data-nosnippet>237</a>///   #           \
+<a href=#238 id=238 data-nosnippet>238</a>///   #   `Ext8`   - `reserved`
+<a href=#239 id=239 data-nosnippet>239</a>///   #          _/
+<a href=#240 id=240 data-nosnippet>240</a>/// | # | `Ext7                 | - - `Operational` limit
+<a href=#241 id=241 data-nosnippet>241</a>/// |#  | `Ext6`                |   |
+<a href=#242 id=242 data-nosnippet>242</a>/// |#  | `Ext5`                |-# - `Normal` limit
+<a href=#243 id=243 data-nosnippet>243</a>/// |#  | `Ext4`                |## |
+<a href=#244 id=244 data-nosnippet>244</a>/// |  #| `on_initialize`       |###|
+<a href=#245 id=245 data-nosnippet>245</a>/// |  #| `base_block`          |###|
+<a href=#246 id=246 data-nosnippet>246</a>/// |NOM|                       |NOM|
+<a href=#247 id=247 data-nosnippet>247</a>/// ```
+<a href=#248 id=248 data-nosnippet>248</a>///
+<a href=#249 id=249 data-nosnippet>249</a>/// In the above example, `Ext4-6` fill up the block almost up to `max_block`. `Ext7` would not fit
+<a href=#250 id=250 data-nosnippet>250</a>/// if there wasn't the extra `reserved` space for `Operational` transactions. Note that `max_total`
+<a href=#251 id=251 data-nosnippet>251</a>/// limit applies to `reserved` space as well (i.e. the sum of weights of `Ext7` &amp; `Ext8` mustn't
+<a href=#252 id=252 data-nosnippet>252</a>/// exceed it). Setting `reserved` to `None` allows the extrinsics to always get into the block up
+<a href=#253 id=253 data-nosnippet>253</a>/// to their `max_total` limit. If `max_total` is set to `None` as well, all extrinsics witch
+<a href=#254 id=254 data-nosnippet>254</a>/// dispatchables of given class will always end up in the block (recommended for `Mandatory`
+<a href=#255 id=255 data-nosnippet>255</a>/// dispatch class).
+<a href=#256 id=256 data-nosnippet>256</a>///
+<a href=#257 id=257 data-nosnippet>257</a>/// As a consequence of `reserved` space, total consumed block weight might exceed `max_block`
+<a href=#258 id=258 data-nosnippet>258</a>/// value, so this parameter should rather be thought of as "target block weight" than a hard limit.
+<a href=#259 id=259 data-nosnippet>259</a></span><span class="attr">#[derive(Debug, Clone, codec::Encode, codec::Decode, TypeInfo)]
+<a href=#260 id=260 data-nosnippet>260</a></span><span class="kw">pub struct </span>BlockWeights {
+<a href=#261 id=261 data-nosnippet>261</a>	<span class="doccomment">/// Base weight of block execution.
+<a href=#262 id=262 data-nosnippet>262</a>	</span><span class="kw">pub </span>base_block: Weight,
+<a href=#263 id=263 data-nosnippet>263</a>	<span class="doccomment">/// Maximal total weight consumed by all kinds of extrinsics (without `reserved` space).
+<a href=#264 id=264 data-nosnippet>264</a>	</span><span class="kw">pub </span>max_block: Weight,
+<a href=#265 id=265 data-nosnippet>265</a>	<span class="doccomment">/// Weight limits for extrinsics of given dispatch class.
+<a href=#266 id=266 data-nosnippet>266</a>	</span><span class="kw">pub </span>per_class: PerDispatchClass&lt;WeightsPerClass&gt;,
+<a href=#267 id=267 data-nosnippet>267</a>}
+<a href=#268 id=268 data-nosnippet>268</a>
+<a href=#269 id=269 data-nosnippet>269</a><span class="kw">impl </span>Default <span class="kw">for </span>BlockWeights {
+<a href=#270 id=270 data-nosnippet>270</a>	<span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#271 id=271 data-nosnippet>271</a>		<span class="self">Self</span>::with_sensible_defaults(
+<a href=#272 id=272 data-nosnippet>272</a>			Weight::from_parts(constants::WEIGHT_REF_TIME_PER_SECOND, u64::MAX),
+<a href=#273 id=273 data-nosnippet>273</a>			DEFAULT_NORMAL_RATIO,
+<a href=#274 id=274 data-nosnippet>274</a>		)
+<a href=#275 id=275 data-nosnippet>275</a>	}
+<a href=#276 id=276 data-nosnippet>276</a>}
+<a href=#277 id=277 data-nosnippet>277</a>
+<a href=#278 id=278 data-nosnippet>278</a><span class="kw">impl </span>BlockWeights {
+<a href=#279 id=279 data-nosnippet>279</a>	<span class="doccomment">/// Get per-class weight settings.
+<a href=#280 id=280 data-nosnippet>280</a>	</span><span class="kw">pub fn </span>get(<span class="kw-2">&amp;</span><span class="self">self</span>, class: DispatchClass) -&gt; <span class="kw-2">&amp;</span>WeightsPerClass {
+<a href=#281 id=281 data-nosnippet>281</a>		<span class="self">self</span>.per_class.get(class)
+<a href=#282 id=282 data-nosnippet>282</a>	}
+<a href=#283 id=283 data-nosnippet>283</a>
+<a href=#284 id=284 data-nosnippet>284</a>	<span class="doccomment">/// Verifies correctness of this `BlockWeights` object.
+<a href=#285 id=285 data-nosnippet>285</a>	</span><span class="kw">pub fn </span>validate(<span class="self">self</span>) -&gt; ValidationResult {
+<a href=#286 id=286 data-nosnippet>286</a>		<span class="kw">fn </span>or_max(w: <span class="prelude-ty">Option</span>&lt;Weight&gt;) -&gt; Weight {
+<a href=#287 id=287 data-nosnippet>287</a>			w.unwrap_or_else(Weight::max_value)
+<a href=#288 id=288 data-nosnippet>288</a>		}
+<a href=#289 id=289 data-nosnippet>289</a>		<span class="kw">let </span><span class="kw-2">mut </span>error = ValidationErrors::default();
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a>		<span class="kw">for </span>class <span class="kw">in </span>DispatchClass::all() {
+<a href=#292 id=292 data-nosnippet>292</a>			<span class="kw">let </span>weights = <span class="self">self</span>.per_class.get(<span class="kw-2">*</span>class);
+<a href=#293 id=293 data-nosnippet>293</a>			<span class="kw">let </span>max_for_class = or_max(weights.max_total);
+<a href=#294 id=294 data-nosnippet>294</a>			<span class="kw">let </span>base_for_class = weights.base_extrinsic;
+<a href=#295 id=295 data-nosnippet>295</a>			<span class="kw">let </span>reserved = or_max(weights.reserved);
+<a href=#296 id=296 data-nosnippet>296</a>			<span class="comment">// Make sure that if total is set it's greater than base_block &amp;&amp;
+<a href=#297 id=297 data-nosnippet>297</a>			// base_for_class
+<a href=#298 id=298 data-nosnippet>298</a>			</span><span class="macro">error_assert!</span>(
+<a href=#299 id=299 data-nosnippet>299</a>				(max_for_class.all_gt(<span class="self">self</span>.base_block) &amp;&amp; max_for_class.all_gt(base_for_class))
+<a href=#300 id=300 data-nosnippet>300</a>				|| max_for_class == Weight::zero(),
+<a href=#301 id=301 data-nosnippet>301</a>				<span class="kw-2">&amp;mut </span>error,
+<a href=#302 id=302 data-nosnippet>302</a>				<span class="string">"[{:?}] {:?} (total) has to be greater than {:?} (base block) &amp; {:?} (base extrinsic)"</span>,
+<a href=#303 id=303 data-nosnippet>303</a>				class, max_for_class, <span class="self">self</span>.base_block, base_for_class,
+<a href=#304 id=304 data-nosnippet>304</a>			);
+<a href=#305 id=305 data-nosnippet>305</a>			<span class="comment">// Max extrinsic can't be greater than max_for_class.
+<a href=#306 id=306 data-nosnippet>306</a>			</span><span class="macro">error_assert!</span>(
+<a href=#307 id=307 data-nosnippet>307</a>				weights.max_extrinsic.unwrap_or(Weight::zero()).all_lte(max_for_class),
 <a href=#308 id=308 data-nosnippet>308</a>				<span class="kw-2">&amp;mut </span>error,
 <a href=#309 id=309 data-nosnippet>309</a>				<span class="string">"[{:?}] {:?} (max_extrinsic) can't be greater than {:?} (max for class)"</span>,
 <a href=#310 id=310 data-nosnippet>310</a>				class,
 <a href=#311 id=311 data-nosnippet>311</a>				weights.max_extrinsic,
-<a href=#312 id=312 data-nosnippet>312</a>				max_for_class.saturating_sub(base_for_class),
+<a href=#312 id=312 data-nosnippet>312</a>				max_for_class,
 <a href=#313 id=313 data-nosnippet>313</a>			);
 <a href=#314 id=314 data-nosnippet>314</a>			<span class="comment">// Max extrinsic should not be 0
 <a href=#315 id=315 data-nosnippet>315</a>			</span><span class="macro">error_assert!</span>(
@@ -625,46 +625,64 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#475 id=475 data-nosnippet>475</a>			<span class="kw">for </span>class <span class="kw">in </span>DispatchClass::all() {
 <a href=#476 id=476 data-nosnippet>476</a>				<span class="kw">let </span>per_class = weights.per_class.get_mut(<span class="kw-2">*</span>class);
 <a href=#477 id=477 data-nosnippet>477</a>				<span class="kw">if </span>per_class.max_extrinsic.is_none() &amp;&amp; init_cost.is_some() {
-<a href=#478 id=478 data-nosnippet>478</a>					per_class.max_extrinsic = per_class
-<a href=#479 id=479 data-nosnippet>479</a>						.max_total
-<a href=#480 id=480 data-nosnippet>480</a>						.map(|x| x.saturating_sub(init_weight))
-<a href=#481 id=481 data-nosnippet>481</a>						.map(|x| x.saturating_sub(per_class.base_extrinsic));
-<a href=#482 id=482 data-nosnippet>482</a>				}
-<a href=#483 id=483 data-nosnippet>483</a>			}
-<a href=#484 id=484 data-nosnippet>484</a>		}
-<a href=#485 id=485 data-nosnippet>485</a>
-<a href=#486 id=486 data-nosnippet>486</a>		<span class="comment">// Validate the result
-<a href=#487 id=487 data-nosnippet>487</a>		</span>weights.validate()
-<a href=#488 id=488 data-nosnippet>488</a>	}
-<a href=#489 id=489 data-nosnippet>489</a>
-<a href=#490 id=490 data-nosnippet>490</a>	<span class="doccomment">/// Construct the `BlockWeights` object or panic if it's invalid.
-<a href=#491 id=491 data-nosnippet>491</a>	///
-<a href=#492 id=492 data-nosnippet>492</a>	/// This is a convenience method to be called whenever you construct a runtime.
-<a href=#493 id=493 data-nosnippet>493</a>	</span><span class="kw">pub fn </span>build_or_panic(<span class="self">self</span>) -&gt; BlockWeights {
-<a href=#494 id=494 data-nosnippet>494</a>		<span class="self">self</span>.build().expect(
-<a href=#495 id=495 data-nosnippet>495</a>			<span class="string">"Builder finished with `build_or_panic`; The panic is expected if runtime weights are not correct"
-<a href=#496 id=496 data-nosnippet>496</a>		</span>)
-<a href=#497 id=497 data-nosnippet>497</a>	}
-<a href=#498 id=498 data-nosnippet>498</a>}
-<a href=#499 id=499 data-nosnippet>499</a>
-<a href=#500 id=500 data-nosnippet>500</a><span class="attr">#[cfg(test)]
-<a href=#501 id=501 data-nosnippet>501</a></span><span class="kw">mod </span>tests {
-<a href=#502 id=502 data-nosnippet>502</a>	<span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#503 id=503 data-nosnippet>503</a>
-<a href=#504 id=504 data-nosnippet>504</a>	<span class="attr">#[test]
-<a href=#505 id=505 data-nosnippet>505</a>	</span><span class="kw">fn </span>default_weights_are_valid() {
-<a href=#506 id=506 data-nosnippet>506</a>		BlockWeights::default().validate().unwrap();
-<a href=#507 id=507 data-nosnippet>507</a>	}
-<a href=#508 id=508 data-nosnippet>508</a>
-<a href=#509 id=509 data-nosnippet>509</a>	<span class="attr">#[test]
-<a href=#510 id=510 data-nosnippet>510</a>	</span><span class="kw">fn </span>normal_ratio_limits_the_normal_class() {
-<a href=#511 id=511 data-nosnippet>511</a>		<span class="kw">let </span>length = BlockLength::builder().normal_ratio(<span class="number">1_000</span>, Perbill::from_percent(<span class="number">75</span>)).build();
-<a href=#512 id=512 data-nosnippet>512</a>		<span class="macro">assert_eq!</span>(<span class="kw-2">*</span>length.max.get(DispatchClass::Normal), <span class="number">750</span>);
-<a href=#513 id=513 data-nosnippet>513</a>		<span class="macro">assert_eq!</span>(<span class="kw-2">*</span>length.max.get(DispatchClass::Operational), <span class="number">1_000</span>);
-<a href=#514 id=514 data-nosnippet>514</a>		<span class="macro">assert_eq!</span>(<span class="kw-2">*</span>length.max.get(DispatchClass::Mandatory), <span class="number">1_000</span>);
-<a href=#515 id=515 data-nosnippet>515</a>		<span class="macro">assert!</span>(length.max_header_size.is_none());
-<a href=#516 id=516 data-nosnippet>516</a>	}
-<a href=#517 id=517 data-nosnippet>517</a>}
+<a href=#478 id=478 data-nosnippet>478</a>					per_class.max_extrinsic =
+<a href=#479 id=479 data-nosnippet>479</a>						per_class.max_total.map(|x| x.saturating_sub(init_weight));
+<a href=#480 id=480 data-nosnippet>480</a>				}
+<a href=#481 id=481 data-nosnippet>481</a>			}
+<a href=#482 id=482 data-nosnippet>482</a>		}
+<a href=#483 id=483 data-nosnippet>483</a>
+<a href=#484 id=484 data-nosnippet>484</a>		<span class="comment">// Validate the result
+<a href=#485 id=485 data-nosnippet>485</a>		</span>weights.validate()
+<a href=#486 id=486 data-nosnippet>486</a>	}
+<a href=#487 id=487 data-nosnippet>487</a>
+<a href=#488 id=488 data-nosnippet>488</a>	<span class="doccomment">/// Construct the `BlockWeights` object or panic if it's invalid.
+<a href=#489 id=489 data-nosnippet>489</a>	///
+<a href=#490 id=490 data-nosnippet>490</a>	/// This is a convenience method to be called whenever you construct a runtime.
+<a href=#491 id=491 data-nosnippet>491</a>	</span><span class="kw">pub fn </span>build_or_panic(<span class="self">self</span>) -&gt; BlockWeights {
+<a href=#492 id=492 data-nosnippet>492</a>		<span class="self">self</span>.build().expect(
+<a href=#493 id=493 data-nosnippet>493</a>			<span class="string">"Builder finished with `build_or_panic`; The panic is expected if runtime weights are not correct"
+<a href=#494 id=494 data-nosnippet>494</a>		</span>)
+<a href=#495 id=495 data-nosnippet>495</a>	}
+<a href=#496 id=496 data-nosnippet>496</a>}
+<a href=#497 id=497 data-nosnippet>497</a>
+<a href=#498 id=498 data-nosnippet>498</a><span class="attr">#[cfg(test)]
+<a href=#499 id=499 data-nosnippet>499</a></span><span class="kw">mod </span>tests {
+<a href=#500 id=500 data-nosnippet>500</a>	<span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#501 id=501 data-nosnippet>501</a>
+<a href=#502 id=502 data-nosnippet>502</a>	<span class="attr">#[test]
+<a href=#503 id=503 data-nosnippet>503</a>	</span><span class="kw">fn </span>default_weights_are_valid() {
+<a href=#504 id=504 data-nosnippet>504</a>		BlockWeights::default().validate().unwrap();
+<a href=#505 id=505 data-nosnippet>505</a>	}
+<a href=#506 id=506 data-nosnippet>506</a>
+<a href=#507 id=507 data-nosnippet>507</a>	<span class="attr">#[test]
+<a href=#508 id=508 data-nosnippet>508</a>	</span><span class="kw">fn </span>normal_ratio_limits_the_normal_class() {
+<a href=#509 id=509 data-nosnippet>509</a>		<span class="kw">let </span>length = BlockLength::builder().normal_ratio(<span class="number">1_000</span>, Perbill::from_percent(<span class="number">75</span>)).build();
+<a href=#510 id=510 data-nosnippet>510</a>		<span class="macro">assert_eq!</span>(<span class="kw-2">*</span>length.max.get(DispatchClass::Normal), <span class="number">750</span>);
+<a href=#511 id=511 data-nosnippet>511</a>		<span class="macro">assert_eq!</span>(<span class="kw-2">*</span>length.max.get(DispatchClass::Operational), <span class="number">1_000</span>);
+<a href=#512 id=512 data-nosnippet>512</a>		<span class="macro">assert_eq!</span>(<span class="kw-2">*</span>length.max.get(DispatchClass::Mandatory), <span class="number">1_000</span>);
+<a href=#513 id=513 data-nosnippet>513</a>		<span class="macro">assert!</span>(length.max_header_size.is_none());
+<a href=#514 id=514 data-nosnippet>514</a>	}
+<a href=#515 id=515 data-nosnippet>515</a>
+<a href=#516 id=516 data-nosnippet>516</a>	<span class="attr">#[test]
+<a href=#517 id=517 data-nosnippet>517</a>	</span><span class="kw">fn </span>max_extrinsic_is_derived_with_the_base_extrinsic_weight() {
+<a href=#518 id=518 data-nosnippet>518</a>		<span class="kw">let </span>weights = BlockWeights::builder()
+<a href=#519 id=519 data-nosnippet>519</a>			.base_block(Weight::zero())
+<a href=#520 id=520 data-nosnippet>520</a>			.for_class(DispatchClass::all(), |weights| {
+<a href=#521 id=521 data-nosnippet>521</a>				weights.base_extrinsic = Weight::from_parts(<span class="number">5</span>, <span class="number">0</span>);
+<a href=#522 id=522 data-nosnippet>522</a>			})
+<a href=#523 id=523 data-nosnippet>523</a>			.for_class(DispatchClass::non_mandatory(), |weights| {
+<a href=#524 id=524 data-nosnippet>524</a>				weights.max_total = <span class="prelude-val">Some</span>(Weight::from_parts(<span class="number">1_000</span>, <span class="number">1_000</span>));
+<a href=#525 id=525 data-nosnippet>525</a>			})
+<a href=#526 id=526 data-nosnippet>526</a>			.avg_block_initialization(Perbill::from_percent(<span class="number">10</span>))
+<a href=#527 id=527 data-nosnippet>527</a>			.build_or_panic();
+<a href=#528 id=528 data-nosnippet>528</a>
+<a href=#529 id=529 data-nosnippet>529</a>		<span class="comment">// A tenth of the block is kept for its initialization, nothing for the base weight.
+<a href=#530 id=530 data-nosnippet>530</a>		</span><span class="kw">for </span>class <span class="kw">in </span>DispatchClass::non_mandatory() {
+<a href=#531 id=531 data-nosnippet>531</a>			<span class="macro">assert_eq!</span>(weights.get(<span class="kw-2">*</span>class).max_extrinsic, <span class="prelude-val">Some</span>(Weight::from_parts(<span class="number">900</span>, <span class="number">900</span>)));
+<a href=#532 id=532 data-nosnippet>532</a>		}
+<a href=#533 id=533 data-nosnippet>533</a>		<span class="macro">assert_eq!</span>(weights.get(DispatchClass::Mandatory).max_extrinsic, <span class="prelude-val">None</span>);
+<a href=#534 id=534 data-nosnippet>534</a>	}
+<a href=#535 id=535 data-nosnippet>535</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
