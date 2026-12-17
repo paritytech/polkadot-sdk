@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797509548053,
+  "lastUpdate": 1797515873362,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "9107f88f83300b98af2d212463c83c659596261c",
-          "message": "[CI/CD ]Add eth-rpc image build to  Binary and Docker image Build for testing flow (#12494)\n\nThis PR adds a job that will allow building custom eth-rpc image for the\ntesting purposes from any `polkadot-sdk` commit",
-          "timestamp": "2026-06-29T09:45:09Z",
-          "tree_id": "7ec01332244c5f1272063bbe0b5555ca5cbdb876",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/9107f88f83300b98af2d212463c83c659596261c"
-        },
-        "date": 1782732506632,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.10399999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03852079602999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08544860083399997,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08832293430399998,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marios@parity.io",
+            "name": "Marios",
+            "username": "mchristou"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d06d7b6909ed0b1614a61478091c0aad4c915538",
+          "message": "cumulus: don't crash the slot-based collator when the PoV parent is pruned (#14313)\n\nIf the validation code hash could not be fetched at the PoV parent, the\nslot-based block builder returned\nan error. The builder task is essential, so that error shut down the\nwhole node.\n\n  We hit this on Westend para 1111 (Asset Hub Next) on 2026-12-14:\n\n  1. A collator restarted with its relay chain about 90 blocks behind.\n2. Before it caught up, it built two blocks on its outdated head. Those\nblocks were on a fork the rest of\n  the network never used.\n3. A second later it caught up, finality moved past that fork, and the\nfork was pruned.\n4. The next core in the same slot tried to build on top of the pruned\nblock, the code-hash lookup failed,\n  and the node shut down.\n\nThe builder now logs a warning and skips the core instead. The remaining\ncores in that slot only resubmit,\nand the next slot builds from the new best block. That lookup was the\nonly error exit in\n`build_collation_parts_for_core`, so the function now returns `Option`\nand the core loop no longer has an\n  exit path for it.",
+          "timestamp": "2026-12-17T12:13:30Z",
+          "tree_id": "b50bf70eed461cc20bbee4f374424924fbef2442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d06d7b6909ed0b1614a61478091c0aad4c915538"
+        },
+        "date": 1797515830481,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.126,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08174313756599991,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03862463201799999,
             "unit": "seconds"
           }
         ]
