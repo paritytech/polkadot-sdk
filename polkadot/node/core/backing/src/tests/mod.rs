@@ -2593,6 +2593,103 @@ fn retry_works() {
 }
 
 #[test]
+fn second_seconded_statement_during_pov_fetch_is_used_as_fallback() {
+	let mut test_state = TestState::default();
+	test_harness(test_state.keystore.clone(), |mut virtual_overseer| async move {
+		let para_id = activate_initial_leaf(&mut virtual_overseer, &mut test_state).await;
+
+		let pov = PoV { block_data: BlockData(vec![42, 43, 44]) };
+		let pvd = dummy_pvd();
+		let validation_code = ValidationCode(vec![1, 2, 3]);
+
+		let candidate = TestCandidateBuilder {
+			para_id,
+			relay_parent: test_state.relay_parent,
+			pov_hash: pov.hash(),
+			erasure_root: make_erasure_root(&test_state, pov.clone(), pvd.clone()),
+			persisted_validation_data_hash: pvd.hash(),
+			validation_code: validation_code.0.clone(),
+			head_data: test_state.head_data.get(&para_id).unwrap().clone(),
+		}
+		.build();
+
+		let [first, second] = [2, 3].map(|index| {
+			let public = Keystore::sr25519_generate_new(
+				&*test_state.keystore,
+				ValidatorId::ID,
+				Some(&test_state.validators[index].to_seed()),
+			)
+			.expect("Insert key into keystore");
+
+			SignedFullStatementWithPVD::sign(
+				&test_state.keystore,
+				StatementWithPVD::Seconded(candidate.clone(), pvd.clone()),
+				&test_state.signing_context,
+				ValidatorIndex(index as u32),
+				&public.into(),
+			)
+			.ok()
+			.flatten()
+			.expect("should be signed")
+		});
+
+		let statement = CandidateBackingMessage::Statement {
+			scheduling_parent: test_state.relay_parent,
+			statement: first,
+		};
+		virtual_overseer.send(FromOrchestra::Communication { msg: statement }).await;
+
+		assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::ProspectiveParachains(
+				ProspectiveParachainsMessage::IntroduceSecondedCandidate(_, tx),
+			) => {
+				tx.send(true).unwrap();
+			}
+		);
+
+		assert_validation_request(&mut virtual_overseer, validation_code.clone()).await;
+
+		// Keep the PoV fetch in flight.
+		let pov_tx = assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::AvailabilityDistribution(
+				AvailabilityDistributionMessage::FetchPoV { from_validator, tx, .. }
+			) if from_validator == ValidatorIndex(2) => tx
+		);
+
+		let statement = CandidateBackingMessage::Statement {
+			scheduling_parent: test_state.relay_parent,
+			statement: second,
+		};
+		virtual_overseer.send(FromOrchestra::Communication { msg: statement }).await;
+
+		assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::ProspectiveParachains(ProspectiveParachainsMessage::CandidateBacked(..))
+		);
+		assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::StatementDistribution(StatementDistributionMessage::Backed(..))
+		);
+
+		// The first fetch fails, so the second seconder is tried.
+		drop(pov_tx);
+
+		assert_validation_request(&mut virtual_overseer, validation_code.clone()).await;
+
+		assert_matches!(
+			virtual_overseer.recv().await,
+			AllMessages::AvailabilityDistribution(
+				AvailabilityDistributionMessage::FetchPoV { from_validator, .. }
+			) if from_validator == ValidatorIndex(3)
+		);
+
+		virtual_overseer
+	});
+}
+
+#[test]
 fn observes_backing_even_if_not_validator() {
 	let mut test_state = TestState::default();
 	let empty_keystore = Arc::new(sc_keystore::LocalKeystore::in_memory());
