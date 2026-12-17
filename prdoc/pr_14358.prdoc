@@ -48,6 +48,9 @@ doc:
     - `xcm_builder::WithMeteredWeightReserve` wraps a weigher and adds the reserve.
     - `ERC20Transactor` implements the metered methods. Its plain methods have no weight and fail
       for an ERC20.
+    - `ERC20Transactor` only moves deployed contracts. It refuses a pre-compile address, such as
+      the ERC20 pre-compile of `pallet-assets`. That pre-compile can move more than the amount
+      asked, which the transactor cannot account for.
 - audience: Runtime User
   description: |-
     On Asset Hub Westend an XCM pays for the real weight of its ERC20 contract calls. It no longer
@@ -63,6 +66,8 @@ doc:
     - The transfer extrinsics of `pallet-xcm` have a fixed weight and reject ERC20s.
     - A trapped ERC20 stays in the ERC20 checking account. Claim it in a message that pays fees
       first, or with `pallet_xcm::execute`.
+    - XCM only moves ERC20s that are deployed contracts. An asset of `pallet-assets` is moved by
+      its own location, not by the address of its ERC20 pre-compile.
 
 crates:
 - name: staging-xcm-executor

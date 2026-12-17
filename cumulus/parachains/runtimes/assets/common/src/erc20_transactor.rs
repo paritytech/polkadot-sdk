@@ -56,6 +56,12 @@ type BalanceOf<T> = <<T as pallet_revive::Config>::Currency as Inspect<
 /// [`TransactAsset::metered_weight_limit`]), capped at `WeightLimit`. The message pays for what
 /// it uses. Without metered weight the call fails, so the weigher must reserve some, see
 /// `xcm_builder::WithMeteredWeightReserve`.
+///
+/// A credit in holding stands for the same amount of tokens in the checking account. That needs
+/// a token whose `transfer` moves exactly the amount asked. Only deployed contracts are moved:
+/// a pre-compile can serve the ERC20 interface for an asset that moves more, as `pallet-assets`
+/// does when it sweeps dust. A contract that moves another amount puts only its own token at
+/// risk.
 pub struct ERC20Transactor<
 	T,
 	Matcher,
@@ -109,6 +115,43 @@ impl ImbalanceAccounting<u128> for Erc20Credit {
 		let new = self.0.min(amount);
 		self.0 = self.0 - new;
 		Box::new(Erc20Credit(new))
+	}
+}
+
+impl<
+		T: pallet_revive::Config,
+		Matcher,
+		AccountIdConverter,
+		WeightLimit,
+		StorageDepositLimit,
+		AccountId,
+		TransfersCheckingAccount,
+	>
+	ERC20Transactor<
+		T,
+		Matcher,
+		AccountIdConverter,
+		WeightLimit,
+		StorageDepositLimit,
+		AccountId,
+		TransfersCheckingAccount,
+	>
+{
+	/// Checks that `token` is a deployed contract, see [`ERC20Transactor`]. The storage read is
+	/// paid from `meter`; without that weight nothing is read.
+	fn ensure_deployed_contract(token: &H160, meter: &mut WeightMeter) -> Result<(), XcmError> {
+		let read = <T as frame_system::Config>::DbWeight::get().reads(1);
+		meter
+			.try_consume(read)
+			.map_err(|_| XcmError::FailedToTransactAsset("No metered weight for the ERC20 call"))?;
+		if pallet_revive::AccountInfo::<T>::is_contract(token) {
+			Ok(())
+		} else {
+			tracing::debug!(
+				target: "xcm::transactor::erc20", ?token, "Not a deployed contract",
+			);
+			Err(XcmError::FailedToTransactAsset("ERC20 is not a deployed contract"))
+		}
 	}
 }
 
@@ -184,6 +227,7 @@ where
 		let (asset_id, amount) = Matcher::matches_fungibles(what)?;
 		let who = AccountIdConverter::convert_location(who)
 			.ok_or(MatchError::AccountIdConversionFailed)?;
+		Self::ensure_deployed_contract(&asset_id, meter)?;
 		// We need to map the 32 byte checking account to a 20 byte account.
 		let checking_account_eth = T::AddressMapper::to_address(&TransfersCheckingAccount::get());
 		let checking_address = Address::from(Into::<[u8; 20]>::into(checking_account_eth));
@@ -280,6 +324,9 @@ where
 			Some(inner) => inner,
 			None => return Err((what, MatchError::AccountIdConversionFailed.into())),
 		};
+		if let Err(error) = Self::ensure_deployed_contract(&asset_contract_id, meter) {
+			return Err((what, error));
+		}
 		// We need to map the 32 byte beneficiary account to a 20 byte account.
 		let eth_address = T::AddressMapper::to_address(&who);
 		let address = Address::from(Into::<[u8; 20]>::into(eth_address));
@@ -361,15 +408,15 @@ where
 		if !handled {
 			return Err((what, MatchError::AssetNotHandled.into()));
 		}
-		// The credit goes, the tokens stay.
+		// The credit goes, the tokens stay in the checking account.
 		Ok(())
 	}
 
 	/// Hands out the credit for tokens [`Self::trap_asset`] left in the checking account, if it
 	/// holds that many.
 	///
-	/// Reads the account's balance from the contract, with metered weight; without it, hands out
-	/// nothing. The balance includes trapped tokens and those in the current holding register.
+	/// Reads the account's balance from the contract, with metered weight. The balance includes
+	/// trapped tokens and those in the current holding register.
 	fn claim_trapped_asset(
 		what: &Asset,
 		trap: &Location,
@@ -381,6 +428,7 @@ where
 			?what, ?trap,
 		);
 		let (asset_id, amount) = Matcher::matches_fungibles(what)?;
+		Self::ensure_deployed_contract(&asset_id, meter)?;
 		let checking_account = TransfersCheckingAccount::get();
 		// We need to map the 32 byte checking account to a 20 byte account.
 		let checking_account_eth = T::AddressMapper::to_address(&checking_account);
