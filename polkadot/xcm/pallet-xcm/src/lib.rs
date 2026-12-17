@@ -398,9 +398,10 @@ pub mod pallet {
 		///
 		/// Assets dropped by the executor are deposited to this location through the executor's
 		/// `AssetTransactor` and claims withdraw from it again, so trapped assets always sit
-		/// in a balance. It must be a local location that both [`Self::SovereignAccountOf`] and the
-		/// `AssetTransactor` convert to the same account; chains with 32-byte account ids can use
-		/// [`AccountId32TrapLocation`].
+		/// in a balance. An `AssetTransactor` may instead leave an asset it cannot move where it
+		/// is held, see `TransactAsset::trap_asset`. It must be a local location that both
+		/// [`Self::SovereignAccountOf`] and the `AssetTransactor` convert to the same account;
+		/// chains with 32-byte account ids can use [`AccountId32TrapLocation`].
 		///
 		/// The account must hold the native existential deposit (funded at genesis, or by
 		/// [`migration::v2::MigrateToV2`] on existing chains) so that amounts of any size can
@@ -4185,8 +4186,8 @@ impl<T: Config> DropAssets for Pallet<T> {
 			weight.saturating_accrue(Self::trap_deposit_weight(&assets, &trap_location));
 			let recorded = assets.len() as u64;
 			weight.saturating_accrue(db_weight.reads_writes(recorded, recorded));
-			// No metered weight: an asset that needs some to move cannot be trapped.
-			let deposit = <T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::deposit_asset(
+			// Deposits into the trap account by default; metered assets are trapped in place.
+			let deposit = <T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::trap_asset(
 				single,
 				&trap_location,
 				Some(context),
@@ -4290,8 +4291,10 @@ impl<T: Config> Pallet<T> {
 					if Self::take_held_trap(&claimer, version, asset).is_err() {
 						return TransactionOutcome::Rollback(Ok(None));
 					}
+					// Off the records: hand it out from where it was trapped (trap account by
+					// default).
 					let withdrawn =
-						<T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::withdraw_asset(
+						<T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::claim_trapped_asset(
 							asset,
 							&trap_location,
 							Some(context),

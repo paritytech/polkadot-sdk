@@ -338,4 +338,48 @@ where
 			Err((what, XcmError::FailedToTransactAsset("ERC20 contract execution errored")))
 		}
 	}
+
+	/// Traps ERC20 tokens in place, in the checking account that holds them while in holding.
+	///
+	/// Calls no contract, so it works for a message out of fees. The checking account then holds
+	/// both holding-register and trapped tokens.
+	fn trap_asset(
+		what: AssetsInHolding,
+		trap: &Location,
+		_context: Option<&XcmContext>,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
+		tracing::trace!(
+			target: "xcm::transactor::erc20::trap",
+			?what, ?trap,
+		);
+		defensive_assert!(what.len() == 1, "Trying to trap more than one asset!");
+		// Check we handle this asset.
+		let handled = what
+			.fungible_assets_iter()
+			.next()
+			.is_some_and(|asset| Matcher::matches_fungibles(&asset).is_ok());
+		if !handled {
+			return Err((what, MatchError::AssetNotHandled.into()));
+		}
+		// The credit goes, the tokens stay.
+		Ok(())
+	}
+
+	/// Hands out the credit for tokens [`Self::trap_asset`] left in the checking account. Calls
+	/// no contract; the later deposit does.
+	fn claim_trapped_asset(
+		what: &Asset,
+		trap: &Location,
+		_context: Option<&XcmContext>,
+	) -> Result<AssetsInHolding, XcmError> {
+		tracing::trace!(
+			target: "xcm::transactor::erc20::claim_trapped",
+			?what, ?trap,
+		);
+		let (_, amount) = Matcher::matches_fungibles(what)?;
+		Ok(AssetsInHolding::new_from_fungible_credit(
+			what.id.clone(),
+			Box::new(Erc20Credit(amount)),
+		))
+	}
 }
