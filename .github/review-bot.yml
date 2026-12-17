@@ -61,6 +61,16 @@ rules:
     teams:
       - smart-contracts
 
+  # Individuality
+  - name: Individuality
+    type: basic
+    condition:
+      include:
+        - ^substrate/frame/individuality/.*
+    minApprovals: 1
+    teams:
+      - pop
+
   # Protection of THIS file
   - name: Review Bot
     countAuthor: true
