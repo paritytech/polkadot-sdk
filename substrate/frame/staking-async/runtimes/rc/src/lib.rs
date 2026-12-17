@@ -1171,7 +1171,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			},
 			ProxyType::SudoBalances => match c {
 				RuntimeCall::Sudo(pallet_sudo::Call::sudo { call: ref x }) => {
-					matches!(x.as_ref(), &RuntimeCall::Balances(..))
+					matches!(x.as_ref().as_ref(), &RuntimeCall::Balances(..))
 				},
 				RuntimeCall::Utility(..) => true,
 				_ => false,
@@ -1811,8 +1811,9 @@ parameter_types! {
 	pub const MaxAgentsToMigrate: u32 = 300;
 }
 
-/// No migrations needed for test runtime (always starts from fresh genesis).
-pub type Migrations = ();
+/// Only the `pallet_xcm` trap account migration, a no-op on this test runtime (it always
+/// starts from a fresh genesis).
+pub type Migrations = (pallet_xcm::migration::v2::MigrateToV2<Runtime>,);
 
 /// Unchecked extrinsic type as expected by this runtime.
 pub type UncheckedExtrinsic =
@@ -1961,7 +1962,7 @@ sp_api::impl_runtime_apis! {
 		}
 	}
 
-	#[api_version(16)]
+	#[api_version(17)]
 	impl polkadot_primitives::runtime_api::ParachainHost<Block> for Runtime {
 		fn validators() -> Vec<ValidatorId> {
 			parachains_runtime_api_impl::validators::<Runtime>()
@@ -2158,6 +2159,14 @@ sp_api::impl_runtime_apis! {
 			relay_parent: Hash,
 		) -> Option<polkadot_primitives::vstaging::RelayParentInfo<Hash, BlockNumber>> {
 			parachains_staging_runtime_api_impl::ancestor_relay_parent_info::<Runtime>(session_index, relay_parent)
+		}
+
+		fn newest_included_provides(para_id: ParaId) -> Option<polkadot_primitives::StreamsRoot> {
+			parachains_staging_runtime_api_impl::newest_included_provides::<Runtime>(para_id)
+		}
+
+		fn recent_provides(para_id: ParaId) -> Vec<polkadot_primitives::StreamsRoot> {
+			parachains_staging_runtime_api_impl::recent_provides::<Runtime>(para_id)
 		}
 	}
 
@@ -2629,7 +2638,9 @@ sp_api::impl_runtime_apis! {
 					}
 				}
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
 			impl frame_system_benchmarking::Config for Runtime {}

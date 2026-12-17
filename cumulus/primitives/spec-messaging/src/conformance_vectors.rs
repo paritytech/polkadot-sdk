@@ -54,10 +54,6 @@ fn ack(recipient: u32) -> StreamId {
 	StreamId::Ack { recipient: recipient.into(), domain: 0, num: 0 }
 }
 
-fn broadcast() -> StreamId {
-	StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 }
-}
-
 /// A stream's entry in the commitment tree: its `MmrRoot` at `n` leaves.
 fn at(all: &[Hash], n: usize) -> Hash {
 	frontier_at(all, n).root().0
@@ -68,26 +64,25 @@ fn interval(all: &[Hash], from: usize, to: usize) -> Interval {
 	Interval { start, end: frontier_at(all, to) }
 }
 
-/// A lift for `stream`: `advances`, then the extension from `end` to `current` leaves and the tree
-/// proof under `entries`.
+/// A lift for `stream`: the extension from `end` to `current` leaves and the tree proof under
+/// `entries`.
 fn lift(
 	all: &[Hash],
 	entries: &BTreeMap<StreamId, Hash>,
 	stream: StreamId,
-	advances: Vec<MmrExtensionProof>,
 	end: usize,
 	current: usize,
 ) -> RequiresLift {
 	let (_, tree_proof) = gen_stream_proof(entries, stream).unwrap();
-	RequiresLift { advances, extension: proof(all, end, current), tree_proof }
+	RequiresLift { advances: Vec::new(), extension: proof(all, end, current), tree_proof }
 }
 
-/// The fixed two-block bundle: source 2000 with a gapless channel and a lossy ack read, source
+/// The fixed two-block bundle: source 2000 with a gapless channel and one lossy ack read, source
 /// 2001 with one channel.
 fn bundle() -> (Vec<ConsumptionRecord>, LiftsBySource) {
 	let all = stream_leaves(7);
 	let (s2000, s2001) = (ParaId::from(2000), ParaId::from(2001));
-	let (channel, ack, broadcast) = (ch(3000), ack(3000), broadcast());
+	let (channel, ack, other_channel) = (ch(3000), ack(3000), ch(3001));
 
 	let block1 = ConsumptionRecord {
 		entries: BTreeMap::from([
@@ -96,24 +91,15 @@ fn bundle() -> (Vec<ConsumptionRecord>, LiftsBySource) {
 		]),
 	};
 	let block2 = ConsumptionRecord {
-		entries: BTreeMap::from([(
-			s2000,
-			vec![(channel, interval(&all, 3, 5)), (ack, interval(&all, 4, 5))],
-		)]),
+		entries: BTreeMap::from([(s2000, vec![(channel, interval(&all, 3, 5))])]),
 	};
 
 	let tree2000 =
-		BTreeMap::from([(channel, at(&all, 7)), (ack, at(&all, 6)), (broadcast, at(&all, 3))]);
-	let tree2001 = BTreeMap::from([(channel, at(&all, 4)), (broadcast, at(&all, 2))]);
+		BTreeMap::from([(channel, at(&all, 7)), (ack, at(&all, 6)), (other_channel, at(&all, 3))]);
+	let tree2001 = BTreeMap::from([(channel, at(&all, 4)), (other_channel, at(&all, 2))]);
 	let lifts = LiftsBySource::try_from(BTreeMap::from([
-		(
-			s2000,
-			vec![
-				lift(&all, &tree2000, channel, vec![], 5, 7),
-				lift(&all, &tree2000, ack, vec![proof(&all, 2, 4)], 5, 6),
-			],
-		),
-		(s2001, vec![lift(&all, &tree2001, channel, vec![], 2, 4)]),
+		(s2000, vec![lift(&all, &tree2000, channel, 5, 7), lift(&all, &tree2000, ack, 2, 6)]),
+		(s2001, vec![lift(&all, &tree2001, channel, 2, 4)]),
 	]))
 	.unwrap();
 	(vec![block1, block2], lifts)
@@ -270,32 +256,27 @@ fn requires_synthesis_is_frozen() {
 		"2f72b5bf7028bfdb9a413d64720b55f599c0c2089c0f5b28c35d43963560"
 	);
 	let record2 = hex!(
-		"04d00700000800b80b0000000000d3f05cae258c627b5c4cbaa7dc6c556aa8bb"
+		"04d00700000400b80b0000000000d3f05cae258c627b5c4cbaa7dc6c556aa8bb"
 		"bc3301b86227fe57c279c8881768050000000000000008e8047ece16a16ecb92"
 		"bc721428458a8075ee7de6de69733999d8ddddab951ee62df5323f51c887ff05"
-		"d7b4739e846925ab9472456e7edaafa863c9985c65b57801b80b0000000000b8"
-		"fdada6830da1d63e1a8c3bdc405f826e5b78b7361ca6c5b30f9ef8e949b97005"
-		"0000000000000008e8047ece16a16ecb92bc721428458a8075ee7de6de697339"
-		"99d8ddddab951ee62df5323f51c887ff05d7b4739e846925ab9472456e7edaaf"
-		"a863c9985c65b578"
+		"d7b4739e846925ab9472456e7edaafa863c9985c65b578"
 	);
 	let lifts = hex!(
 		"08d007000008001c081211b3b2f6e246a2ac568c9fedbfa24a4e053edf1b15d8"
 		"a1658bd48524dc7602d30ed65cb900be55c1e8591d318460f841f56c918a89cc"
-		"23b10dc45ab259aa8f08071c8009edc86e324fbc1ce7fca81c4e3a72f9b9d234"
-		"96776361ab9de661a422b0065fe211558df8ee760208b706eab2fe860bc3f333"
-		"ec4d85b3ab4a860601ca2261041004a198a002637abf68acdcda69f78aa3567e"
-		"3932ca182455a42ad1d7a06b8dec8918041211b3b2f6e246a2ac568c9fedbfa2"
-		"4a4e053edf1b15d8a1658bd48524dc760208075ecd2eaf6193b2a929adfe6706"
-		"38b29899573c0d610c99276793f060c507ee57065fe211558df8ee760208b706"
-		"eab2fe860bc3f333ec4d85b3ab4a860601ca2261d107000004001004a198a002"
-		"637abf68acdcda69f78aa3567e3932ca182455a42ad1d7a06b8dec8904063547"
-		"0f46982fe97730ebe4fa1a4faa34fef2633db4c38353f660758c83aa8593"
+		"23b10dc45ab259aa8f0827ce6fc8f6168dbbf14cda8066c1ee45f21e65d041b3"
+		"4d8622fd049d22943df69f071c8009edc86e324fbc1ce7fca81c4e3a72f9b9d2"
+		"3496776361ab9de661a422b0001808a198a002637abf68acdcda69f78aa3567e"
+		"3932ca182455a42ad1d7a06b8dec8980aa3d25b1293cd3741c09cd6f62cecaa3"
+		"bb1bb58a11730ad107891f018d58f60407e4703be48857a3e718e22983e13e70"
+		"c9b071d1ab7ad1f8c643b31319b33bbaacd107000004001004a198a002637abf"
+		"68acdcda69f78aa3567e3932ca182455a42ad1d7a06b8dec8904272124e1d78f"
+		"cd06d588c00a9e9fa3d95f334f4612134d88c11ed55ed8776f4ef5"
 	);
 	let requires = hex!(
-		"08d007000058f10e8cff04a6bb9098569c262d6e5d59ff38a0d7fb21f0307092"
-		"7c62d2d2d4d1070000299686898b7480b295b84816c86cce1fd3945451ef127b"
-		"d6ae299242b0a1a75d"
+		"08d00700004c5ed85d0f1e76bc6e8deea2a845e934d9465bf907c8f9db23aac2"
+		"6aef4eaf0cd1070000e39cd719c10fcae6042fa4439e4584d2b97e2319de9836"
+		"631593185e82437d4d"
 	);
 
 	let (records, built_lifts) = bundle();
