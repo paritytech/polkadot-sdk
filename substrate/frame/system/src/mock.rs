@@ -92,44 +92,14 @@ impl Get<u64> for DefaultNonceProvider {
 }
 
 parameter_types! {
-	/// Reference time per byte of an extrinsic in [`MockExtensionsWeight`].
-	pub static ExtrinsicByteWeight: u64 = 0;
-}
-
-/// Implements the named weight functions with the weights of `()`.
-macro_rules! weights_of_unit {
-	($($name:ident),* $(,)?) => {
-		$(
-			fn $name() -> Weight {
-				<() as ExtensionsWeightInfo>::$name()
-			}
-		)*
-	};
-}
-
-/// The weights of `()`, with a settable weight per byte of an extrinsic.
-pub struct MockExtensionsWeight;
-impl ExtensionsWeightInfo for MockExtensionsWeight {
-	weights_of_unit!(
-		check_genesis,
-		check_mortality_mortal_transaction,
-		check_mortality_immortal_transaction,
-		check_non_zero_sender,
-		check_nonce,
-		check_spec_version,
-		check_tx_version,
-		check_weight,
-		weight_reclaim,
-	);
-
-	fn decode_extrinsic(l: u32) -> Weight {
-		Weight::from_parts(ExtrinsicByteWeight::get() * l as u64, 0)
-	}
+	/// Reference time of decoding one byte of an extrinsic.
+	pub static DecodeRefTimePerByte: u64 = 0;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
 impl Config for Test {
-	type ExtensionsWeightInfo = MockExtensionsWeight;
+	type ExtensionsWeightInfo =
+		frame_system::config_preludes::TestExtensionsWeight<DecodeRefTimePerByte>;
 	type BlockWeights = RuntimeBlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type Block = Block;
