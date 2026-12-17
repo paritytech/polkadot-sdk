@@ -433,7 +433,7 @@ fn base_fee_is_charged_for_the_length() {
 		.balance_factor(0)
 		.build()
 		.execute_with(|| {
-			ExtrinsicByteWeight::set(Weight::from_parts(3, 0));
+			DecodeRefTimePerByte::set(3);
 			let dispatch_info = DispatchInfo {
 				call_weight: Weight::from_parts(1000, 0),
 				extension_weight: Weight::zero(),

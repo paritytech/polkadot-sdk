@@ -43,39 +43,8 @@ pub(crate) const CALL: &<Runtime as frame_system::Config>::RuntimeCall =
 
 parameter_types! {
 	pub(crate) static ExtrinsicBaseWeight: Weight = Weight::zero();
-	/// Weight per byte of an extrinsic in [`SystemExtensionsWeight`].
-	pub(crate) static ExtrinsicByteWeight: Weight = Weight::zero();
-}
-
-/// Implements the named weight functions with the weights of `()`.
-macro_rules! weights_of_unit {
-	($($name:ident),* $(,)?) => {
-		$(
-			fn $name() -> Weight {
-				<() as frame_system::ExtensionsWeightInfo>::$name()
-			}
-		)*
-	};
-}
-
-/// The weights of `()`, with a settable weight per byte of an extrinsic.
-pub struct SystemExtensionsWeight;
-impl frame_system::ExtensionsWeightInfo for SystemExtensionsWeight {
-	weights_of_unit!(
-		check_genesis,
-		check_mortality_mortal_transaction,
-		check_mortality_immortal_transaction,
-		check_non_zero_sender,
-		check_nonce,
-		check_spec_version,
-		check_tx_version,
-		check_weight,
-		weight_reclaim,
-	);
-
-	fn decode_extrinsic(l: u32) -> Weight {
-		ExtrinsicByteWeight::get().saturating_mul(l.into())
-	}
+	/// Reference time of decoding one byte of an extrinsic.
+	pub static DecodeRefTimePerByte: u64 = 0;
 }
 
 pub struct BlockWeights;
@@ -101,7 +70,8 @@ parameter_types! {
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
 impl frame_system::Config for Runtime {
-	type ExtensionsWeightInfo = SystemExtensionsWeight;
+	type ExtensionsWeightInfo =
+		frame_system::config_preludes::TestExtensionsWeight<DecodeRefTimePerByte>;
 	type BlockWeights = BlockWeights;
 	type Block = Block;
 	type AccountData = pallet_balances::AccountData<Self::AccountId>;

@@ -343,7 +343,7 @@ impl<T: Config + Send + Sync> core::fmt::Debug for CheckWeight<T> {
 mod tests {
 	use super::*;
 	use crate::{
-		mock::{new_test_ext, ExtrinsicByteWeight, RuntimeBlockWeights, System, Test, CALL},
+		mock::{new_test_ext, DecodeRefTimePerByte, RuntimeBlockWeights, System, Test, CALL},
 		BlockSize, BlockWeight, DispatchClass,
 	};
 	use core::marker::PhantomData;
@@ -725,10 +725,10 @@ mod tests {
 			for class in DispatchClass::all() {
 				let base_extrinsic = block_weights().get(*class).base_extrinsic;
 
-				ExtrinsicByteWeight::set(0);
+				DecodeRefTimePerByte::set(0);
 				assert_eq!(System::base_extrinsic_weight(*class, 10), base_extrinsic);
 
-				ExtrinsicByteWeight::set(3);
+				DecodeRefTimePerByte::set(3);
 				assert_eq!(System::base_extrinsic_weight(*class, 0), base_extrinsic);
 				assert_eq!(
 					System::base_extrinsic_weight(*class, 10),
@@ -748,7 +748,7 @@ mod tests {
 	fn decode_weight_is_booked_for_every_class_and_not_refunded() {
 		for class in DispatchClass::all() {
 			new_test_ext().execute_with(|| {
-				ExtrinsicByteWeight::set(2);
+				DecodeRefTimePerByte::set(2);
 				// Without the weight of the block itself.
 				BlockWeight::<Test>::kill();
 				let info = DispatchInfo {
@@ -786,7 +786,7 @@ mod tests {
 	#[test]
 	fn base_and_decode_weight_count_towards_the_maximum_extrinsic_weight() {
 		new_test_ext().execute_with(|| {
-			ExtrinsicByteWeight::set(2);
+			DecodeRefTimePerByte::set(2);
 			let len = 20_usize;
 
 			for class in DispatchClass::non_mandatory() {
@@ -831,13 +831,13 @@ mod tests {
 
 			assert_ok!(CheckWeight::<Test>::do_validate(&info, len));
 
-			ExtrinsicByteWeight::set(2);
+			DecodeRefTimePerByte::set(2);
 			assert_err!(
 				CheckWeight::<Test>::do_validate(&info, len),
 				InvalidTransaction::ExhaustsResources
 			);
 
-			ExtrinsicByteWeight::set(1);
+			DecodeRefTimePerByte::set(1);
 			assert_ok!(CheckWeight::<Test>::do_validate(&info, len));
 		})
 	}

@@ -322,10 +322,17 @@ pub mod pallet {
 			}
 		}
 
-		/// The weights of `()` without a decode weight, so the length of an extrinsic does not
-		/// change the fees and weights tests expect.
-		pub struct TestExtensionsWeight;
-		impl crate::ExtensionsWeightInfo for TestExtensionsWeight {
+		/// The weights of `()`, with `RefTimePerByte` as the reference time of decoding one byte
+		/// of an extrinsic.
+		///
+		/// It is zero by default, so the length of an extrinsic does not change the fees and
+		/// weights tests expect.
+		pub struct TestExtensionsWeight<RefTimePerByte = ()>(
+			core::marker::PhantomData<RefTimePerByte>,
+		);
+		impl<RefTimePerByte: Get<u64>> crate::ExtensionsWeightInfo
+			for TestExtensionsWeight<RefTimePerByte>
+		{
 			fn check_genesis() -> Weight {
 				<() as crate::ExtensionsWeightInfo>::check_genesis()
 			}
@@ -353,8 +360,8 @@ pub mod pallet {
 			fn weight_reclaim() -> Weight {
 				<() as crate::ExtensionsWeightInfo>::weight_reclaim()
 			}
-			fn decode_extrinsic(_l: u32) -> Weight {
-				Weight::zero()
+			fn decode_extrinsic(l: u32) -> Weight {
+				Weight::from_parts(RefTimePerByte::get().saturating_mul(l.into()), 0)
 			}
 		}
 
