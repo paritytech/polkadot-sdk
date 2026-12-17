@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797437328563,
+  "lastUpdate": 1797465748191,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "dharjeezy@gmail.com",
-            "name": "dharjeezy",
-            "username": "dharjeezy"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "0610b27079652623b0f95b16c99b4fa7e394d44f",
-          "message": "Membership pallet try state (#5850)\n\nThis PR introduces try state hook into the Membership Pallet.\nIt also defines the invariants that holds for the pallet.\n\nPart of: https://github.com/paritytech/polkadot-sdk/issues/239\n\n---------\n\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-06-28T18:16:11Z",
-          "tree_id": "dbaa7598d8eec31ce31ed2c95bfd29f4ff1bd56d",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0610b27079652623b0f95b16c99b4fa7e394d44f"
-        },
-        "date": 1782676643904,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.11199999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038868540804,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08292785977399988,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03978923228200001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8465c30840dffff6ab980626f3c4b956337e32ba",
+          "message": " staking-async: candidate unbonding duration and active era slashes on withdraw (#14338)\n\n`unbond` now uses the full `BondingDuration` for validator candidates,\nnot only for stashes with a recent `LastValidatorEra`.\n\nValidator candidates, elected or not, and stashes that were candidates\nin the last `BondingDuration` eras now unbond with `BondingDuration`.\nNominators that were never validator candidates still use\n`NominatorFastUnbondDuration`.\n\n`withdraw_unbonded` now also waits until the slashes of the active era\nare applied, as it already did for the previous era. Until then it fails\nwith the new `UnappliedSlashesInActiveEra` error. Anyone can apply\npending slashes with `apply_slash`. This applies to all stakers and to\ncalls that withdraw through staking, such as nomination pools.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-16T22:18:18Z",
+          "tree_id": "86350e34d958bbd354f3950a9282f3bd56f7dd58",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8465c30840dffff6ab980626f3c4b956337e32ba"
+        },
+        "date": 1797465706684,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.12199999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038465763142,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08599096583999995,
             "unit": "seconds"
           }
         ]
