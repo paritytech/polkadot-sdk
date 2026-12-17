@@ -212,11 +212,11 @@ pub type PoolFungiblesTransactor = FungiblesAdapter<
 >;
 
 parameter_types! {
-	/// Max weight of one ERC20 call. An OpenZeppelin `transfer` measured
-	/// `ref_time: 568_430_060, proof_size: 44_228`. The message buys this limit and gets the
-	/// unused part back.
+	/// Max weight of one ERC20 call. The message buys this limit and gets the
+	/// unused part back. For comparison, a measured OpenZeppelin `transfer` consumes
+	/// `ref_time: 568_430_060, proof_size: 44_228`.
 	pub const ERC20TransferGasLimit: Weight = Weight::from_parts(1_500_000_000, 128 * 1024);
-	/// Max metered weight of one XCM's ERC20 calls: four at `ERC20TransferGasLimit`.
+	/// Max metered weight of one XCM's ERC20 calls: four times the single `ERC20TransferGasLimit`.
 	pub const XcmMeteredWeightReserve: Weight = Weight::from_parts(6_000_000_000, 512 * 1024);
 	pub const ERC20TransferStorageDepositLimit: Balance = 10_200_000_000;
 	pub ERC20TransfersCheckingAccount: AccountId = PalletId(*b"py/revch").into_account_truncating();
