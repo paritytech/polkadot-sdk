@@ -421,11 +421,27 @@ impl DropAssets for TestAssetTrap {
 
 impl ClaimAssets for TestAssetTrap {
 	fn claim_assets(
+		origin: &Location,
+		ticket: &Location,
+		what: &Assets,
+		context: &XcmContext,
+	) -> Option<AssetsInHolding> {
+		// Without metered weight.
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		Self::claim_assets_metered(origin, ticket, what, context, &mut meter)
+	}
+
+	fn claim_assets_metered(
 		_origin: &Location,
 		_ticket: &Location,
 		what: &Assets,
 		_context: &XcmContext,
+		meter: &mut WeightMeter,
 	) -> Option<AssetsInHolding> {
+		// Claiming costs what moving does.
+		for asset in what.inner() {
+			use_metered_weight(asset, meter).ok()?;
+		}
 		ASSETS.with(|a| {
 			let mut assets = a.borrow_mut();
 			let trapped = assets.get_mut(&TRAPPED_ASSETS.into())?;

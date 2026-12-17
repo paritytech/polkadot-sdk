@@ -39,7 +39,7 @@ use pallet_revive::{
 	AddressMapper, ContractResult, ExecConfig, MomentOf, TransactionLimits,
 };
 use sp_core::{Get, H160, H256, U256};
-use sp_runtime::Weight;
+use sp_runtime::{traits::Zero, Weight};
 use xcm::latest::prelude::*;
 use xcm_executor::{
 	traits::{ConvertLocation, Error as MatchError, MatchesFungibles, TransactAsset},
@@ -365,21 +365,58 @@ where
 		Ok(())
 	}
 
-	/// Hands out the credit for tokens [`Self::trap_asset`] left in the checking account. Calls
-	/// no contract; the later deposit does.
+	/// Hands out the credit for tokens [`Self::trap_asset`] left in the checking account, if it
+	/// holds that many.
+	///
+	/// Reads the account's balance from the contract, with metered weight; without it, hands out
+	/// nothing. The balance includes trapped tokens and those in the current holding register.
 	fn claim_trapped_asset(
 		what: &Asset,
 		trap: &Location,
 		_context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<AssetsInHolding, XcmError> {
 		tracing::trace!(
 			target: "xcm::transactor::erc20::claim_trapped",
 			?what, ?trap,
 		);
-		let (_, amount) = Matcher::matches_fungibles(what)?;
-		Ok(AssetsInHolding::new_from_fungible_credit(
-			what.id.clone(),
-			Box::new(Erc20Credit(amount)),
-		))
+		let (asset_id, amount) = Matcher::matches_fungibles(what)?;
+		let checking_account = TransfersCheckingAccount::get();
+		// We need to map the 32 byte checking account to a 20 byte account.
+		let checking_account_eth = T::AddressMapper::to_address(&checking_account);
+		let checking_address = Address::from(Into::<[u8; 20]>::into(checking_account_eth));
+		let data = IERC20::balanceOfCall { account: checking_address }.abi_encode();
+		let weight_limit = WeightLimit::get().min(meter.remaining());
+		let ContractResult { result, weight_consumed, .. } = pallet_revive::Pallet::<T>::bare_call(
+			OriginFor::<T>::signed(checking_account),
+			asset_id,
+			U256::zero(),
+			// Reading a balance takes no storage.
+			TransactionLimits::WeightAndDeposit { weight_limit, deposit_limit: Zero::zero() },
+			data,
+			&ExecConfig::new_substrate_tx(),
+		);
+		// The message pays for the weight the call used.
+		meter.consume(weight_consumed.min(weight_limit));
+		let held = match result {
+			Ok(return_value) if !return_value.did_revert() => {
+				IERC20::balanceOfCall::abi_decode_returns_validate(&return_value.data).ok()
+			},
+			_ => None,
+		};
+		tracing::trace!(target: "xcm::transactor::erc20::claim_trapped", ?weight_limit, ?weight_consumed, ?held);
+		match held {
+			Some(held) if held >= EU256::from(amount) => {
+				Ok(AssetsInHolding::new_from_fungible_credit(
+					what.id.clone(),
+					Box::new(Erc20Credit(amount)),
+				))
+			},
+			Some(_) => Err(XcmError::FailedToTransactAsset(
+				"ERC20 checking account does not hold the trapped tokens",
+			)),
+			// If out of gas, more fees help.
+			None => Err(XcmError::FailedToTransactAsset("ERC20 balance couldn't be read")),
+		}
 	}
 }

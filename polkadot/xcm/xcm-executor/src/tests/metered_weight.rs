@@ -214,6 +214,51 @@ fn pay_fees_message_has_no_metered_weight_before_paying() {
 }
 
 #[test]
+fn claiming_uses_metered_weight_that_the_message_pays_for() {
+	setup(RESERVE);
+	add_asset(TRAPPED_ASSETS, metered_asset(10));
+	let xcm = Xcm::<TestCall>::builder()
+		.withdraw_asset((Here, 1000u128))
+		.pay_fees((Here, 500u128))
+		.claim_asset(metered_asset(10), Here)
+		.deposit_asset(All, RECIPIENT)
+		.build();
+
+	let outcome = execute(xcm);
+
+	// The claim and the deposit each used `COST`.
+	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST + COST });
+	assert_eq!(metered_balance(RECIPIENT), 10);
+	assert_eq!(metered_balance(TRAPPED_ASSETS), 0);
+	// What is left of the fees is trapped.
+	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - 4 - 6 - 6);
+}
+
+#[test]
+fn claiming_has_no_metered_weight_before_paying() {
+	setup(RESERVE);
+	add_asset(TRAPPED_ASSETS, metered_asset(10));
+	let xcm = Xcm::<TestCall>::builder_unsafe()
+		.claim_asset(metered_asset(10), Here)
+		.withdraw_asset((Here, 1000u128))
+		.pay_fees((Here, 500u128))
+		.deposit_asset(All, RECIPIENT)
+		.build();
+
+	let outcome = execute(xcm);
+
+	assert!(matches!(
+		outcome,
+		Outcome::Incomplete {
+			error: InstructionError { index: 0, error: XcmError::UnknownClaim },
+			..
+		}
+	));
+	assert_eq!(metered_balance(TRAPPED_ASSETS), 10);
+	assert_eq!(here_balance(SENDER), 1000);
+}
+
+#[test]
 fn buy_execution_message_has_no_metered_weight() {
 	setup(RESERVE);
 	let xcm = Xcm::<TestCall>::builder()

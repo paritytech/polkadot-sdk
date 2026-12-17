@@ -91,6 +91,7 @@ use frame_support::{
 		Consideration, Contains, ContainsPair, Currency, Defensive, EnsureOrigin, Footprint, Get,
 		LockableCurrency, OriginTrait, WithdrawReasons,
 	},
+	weights::WeightMeter,
 	PalletId,
 };
 use frame_system::pallet_prelude::{BlockNumberFor, *};
@@ -4281,6 +4282,7 @@ impl<T: Config> Pallet<T> {
 		version: XcmVersion,
 		assets: &Assets,
 		context: &XcmContext,
+		meter: &mut WeightMeter,
 	) -> Option<AssetsInHolding> {
 		let claimer = VersionedLocation::from(claimer.clone()).into_version(version).ok()?;
 		let trap_location = T::TrapAccountLocation::get();
@@ -4292,12 +4294,13 @@ impl<T: Config> Pallet<T> {
 						return TransactionOutcome::Rollback(Ok(None));
 					}
 					// Off the records: hand it out from where it was trapped (trap account by
-					// default).
+					// default). Used metered weight stays used if the claim rolls back.
 					let withdrawn =
 						<T::XcmExecutor as XcmAssetTransfers>::AssetTransactor::claim_trapped_asset(
 							asset,
 							&trap_location,
 							Some(context),
+							meter,
 						);
 					match withdrawn {
 						Ok(credit) => claimed.subsume_assets(credit),
@@ -4351,6 +4354,18 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 		assets: &Assets,
 		context: &XcmContext,
 	) -> Option<AssetsInHolding> {
+		// Without metered weight.
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		Self::claim_assets_metered(origin, ticket, assets, context, &mut meter)
+	}
+
+	fn claim_assets_metered(
+		origin: &Location,
+		ticket: &Location,
+		assets: &Assets,
+		context: &XcmContext,
+		meter: &mut WeightMeter,
+	) -> Option<AssetsInHolding> {
 		if assets.is_none() {
 			return None;
 		}
@@ -4363,7 +4378,7 @@ impl<T: Config> ClaimAssets for Pallet<T> {
 		};
 		let versioned = VersionedAssets::from(assets.clone()).into_version(version).ok()?;
 		let hash = BlakeTwo256::hash_of(&(origin.clone(), versioned.clone()));
-		if let Some(claimed) = Self::claim_held_assets(origin, version, assets, context) {
+		if let Some(claimed) = Self::claim_held_assets(origin, version, assets, context, meter) {
 			Self::deposit_event(Event::AssetsClaimed {
 				hash,
 				origin: origin.clone(),

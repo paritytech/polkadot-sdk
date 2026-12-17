@@ -239,15 +239,20 @@ pub trait TransactAsset {
 	/// By default, `what` is withdrawn from the account at `trap`.
 	///
 	/// Only for the asset trap, for an asset it just took off its records. If trapped in place,
-	/// any other call would hand out what backs other claims.
+	/// any other call would hand out what backs other claims. It should check the asset is still
+	/// held.
+	///
+	/// Unlike trapping, claiming can use metered weight, paid by the claimer. The trap passes an
+	/// empty meter if it has none.
 	///
 	/// When composed as a tuple, type-items are called in order until one handles `what`.
 	fn claim_trapped_asset(
 		what: &Asset,
 		trap: &Location,
 		context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<AssetsInHolding, XcmError> {
-		Self::withdraw_asset(what, trap, context)
+		Self::withdraw_asset_metered(what, trap, context, meter)
 	}
 
 	/// An asset has been minted and the imbalance returned into holding. This should do whatever
@@ -482,9 +487,10 @@ impl TransactAsset for Tuple {
 		what: &Asset,
 		trap: &Location,
 		context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
 	) -> Result<AssetsInHolding, XcmError> {
 		for_tuples!( #(
-			match Tuple::claim_trapped_asset(what, trap, context) {
+			match Tuple::claim_trapped_asset(what, trap, context, meter) {
 				Err(XcmError::AssetNotFound) | Err(XcmError::Unimplemented) => (),
 				r => return r,
 			}
@@ -675,6 +681,7 @@ mod tests {
 			what: &Asset,
 			_trap: &Location,
 			_context: Option<&XcmContext>,
+			_meter: &mut WeightMeter,
 		) -> Result<AssetsInHolding, XcmError> {
 			Ok(asset_to_holding(what.clone()))
 		}
@@ -764,8 +771,10 @@ mod tests {
 				.map_err(|(_, e)| e),
 			Err(XcmError::Overflow)
 		);
+		let mut meter = WeightMeter::with_limit(Weight::zero());
 		assert_eq!(
-			Failing::claim_trapped_asset(&asset, &Here.into(), Some(&context)).map(|_| ()),
+			Failing::claim_trapped_asset(&asset, &Here.into(), Some(&context), &mut meter)
+				.map(|_| ()),
 			Err(XcmError::Overflow)
 		);
 
@@ -775,7 +784,7 @@ mod tests {
 			Ok(())
 		);
 		assert_eq!(
-			Working::claim_trapped_asset(&asset, &Here.into(), Some(&context))
+			Working::claim_trapped_asset(&asset, &Here.into(), Some(&context), &mut meter)
 				.map(|claimed| claimed.assets_iter().collect::<Vec<_>>()),
 			Ok(vec![asset])
 		);
@@ -810,8 +819,9 @@ mod tests {
 			),
 			Ok(())
 		);
+		let mut meter = WeightMeter::with_limit(Weight::zero());
 		assert_eq!(
-			MultiTransactor::claim_trapped_asset(&asset, &Here.into(), Some(&context))
+			MultiTransactor::claim_trapped_asset(&asset, &Here.into(), Some(&context), &mut meter)
 				.map(|claimed| claimed.assets_iter().collect::<Vec<_>>()),
 			Ok(vec![asset])
 		);
