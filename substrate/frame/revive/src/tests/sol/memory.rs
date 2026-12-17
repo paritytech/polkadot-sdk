@@ -534,8 +534,9 @@ fn memory_growth_needs_room_in_the_call_stack(fixture_type: FixtureType) {
 
 		// Half as many frames as a call stack can have, of code with two buffers of the first
 		// size: they hold every buffer above the second size that a call stack has room for.
+		let frames = CALL_STACK_DEPTH + 1;
 		let mut outermost = contract;
-		for frame in 0..(CALL_STACK_DEPTH + 1) / 2 {
+		for frame in 0..frames / 2 {
 			let code = over_the_limits(pvm_program_calling(first, first, outermost));
 			outermost = place_pvm_code(0x70 + frame as u8, code);
 		}
