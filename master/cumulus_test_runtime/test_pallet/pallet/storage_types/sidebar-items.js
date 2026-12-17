@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["BigValueMove","HrmpSendingActive","InherentWeightConsume","PendingOutboundHrmpMessages","ScheduleWeightRegistration","TestMap"]};
+window.SIDEBAR_ITEMS = {"struct":["BigValueMove","FixedValueMap","HrmpSendingActive","InherentWeightConsume","PendingOutboundHrmpMessages","ScheduleWeightRegistration","TestMap"]};
