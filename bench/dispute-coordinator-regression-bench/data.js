@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797515922793,
+  "lastUpdate": 1797523034731,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "dev@jessechejieh.com",
-            "name": "jessechejieh",
-            "username": "jessechejieh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "2808e5b127f77ef7b5423d0f0100404a0f53defd",
-          "message": "[FRAME] Auto-bound `RuntimeTask: From<Task<Self>>` (#12227)\n\nresolves #6462\n\n---------\n\nCo-authored-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>\nCo-authored-by: Guillaume Thiolliere <gui.thiolliere@gmail.com>",
-          "timestamp": "2026-06-29T07:31:45Z",
-          "tree_id": "8aa8b909a3a9b07ee9dc33555cb209e50b4ab931",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/2808e5b127f77ef7b5423d0f0100404a0f53defd"
-        },
-        "date": 1782724713198,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010825730929999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009374380299999983,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002516491789999999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025743719300000004,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "58934981+formerlybolajahmad@users.noreply.github.com",
+            "name": "Ahmad Bolaji",
+            "username": "formerlybolajahmad"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4dce29adbc35c33d9b9f1f9804653900ab3ecb62",
+          "message": "collator-selection: don't let set_invulnerables empty the collator set (#14176)\n\nPart of #14175.\n\n## Description\n\n`pallet_collator_selection::set_invulnerables` refuses an empty list\nunless the candidate list alone can meet `MinEligibleCollators`. It runs\nthat check on the raw input, before it drops accounts that have no\nregistered session keys.\n\nA list made up only of such accounts passes the check and is then\nfiltered to nothing. The call returns `Ok`, only\n`InvalidInvulnerableSkipped` events are emitted, and `Invulnerables` is\nstored as empty. This is the state the guard exists to prevent. With no\ncandidates (or `DesiredCandidates = 0`), `assemble_collators` returns an\nempty set, `new_session` returns `Some(vec![])`, and two sessions later\nthe session validator set is empty.\n\nOnly `UpdateOrigin` can trigger this, so it is a hardening fix and not\nremotely exploitable. Every runtime in this repo sets\n`MinEligibleCollators = 4`, so the guard is meant to hold.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n    * Maintainers can also add labels manually\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>",
+          "timestamp": "2026-12-17T14:20:16Z",
+          "tree_id": "b69973bbaf1b6325e7a3ac781d9f6c13e6e38a25",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4dce29adbc35c33d9b9f1f9804653900ab3ecb62"
+        },
+        "date": 1797522993553,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.00953627805999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010557571289999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0026216758,
             "unit": "seconds"
           }
         ]
