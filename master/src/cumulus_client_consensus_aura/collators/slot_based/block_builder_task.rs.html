@@ -1087,7 +1087,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#937 id=937 data-nosnippet>937</a>				</span><span class="kw">let </span>maybe_parts = <span class="kw">if </span>scheduling_changed {
 <a href=#938 id=938 data-nosnippet>938</a>					<span class="prelude-val">None
 <a href=#939 id=939 data-nosnippet>939</a>				</span>} <span class="kw">else </span>{
-<a href=#940 id=940 data-nosnippet>940</a>					<span class="kw">match </span>build_collation_parts_for_core(BuildCollationParams {
+<a href=#940 id=940 data-nosnippet>940</a>					build_collation_parts_for_core(BuildCollationParams {
 <a href=#941 id=941 data-nosnippet>941</a>						pov_parent_header: pov_parent_header.clone(),
 <a href=#942 id=942 data-nosnippet>942</a>						relay_parent_header: cx.relay_parent(),
 <a href=#943 id=943 data-nosnippet>943</a>						max_pov_size: cx.max_pov_size,
@@ -1114,282 +1114,282 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#964 id=964 data-nosnippet>964</a>						para_client: <span class="kw-2">&amp;*</span>env.para_client,
 <a href=#965 id=965 data-nosnippet>965</a>					})
 <a href=#966 id=966 data-nosnippet>966</a>					.<span class="kw">await
-<a href=#967 id=967 data-nosnippet>967</a>					</span>{
-<a href=#968 id=968 data-nosnippet>968</a>						<span class="prelude-val">Ok</span>(maybe_parts) =&gt; maybe_parts,
-<a href=#969 id=969 data-nosnippet>969</a>						<span class="prelude-val">Err</span>(()) =&gt; <span class="kw">return</span>,
-<a href=#970 id=970 data-nosnippet>970</a>					}
-<a href=#971 id=971 data-nosnippet>971</a>				};
-<a href=#972 id=972 data-nosnippet>972</a>
-<a href=#973 id=973 data-nosnippet>973</a>				<span class="kw">let </span>has_fresh = maybe_parts.is_some();
-<a href=#974 id=974 data-nosnippet>974</a>
-<a href=#975 id=975 data-nosnippet>975</a>				<span class="comment">// Chain the next core's PoV parent onto the freshly-built tip. No fresh block this
-<a href=#976 id=976 data-nosnippet>976</a>				// slot (resubmit-only) is fine; built parts with no blocks are not — the builder
-<a href=#977 id=977 data-nosnippet>977</a>				// never produces that, so treat it as a bug and skip the core.
-<a href=#978 id=978 data-nosnippet>978</a>				</span><span class="kw">if let </span><span class="prelude-val">Some</span>(parts) = <span class="kw-2">&amp;</span>maybe_parts {
-<a href=#979 id=979 data-nosnippet>979</a>					<span class="kw">let </span><span class="prelude-val">Some</span>(tip_header) = parts.tip_header() <span class="kw">else </span>{
-<a href=#980 id=980 data-nosnippet>980</a>						<span class="macro">tracing::error!</span>(
-<a href=#981 id=981 data-nosnippet>981</a>							target: LOG_TARGET,
-<a href=#982 id=982 data-nosnippet>982</a>							core_index = <span class="question-mark">?</span>this_core_index,
-<a href=#983 id=983 data-nosnippet>983</a>							<span class="string">"Built collation parts carry no blocks; skipping the core."</span>,
-<a href=#984 id=984 data-nosnippet>984</a>						);
-<a href=#985 id=985 data-nosnippet>985</a>						<span class="kw">break</span>;
-<a href=#986 id=986 data-nosnippet>986</a>					};
-<a href=#987 id=987 data-nosnippet>987</a>					pov_parent_header = tip_header.clone();
-<a href=#988 id=988 data-nosnippet>988</a>					<span class="comment">// Bundle building stops after an upgrade, so only the tip can carry it. Only a
-<a href=#989 id=989 data-nosnippet>989</a>					// change to the scheduling params invalidates `cx` for later cores.
-<a href=#990 id=990 data-nosnippet>990</a>					</span>scheduling_changed = has_runtime_upgrade_digest(tip_header) &amp;&amp;
-<a href=#991 id=991 data-nosnippet>991</a>						SchedulingParams::at(<span class="kw-2">&amp;*</span>env.para_client, tip_header.hash()) !=
-<a href=#992 id=992 data-nosnippet>992</a>							SchedulingParams {
-<a href=#993 id=993 data-nosnippet>993</a>								v3_enabled: cx.v3_enabled,
-<a href=#994 id=994 data-nosnippet>994</a>								relay_parent_offset: cx.relay_parent_offset,
-<a href=#995 id=995 data-nosnippet>995</a>							};
-<a href=#996 id=996 data-nosnippet>996</a>				}
-<a href=#997 id=997 data-nosnippet>997</a>
-<a href=#998 id=998 data-nosnippet>998</a>				<span class="comment">// Breaking here assumes the next cores will not be able to build a new block
-<a href=#999 id=999 data-nosnippet>999</a>				// either, while the empty resubmittable headers map means there is nothing to
-<a href=#1000 id=1000 data-nosnippet>1000</a>				// resubmit for them too.
-<a href=#1001 id=1001 data-nosnippet>1001</a>				</span><span class="kw">if </span>!has_fresh &amp;&amp; resubmittable_headers.is_empty() {
-<a href=#1002 id=1002 data-nosnippet>1002</a>					<span class="macro">tracing::debug!</span>(
-<a href=#1003 id=1003 data-nosnippet>1003</a>						target: LOG_TARGET,
-<a href=#1004 id=1004 data-nosnippet>1004</a>						core_index = <span class="question-mark">?</span>this_core_index,
-<a href=#1005 id=1005 data-nosnippet>1005</a>						<span class="string">"No fresh block and no resubmittable headers for the remaining cores; stopping core iteration for this slot."</span>,
-<a href=#1006 id=1006 data-nosnippet>1006</a>					);
-<a href=#1007 id=1007 data-nosnippet>1007</a>					<span class="kw">break</span>;
-<a href=#1008 id=1008 data-nosnippet>1008</a>				}
-<a href=#1009 id=1009 data-nosnippet>1009</a>
-<a href=#1010 id=1010 data-nosnippet>1010</a>				<span class="comment">// V3: this core's resubmitted bucket plus the freshly-built bundle (or the bucket
-<a href=#1011 id=1011 data-nosnippet>1011</a>				// alone); V2: a single collation, only when a fresh block was built.
-<a href=#1012 id=1012 data-nosnippet>1012</a>				</span><span class="kw">let </span>resubmittable_headers_for_core =
-<a href=#1013 id=1013 data-nosnippet>1013</a>					resubmittable_headers.remove(<span class="kw-2">&amp;</span>bucket_idx).unwrap_or_default();
-<a href=#1014 id=1014 data-nosnippet>1014</a>				<span class="kw">let </span>is_resubmitting = !resubmittable_headers_for_core.is_empty();
-<a href=#1015 id=1015 data-nosnippet>1015</a>				<span class="kw">let </span><span class="kw-2">mut </span>builder = CollatorMessageBuilder::new(this_core_index)
-<a href=#1016 id=1016 data-nosnippet>1016</a>					.with_resubmittable_headers(resubmittable_headers_for_core);
-<a href=#1017 id=1017 data-nosnippet>1017</a>				<span class="kw">if let </span><span class="prelude-val">Some</span>(parts) = maybe_parts {
-<a href=#1018 id=1018 data-nosnippet>1018</a>					builder = builder.with_bundle(parts);
-<a href=#1019 id=1019 data-nosnippet>1019</a>				}
-<a href=#1020 id=1020 data-nosnippet>1020</a>
-<a href=#1021 id=1021 data-nosnippet>1021</a>				<span class="kw">let </span>submission = assemble_core_submission::&lt;Block, P&gt;(
-<a href=#1022 id=1022 data-nosnippet>1022</a>					builder,
-<a href=#1023 id=1023 data-nosnippet>1023</a>					v3_descendants,
-<a href=#1024 id=1024 data-nosnippet>1024</a>					is_resubmitting,
-<a href=#1025 id=1025 data-nosnippet>1025</a>					cx.relay_parent(),
-<a href=#1026 id=1026 data-nosnippet>1026</a>					<span class="kw-2">&amp;</span>core_info,
-<a href=#1027 id=1027 data-nosnippet>1027</a>					collator_peer_id,
-<a href=#1028 id=1028 data-nosnippet>1028</a>					cx.slot_claim.author_pub(),
-<a href=#1029 id=1029 data-nosnippet>1029</a>					<span class="kw-2">&amp;</span>env.keystore,
-<a href=#1030 id=1030 data-nosnippet>1030</a>					this_core_index,
-<a href=#1031 id=1031 data-nosnippet>1031</a>				);
-<a href=#1032 id=1032 data-nosnippet>1032</a>
-<a href=#1033 id=1033 data-nosnippet>1033</a>				<span class="kw">match </span>submission {
-<a href=#1034 id=1034 data-nosnippet>1034</a>					<span class="prelude-val">Some</span>(submission) =&gt; {
-<a href=#1035 id=1035 data-nosnippet>1035</a>						<span class="kw">if </span>collator_sender.unbounded_send(submission).is_err() {
-<a href=#1036 id=1036 data-nosnippet>1036</a>							<span class="macro">tracing::error!</span>(
-<a href=#1037 id=1037 data-nosnippet>1037</a>								target: LOG_TARGET,
-<a href=#1038 id=1038 data-nosnippet>1038</a>								<span class="string">"Unable to send collation to the collation task."</span>,
-<a href=#1039 id=1039 data-nosnippet>1039</a>							);
-<a href=#1040 id=1040 data-nosnippet>1040</a>							<span class="kw">return</span>;
-<a href=#1041 id=1041 data-nosnippet>1041</a>						}
-<a href=#1042 id=1042 data-nosnippet>1042</a>					},
-<a href=#1043 id=1043 data-nosnippet>1043</a>					<span class="prelude-val">None </span>=&gt; <span class="macro">tracing::debug!</span>(
-<a href=#1044 id=1044 data-nosnippet>1044</a>						target: LOG_TARGET,
-<a href=#1045 id=1045 data-nosnippet>1045</a>						core_index = <span class="question-mark">?</span>this_core_index,
-<a href=#1046 id=1046 data-nosnippet>1046</a>						has_fresh,
-<a href=#1047 id=1047 data-nosnippet>1047</a>						<span class="string">"Nothing to submit for this core."</span>,
-<a href=#1048 id=1048 data-nosnippet>1048</a>					),
-<a href=#1049 id=1049 data-nosnippet>1049</a>				}
-<a href=#1050 id=1050 data-nosnippet>1050</a>
-<a href=#1051 id=1051 data-nosnippet>1051</a>				<span class="comment">// Pace only when a fresh block was built (nothing to pace on resubmit-only).
-<a href=#1052 id=1052 data-nosnippet>1052</a>				</span><span class="kw">if </span>has_fresh {
-<a href=#1053 id=1053 data-nosnippet>1053</a>					<span class="kw">if let </span><span class="prelude-val">Some</span>(sleep) = time_for_core.checked_sub(core_start.elapsed()) {
-<a href=#1054 id=1054 data-nosnippet>1054</a>						tokio::time::sleep(sleep).<span class="kw">await</span>;
-<a href=#1055 id=1055 data-nosnippet>1055</a>					}
+<a href=#967 id=967 data-nosnippet>967</a>				</span>};
+<a href=#968 id=968 data-nosnippet>968</a>
+<a href=#969 id=969 data-nosnippet>969</a>				<span class="kw">let </span>has_fresh = maybe_parts.is_some();
+<a href=#970 id=970 data-nosnippet>970</a>
+<a href=#971 id=971 data-nosnippet>971</a>				<span class="comment">// Chain the next core's PoV parent onto the freshly-built tip. No fresh block this
+<a href=#972 id=972 data-nosnippet>972</a>				// slot (resubmit-only) is fine; built parts with no blocks are not — the builder
+<a href=#973 id=973 data-nosnippet>973</a>				// never produces that, so treat it as a bug and skip the core.
+<a href=#974 id=974 data-nosnippet>974</a>				</span><span class="kw">if let </span><span class="prelude-val">Some</span>(parts) = <span class="kw-2">&amp;</span>maybe_parts {
+<a href=#975 id=975 data-nosnippet>975</a>					<span class="kw">let </span><span class="prelude-val">Some</span>(tip_header) = parts.tip_header() <span class="kw">else </span>{
+<a href=#976 id=976 data-nosnippet>976</a>						<span class="macro">tracing::error!</span>(
+<a href=#977 id=977 data-nosnippet>977</a>							target: LOG_TARGET,
+<a href=#978 id=978 data-nosnippet>978</a>							core_index = <span class="question-mark">?</span>this_core_index,
+<a href=#979 id=979 data-nosnippet>979</a>							<span class="string">"Built collation parts carry no blocks; skipping the core."</span>,
+<a href=#980 id=980 data-nosnippet>980</a>						);
+<a href=#981 id=981 data-nosnippet>981</a>						<span class="kw">break</span>;
+<a href=#982 id=982 data-nosnippet>982</a>					};
+<a href=#983 id=983 data-nosnippet>983</a>					pov_parent_header = tip_header.clone();
+<a href=#984 id=984 data-nosnippet>984</a>					<span class="comment">// Bundle building stops after an upgrade, so only the tip can carry it. Only a
+<a href=#985 id=985 data-nosnippet>985</a>					// change to the scheduling params invalidates `cx` for later cores.
+<a href=#986 id=986 data-nosnippet>986</a>					</span>scheduling_changed = has_runtime_upgrade_digest(tip_header) &amp;&amp;
+<a href=#987 id=987 data-nosnippet>987</a>						SchedulingParams::at(<span class="kw-2">&amp;*</span>env.para_client, tip_header.hash()) !=
+<a href=#988 id=988 data-nosnippet>988</a>							SchedulingParams {
+<a href=#989 id=989 data-nosnippet>989</a>								v3_enabled: cx.v3_enabled,
+<a href=#990 id=990 data-nosnippet>990</a>								relay_parent_offset: cx.relay_parent_offset,
+<a href=#991 id=991 data-nosnippet>991</a>							};
+<a href=#992 id=992 data-nosnippet>992</a>				}
+<a href=#993 id=993 data-nosnippet>993</a>
+<a href=#994 id=994 data-nosnippet>994</a>				<span class="comment">// Breaking here assumes the next cores will not be able to build a new block
+<a href=#995 id=995 data-nosnippet>995</a>				// either, while the empty resubmittable headers map means there is nothing to
+<a href=#996 id=996 data-nosnippet>996</a>				// resubmit for them too.
+<a href=#997 id=997 data-nosnippet>997</a>				</span><span class="kw">if </span>!has_fresh &amp;&amp; resubmittable_headers.is_empty() {
+<a href=#998 id=998 data-nosnippet>998</a>					<span class="macro">tracing::debug!</span>(
+<a href=#999 id=999 data-nosnippet>999</a>						target: LOG_TARGET,
+<a href=#1000 id=1000 data-nosnippet>1000</a>						core_index = <span class="question-mark">?</span>this_core_index,
+<a href=#1001 id=1001 data-nosnippet>1001</a>						<span class="string">"No fresh block and no resubmittable headers for the remaining cores; stopping core iteration for this slot."</span>,
+<a href=#1002 id=1002 data-nosnippet>1002</a>					);
+<a href=#1003 id=1003 data-nosnippet>1003</a>					<span class="kw">break</span>;
+<a href=#1004 id=1004 data-nosnippet>1004</a>				}
+<a href=#1005 id=1005 data-nosnippet>1005</a>
+<a href=#1006 id=1006 data-nosnippet>1006</a>				<span class="comment">// V3: this core's resubmitted bucket plus the freshly-built bundle (or the bucket
+<a href=#1007 id=1007 data-nosnippet>1007</a>				// alone); V2: a single collation, only when a fresh block was built.
+<a href=#1008 id=1008 data-nosnippet>1008</a>				</span><span class="kw">let </span>resubmittable_headers_for_core =
+<a href=#1009 id=1009 data-nosnippet>1009</a>					resubmittable_headers.remove(<span class="kw-2">&amp;</span>bucket_idx).unwrap_or_default();
+<a href=#1010 id=1010 data-nosnippet>1010</a>				<span class="kw">let </span>is_resubmitting = !resubmittable_headers_for_core.is_empty();
+<a href=#1011 id=1011 data-nosnippet>1011</a>				<span class="kw">let </span><span class="kw-2">mut </span>builder = CollatorMessageBuilder::new(this_core_index)
+<a href=#1012 id=1012 data-nosnippet>1012</a>					.with_resubmittable_headers(resubmittable_headers_for_core);
+<a href=#1013 id=1013 data-nosnippet>1013</a>				<span class="kw">if let </span><span class="prelude-val">Some</span>(parts) = maybe_parts {
+<a href=#1014 id=1014 data-nosnippet>1014</a>					builder = builder.with_bundle(parts);
+<a href=#1015 id=1015 data-nosnippet>1015</a>				}
+<a href=#1016 id=1016 data-nosnippet>1016</a>
+<a href=#1017 id=1017 data-nosnippet>1017</a>				<span class="kw">let </span>submission = assemble_core_submission::&lt;Block, P&gt;(
+<a href=#1018 id=1018 data-nosnippet>1018</a>					builder,
+<a href=#1019 id=1019 data-nosnippet>1019</a>					v3_descendants,
+<a href=#1020 id=1020 data-nosnippet>1020</a>					is_resubmitting,
+<a href=#1021 id=1021 data-nosnippet>1021</a>					cx.relay_parent(),
+<a href=#1022 id=1022 data-nosnippet>1022</a>					<span class="kw-2">&amp;</span>core_info,
+<a href=#1023 id=1023 data-nosnippet>1023</a>					collator_peer_id,
+<a href=#1024 id=1024 data-nosnippet>1024</a>					cx.slot_claim.author_pub(),
+<a href=#1025 id=1025 data-nosnippet>1025</a>					<span class="kw-2">&amp;</span>env.keystore,
+<a href=#1026 id=1026 data-nosnippet>1026</a>					this_core_index,
+<a href=#1027 id=1027 data-nosnippet>1027</a>				);
+<a href=#1028 id=1028 data-nosnippet>1028</a>
+<a href=#1029 id=1029 data-nosnippet>1029</a>				<span class="kw">match </span>submission {
+<a href=#1030 id=1030 data-nosnippet>1030</a>					<span class="prelude-val">Some</span>(submission) =&gt; {
+<a href=#1031 id=1031 data-nosnippet>1031</a>						<span class="kw">if </span>collator_sender.unbounded_send(submission).is_err() {
+<a href=#1032 id=1032 data-nosnippet>1032</a>							<span class="macro">tracing::error!</span>(
+<a href=#1033 id=1033 data-nosnippet>1033</a>								target: LOG_TARGET,
+<a href=#1034 id=1034 data-nosnippet>1034</a>								<span class="string">"Unable to send collation to the collation task."</span>,
+<a href=#1035 id=1035 data-nosnippet>1035</a>							);
+<a href=#1036 id=1036 data-nosnippet>1036</a>							<span class="kw">return</span>;
+<a href=#1037 id=1037 data-nosnippet>1037</a>						}
+<a href=#1038 id=1038 data-nosnippet>1038</a>					},
+<a href=#1039 id=1039 data-nosnippet>1039</a>					<span class="prelude-val">None </span>=&gt; <span class="macro">tracing::debug!</span>(
+<a href=#1040 id=1040 data-nosnippet>1040</a>						target: LOG_TARGET,
+<a href=#1041 id=1041 data-nosnippet>1041</a>						core_index = <span class="question-mark">?</span>this_core_index,
+<a href=#1042 id=1042 data-nosnippet>1042</a>						has_fresh,
+<a href=#1043 id=1043 data-nosnippet>1043</a>						<span class="string">"Nothing to submit for this core."</span>,
+<a href=#1044 id=1044 data-nosnippet>1044</a>					),
+<a href=#1045 id=1045 data-nosnippet>1045</a>				}
+<a href=#1046 id=1046 data-nosnippet>1046</a>
+<a href=#1047 id=1047 data-nosnippet>1047</a>				<span class="comment">// Pace only when a fresh block was built (nothing to pace on resubmit-only).
+<a href=#1048 id=1048 data-nosnippet>1048</a>				</span><span class="kw">if </span>has_fresh {
+<a href=#1049 id=1049 data-nosnippet>1049</a>					<span class="kw">if let </span><span class="prelude-val">Some</span>(sleep) = time_for_core.checked_sub(core_start.elapsed()) {
+<a href=#1050 id=1050 data-nosnippet>1050</a>						tokio::time::sleep(sleep).<span class="kw">await</span>;
+<a href=#1051 id=1051 data-nosnippet>1051</a>					}
+<a href=#1052 id=1052 data-nosnippet>1052</a>				}
+<a href=#1053 id=1053 data-nosnippet>1053</a>
+<a href=#1054 id=1054 data-nosnippet>1054</a>				<span class="kw">if </span>!cores.advance() {
+<a href=#1055 id=1055 data-nosnippet>1055</a>					<span class="kw">break</span>;
 <a href=#1056 id=1056 data-nosnippet>1056</a>				}
-<a href=#1057 id=1057 data-nosnippet>1057</a>
-<a href=#1058 id=1058 data-nosnippet>1058</a>				<span class="kw">if </span>!cores.advance() {
-<a href=#1059 id=1059 data-nosnippet>1059</a>					<span class="kw">break</span>;
-<a href=#1060 id=1060 data-nosnippet>1060</a>				}
-<a href=#1061 id=1061 data-nosnippet>1061</a>			}
-<a href=#1062 id=1062 data-nosnippet>1062</a>		}
-<a href=#1063 id=1063 data-nosnippet>1063</a>	}
-<a href=#1064 id=1064 data-nosnippet>1064</a>}
-<a href=#1065 id=1065 data-nosnippet>1065</a>
-<a href=#1066 id=1066 data-nosnippet>1066</a><span class="doccomment">/// Parameters for [`build_collation_parts_for_core`].
-<a href=#1067 id=1067 data-nosnippet>1067</a></span><span class="kw">struct </span>BuildCollationParams&lt;
-<a href=#1068 id=1068 data-nosnippet>1068</a>	<span class="lifetime">'a</span>,
-<a href=#1069 id=1069 data-nosnippet>1069</a>	Block: BlockT,
-<a href=#1070 id=1070 data-nosnippet>1070</a>	P: Pair,
-<a href=#1071 id=1071 data-nosnippet>1071</a>	RelayClient,
-<a href=#1072 id=1072 data-nosnippet>1072</a>	BI,
-<a href=#1073 id=1073 data-nosnippet>1073</a>	CIDP,
-<a href=#1074 id=1074 data-nosnippet>1074</a>	Proposer,
-<a href=#1075 id=1075 data-nosnippet>1075</a>	CS,
-<a href=#1076 id=1076 data-nosnippet>1076</a>	CHP,
-<a href=#1077 id=1077 data-nosnippet>1077</a>	Client,
-<a href=#1078 id=1078 data-nosnippet>1078</a>&gt; {
-<a href=#1079 id=1079 data-nosnippet>1079</a>	pov_parent_header: Block::Header,
-<a href=#1080 id=1080 data-nosnippet>1080</a>	relay_parent_header: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>RelayHeader,
-<a href=#1081 id=1081 data-nosnippet>1081</a>	max_pov_size: u32,
-<a href=#1082 id=1082 data-nosnippet>1082</a>	para_id: ParaId,
-<a href=#1083 id=1083 data-nosnippet>1083</a>	relay_client: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>RelayClient,
-<a href=#1084 id=1084 data-nosnippet>1084</a>	code_hash_provider: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>CHP,
-<a href=#1085 id=1085 data-nosnippet>1085</a>	slot_claim: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>SlotClaim&lt;P::Public&gt;,
-<a href=#1086 id=1086 data-nosnippet>1086</a>	collator: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>Collator&lt;Block, P, BI, CIDP, RelayClient, Proposer, CS&gt;,
-<a href=#1087 id=1087 data-nosnippet>1087</a>	allowed_pov_size: usize,
-<a href=#1088 id=1088 data-nosnippet>1088</a>	core_info: CoreInfo,
-<a href=#1089 id=1089 data-nosnippet>1089</a>	core_index: CoreIndex,
-<a href=#1090 id=1090 data-nosnippet>1090</a>	block_time: Duration,
-<a href=#1091 id=1091 data-nosnippet>1091</a>	blocks_per_core: u32,
-<a href=#1092 id=1092 data-nosnippet>1092</a>	<span class="doccomment">/// Time allocated for the core.
-<a href=#1093 id=1093 data-nosnippet>1093</a>	</span>time_for_core: Duration,
-<a href=#1094 id=1094 data-nosnippet>1094</a>	is_last_core_in_parachain_slot: bool,
-<a href=#1095 id=1095 data-nosnippet>1095</a>	collator_peer_id: PeerId,
-<a href=#1096 id=1096 data-nosnippet>1096</a>	relay_parent_data: RelayParentData,
-<a href=#1097 id=1097 data-nosnippet>1097</a>	total_number_of_blocks: u32,
-<a href=#1098 id=1098 data-nosnippet>1098</a>	included_hash_at_execution: Block::Hash,
-<a href=#1099 id=1099 data-nosnippet>1099</a>	relay_slot: cumulus_primitives_aura::Slot,
-<a href=#1100 id=1100 data-nosnippet>1100</a>	para_slot: cumulus_primitives_aura::Slot,
-<a href=#1101 id=1101 data-nosnippet>1101</a>	para_client: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Client,
-<a href=#1102 id=1102 data-nosnippet>1102</a>}
-<a href=#1103 id=1103 data-nosnippet>1103</a>
-<a href=#1104 id=1104 data-nosnippet>1104</a><span class="doccomment">/// Attach the scheduling proof (V3) and build the core's submission message. `None` skips the core:
-<a href=#1105 id=1105 data-nosnippet>1105</a>/// nothing to submit, or (for a resubmission) the scheduling info could not be signed.
-<a href=#1106 id=1106 data-nosnippet>1106</a>///
-<a href=#1107 id=1107 data-nosnippet>1107</a>/// V2 carries no proof. V3 signs only for a resubmission — validators require the signature there,
-<a href=#1108 id=1108 data-nosnippet>1108</a>/// and reject an unsigned resubmission — while a fresh V3 submission goes out unsigned.
-<a href=#1109 id=1109 data-nosnippet>1109</a></span><span class="kw">fn </span>assemble_core_submission&lt;Block, P&gt;(
-<a href=#1110 id=1110 data-nosnippet>1110</a>	builder: CollatorMessageBuilder&lt;Block&gt;,
-<a href=#1111 id=1111 data-nosnippet>1111</a>	v3_descendants: <span class="prelude-ty">Option</span>&lt;Vec&lt;RelayHeader&gt;&gt;,
-<a href=#1112 id=1112 data-nosnippet>1112</a>	is_resubmitting: bool,
-<a href=#1113 id=1113 data-nosnippet>1113</a>	relay_parent_header: <span class="kw-2">&amp;</span>RelayHeader,
-<a href=#1114 id=1114 data-nosnippet>1114</a>	core_info: <span class="kw-2">&amp;</span>CoreInfo,
-<a href=#1115 id=1115 data-nosnippet>1115</a>	collator_peer_id: PeerId,
-<a href=#1116 id=1116 data-nosnippet>1116</a>	author_pub: <span class="kw-2">&amp;</span>P::Public,
-<a href=#1117 id=1117 data-nosnippet>1117</a>	keystore: <span class="kw-2">&amp;</span>KeystorePtr,
-<a href=#1118 id=1118 data-nosnippet>1118</a>	core_index: CoreIndex,
-<a href=#1119 id=1119 data-nosnippet>1119</a>) -&gt; <span class="prelude-ty">Option</span>&lt;CollatorMessage&lt;Block&gt;&gt;
-<a href=#1120 id=1120 data-nosnippet>1120</a><span class="kw">where
-<a href=#1121 id=1121 data-nosnippet>1121</a>	</span>Block: BlockT,
-<a href=#1122 id=1122 data-nosnippet>1122</a>	P: Pair,
-<a href=#1123 id=1123 data-nosnippet>1123</a>	P::Public: AppPublic,
-<a href=#1124 id=1124 data-nosnippet>1124</a>{
-<a href=#1125 id=1125 data-nosnippet>1125</a>	<span class="kw">let </span><span class="prelude-val">Some</span>(descendants) = v3_descendants <span class="kw">else </span>{
-<a href=#1126 id=1126 data-nosnippet>1126</a>		<span class="comment">// V2: no scheduling proof.
-<a href=#1127 id=1127 data-nosnippet>1127</a>		</span><span class="kw">return </span>builder.build();
-<a href=#1128 id=1128 data-nosnippet>1128</a>	};
-<a href=#1129 id=1129 data-nosnippet>1129</a>
-<a href=#1130 id=1130 data-nosnippet>1130</a>	<span class="kw">let </span>proof_builder = SchedulingProofBuilder::&lt;P&gt;::new(relay_parent_header.clone())
-<a href=#1131 id=1131 data-nosnippet>1131</a>		.descendants(descendants)
-<a href=#1132 id=1132 data-nosnippet>1132</a>		.for_core(core_info)
-<a href=#1133 id=1133 data-nosnippet>1133</a>		.crediting_peer(collator_peer_id)
-<a href=#1134 id=1134 data-nosnippet>1134</a>		.keystore(keystore);
-<a href=#1135 id=1135 data-nosnippet>1135</a>
-<a href=#1136 id=1136 data-nosnippet>1136</a>	<span class="kw">let </span>scheduling_proof = <span class="kw">if </span>is_resubmitting {
-<a href=#1137 id=1137 data-nosnippet>1137</a>		<span class="kw">match </span>proof_builder.build_with_signed_payload(author_pub) {
-<a href=#1138 id=1138 data-nosnippet>1138</a>			<span class="prelude-val">Ok</span>(scheduling_proof) =&gt; scheduling_proof,
-<a href=#1139 id=1139 data-nosnippet>1139</a>			<span class="prelude-val">Err</span>(err) =&gt; {
-<a href=#1140 id=1140 data-nosnippet>1140</a>				<span class="macro">tracing::error!</span>(
-<a href=#1141 id=1141 data-nosnippet>1141</a>					target: LOG_TARGET,
-<a href=#1142 id=1142 data-nosnippet>1142</a>					<span class="question-mark">?</span>err,
-<a href=#1143 id=1143 data-nosnippet>1143</a>					<span class="question-mark">?</span>core_index,
-<a href=#1144 id=1144 data-nosnippet>1144</a>					core_selector = <span class="question-mark">?</span>core_info.selector,
-<a href=#1145 id=1145 data-nosnippet>1145</a>					<span class="string">"Could not sign the scheduling info; skipping the core."</span>,
-<a href=#1146 id=1146 data-nosnippet>1146</a>				);
-<a href=#1147 id=1147 data-nosnippet>1147</a>
-<a href=#1148 id=1148 data-nosnippet>1148</a>				<span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#1149 id=1149 data-nosnippet>1149</a>			},
-<a href=#1150 id=1150 data-nosnippet>1150</a>		}
-<a href=#1151 id=1151 data-nosnippet>1151</a>	} <span class="kw">else </span>{
-<a href=#1152 id=1152 data-nosnippet>1152</a>		proof_builder.build()
-<a href=#1153 id=1153 data-nosnippet>1153</a>	};
-<a href=#1154 id=1154 data-nosnippet>1154</a>
-<a href=#1155 id=1155 data-nosnippet>1155</a>	<span class="macro">tracing::debug!</span>(
-<a href=#1156 id=1156 data-nosnippet>1156</a>		target: LOG_TARGET,
-<a href=#1157 id=1157 data-nosnippet>1157</a>		<span class="question-mark">?</span>core_index,
-<a href=#1158 id=1158 data-nosnippet>1158</a>		relay_parent = <span class="question-mark">?</span>relay_parent_header.hash(),
-<a href=#1159 id=1159 data-nosnippet>1159</a>		scheduling_parent = <span class="question-mark">?</span>scheduling_proof.scheduling_parent(),
-<a href=#1160 id=1160 data-nosnippet>1160</a>		header_chain_len = scheduling_proof.header_chain.len(),
-<a href=#1161 id=1161 data-nosnippet>1161</a>		<span class="string">"Submitting V3 segment with scheduling proof"</span>,
-<a href=#1162 id=1162 data-nosnippet>1162</a>	);
-<a href=#1163 id=1163 data-nosnippet>1163</a>
-<a href=#1164 id=1164 data-nosnippet>1164</a>	builder.with_scheduling_proof(scheduling_proof).build()
-<a href=#1165 id=1165 data-nosnippet>1165</a>}
-<a href=#1166 id=1166 data-nosnippet>1166</a>
-<a href=#1167 id=1167 data-nosnippet>1167</a><span class="doccomment">/// Build one core's collation (possibly multiple blocks) and return its [`CollationParts`].
-<a href=#1168 id=1168 data-nosnippet>1168</a>///
-<a href=#1169 id=1169 data-nosnippet>1169</a>/// The caller submits the message and chains the next core's PoV parent off
-<a href=#1170 id=1170 data-nosnippet>1170</a>/// [`tip_header`](CollationParts::tip_header).
-<a href=#1171 id=1171 data-nosnippet>1171</a></span><span class="kw">async fn </span>build_collation_parts_for_core&lt;
-<a href=#1172 id=1172 data-nosnippet>1172</a>	Block: BlockT,
-<a href=#1173 id=1173 data-nosnippet>1173</a>	P,
-<a href=#1174 id=1174 data-nosnippet>1174</a>	RelayClient,
-<a href=#1175 id=1175 data-nosnippet>1175</a>	BI,
-<a href=#1176 id=1176 data-nosnippet>1176</a>	CIDP,
-<a href=#1177 id=1177 data-nosnippet>1177</a>	Proposer,
-<a href=#1178 id=1178 data-nosnippet>1178</a>	CS,
-<a href=#1179 id=1179 data-nosnippet>1179</a>	CHP,
-<a href=#1180 id=1180 data-nosnippet>1180</a>	Client,
-<a href=#1181 id=1181 data-nosnippet>1181</a>&gt;(
-<a href=#1182 id=1182 data-nosnippet>1182</a>	BuildCollationParams {
-<a href=#1183 id=1183 data-nosnippet>1183</a>		pov_parent_header,
-<a href=#1184 id=1184 data-nosnippet>1184</a>		relay_parent_header,
-<a href=#1185 id=1185 data-nosnippet>1185</a>		max_pov_size,
-<a href=#1186 id=1186 data-nosnippet>1186</a>		para_id,
-<a href=#1187 id=1187 data-nosnippet>1187</a>		relay_client,
-<a href=#1188 id=1188 data-nosnippet>1188</a>		code_hash_provider,
-<a href=#1189 id=1189 data-nosnippet>1189</a>		slot_claim,
-<a href=#1190 id=1190 data-nosnippet>1190</a>		collator,
-<a href=#1191 id=1191 data-nosnippet>1191</a>		allowed_pov_size,
-<a href=#1192 id=1192 data-nosnippet>1192</a>		core_info,
-<a href=#1193 id=1193 data-nosnippet>1193</a>		core_index,
-<a href=#1194 id=1194 data-nosnippet>1194</a>		block_time,
-<a href=#1195 id=1195 data-nosnippet>1195</a>		blocks_per_core,
-<a href=#1196 id=1196 data-nosnippet>1196</a>		time_for_core: slot_time_for_core,
-<a href=#1197 id=1197 data-nosnippet>1197</a>		is_last_core_in_parachain_slot,
-<a href=#1198 id=1198 data-nosnippet>1198</a>		collator_peer_id,
-<a href=#1199 id=1199 data-nosnippet>1199</a>		relay_parent_data,
-<a href=#1200 id=1200 data-nosnippet>1200</a>		total_number_of_blocks,
-<a href=#1201 id=1201 data-nosnippet>1201</a>		included_hash_at_execution,
-<a href=#1202 id=1202 data-nosnippet>1202</a>		relay_slot,
-<a href=#1203 id=1203 data-nosnippet>1203</a>		para_slot,
-<a href=#1204 id=1204 data-nosnippet>1204</a>		para_client,
-<a href=#1205 id=1205 data-nosnippet>1205</a>	}: BuildCollationParams&lt;<span class="lifetime">'_</span>, Block, P, RelayClient, BI, CIDP, Proposer, CS, CHP, Client&gt;,
-<a href=#1206 id=1206 data-nosnippet>1206</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;CollationParts&lt;Block&gt;&gt;, ()&gt;
-<a href=#1207 id=1207 data-nosnippet>1207</a><span class="kw">where
-<a href=#1208 id=1208 data-nosnippet>1208</a>	</span>RelayClient: RelayChainInterface + <span class="lifetime">'static</span>,
-<a href=#1209 id=1209 data-nosnippet>1209</a>	P: Pair,
-<a href=#1210 id=1210 data-nosnippet>1210</a>	P::Public: AppPublic + Member + Codec,
-<a href=#1211 id=1211 data-nosnippet>1211</a>	P::Signature: TryFrom&lt;Vec&lt;u8&gt;&gt; + Member + Codec,
-<a href=#1212 id=1212 data-nosnippet>1212</a>	CIDP: CreateInherentDataProviders&lt;Block, ()&gt; + <span class="lifetime">'static</span>,
-<a href=#1213 id=1213 data-nosnippet>1213</a>	CIDP::InherentDataProviders: Send,
-<a href=#1214 id=1214 data-nosnippet>1214</a>	BI: BlockImport&lt;Block&gt; + ParachainBlockImportMarker + Send + Sync + <span class="lifetime">'static</span>,
-<a href=#1215 id=1215 data-nosnippet>1215</a>	Proposer: Environment&lt;Block&gt; + Send + Sync + <span class="lifetime">'static</span>,
-<a href=#1216 id=1216 data-nosnippet>1216</a>	CS: CollatorServiceInterface&lt;Block&gt; + Send + Sync + <span class="lifetime">'static</span>,
-<a href=#1217 id=1217 data-nosnippet>1217</a>	CHP: consensus_common::ValidationCodeHashProvider&lt;Block::Hash&gt; + Send + Sync + <span class="lifetime">'static</span>,
-<a href=#1218 id=1218 data-nosnippet>1218</a>	Client: ProvideRuntimeApi&lt;Block&gt;,
-<a href=#1219 id=1219 data-nosnippet>1219</a>	Client::Api: AuraUnincludedSegmentApi&lt;Block&gt;
-<a href=#1220 id=1220 data-nosnippet>1220</a>		+ ApiExt&lt;Block&gt;
-<a href=#1221 id=1221 data-nosnippet>1221</a>		+ cumulus_primitives_core::KeyToIncludeInRelayProof&lt;Block&gt;,
-<a href=#1222 id=1222 data-nosnippet>1222</a>{
-<a href=#1223 id=1223 data-nosnippet>1223</a>	<span class="kw">let </span>core_start = Instant::now();
+<a href=#1057 id=1057 data-nosnippet>1057</a>			}
+<a href=#1058 id=1058 data-nosnippet>1058</a>		}
+<a href=#1059 id=1059 data-nosnippet>1059</a>	}
+<a href=#1060 id=1060 data-nosnippet>1060</a>}
+<a href=#1061 id=1061 data-nosnippet>1061</a>
+<a href=#1062 id=1062 data-nosnippet>1062</a><span class="doccomment">/// Parameters for [`build_collation_parts_for_core`].
+<a href=#1063 id=1063 data-nosnippet>1063</a></span><span class="kw">struct </span>BuildCollationParams&lt;
+<a href=#1064 id=1064 data-nosnippet>1064</a>	<span class="lifetime">'a</span>,
+<a href=#1065 id=1065 data-nosnippet>1065</a>	Block: BlockT,
+<a href=#1066 id=1066 data-nosnippet>1066</a>	P: Pair,
+<a href=#1067 id=1067 data-nosnippet>1067</a>	RelayClient,
+<a href=#1068 id=1068 data-nosnippet>1068</a>	BI,
+<a href=#1069 id=1069 data-nosnippet>1069</a>	CIDP,
+<a href=#1070 id=1070 data-nosnippet>1070</a>	Proposer,
+<a href=#1071 id=1071 data-nosnippet>1071</a>	CS,
+<a href=#1072 id=1072 data-nosnippet>1072</a>	CHP,
+<a href=#1073 id=1073 data-nosnippet>1073</a>	Client,
+<a href=#1074 id=1074 data-nosnippet>1074</a>&gt; {
+<a href=#1075 id=1075 data-nosnippet>1075</a>	pov_parent_header: Block::Header,
+<a href=#1076 id=1076 data-nosnippet>1076</a>	relay_parent_header: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>RelayHeader,
+<a href=#1077 id=1077 data-nosnippet>1077</a>	max_pov_size: u32,
+<a href=#1078 id=1078 data-nosnippet>1078</a>	para_id: ParaId,
+<a href=#1079 id=1079 data-nosnippet>1079</a>	relay_client: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>RelayClient,
+<a href=#1080 id=1080 data-nosnippet>1080</a>	code_hash_provider: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>CHP,
+<a href=#1081 id=1081 data-nosnippet>1081</a>	slot_claim: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>SlotClaim&lt;P::Public&gt;,
+<a href=#1082 id=1082 data-nosnippet>1082</a>	collator: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>Collator&lt;Block, P, BI, CIDP, RelayClient, Proposer, CS&gt;,
+<a href=#1083 id=1083 data-nosnippet>1083</a>	allowed_pov_size: usize,
+<a href=#1084 id=1084 data-nosnippet>1084</a>	core_info: CoreInfo,
+<a href=#1085 id=1085 data-nosnippet>1085</a>	core_index: CoreIndex,
+<a href=#1086 id=1086 data-nosnippet>1086</a>	block_time: Duration,
+<a href=#1087 id=1087 data-nosnippet>1087</a>	blocks_per_core: u32,
+<a href=#1088 id=1088 data-nosnippet>1088</a>	<span class="doccomment">/// Time allocated for the core.
+<a href=#1089 id=1089 data-nosnippet>1089</a>	</span>time_for_core: Duration,
+<a href=#1090 id=1090 data-nosnippet>1090</a>	is_last_core_in_parachain_slot: bool,
+<a href=#1091 id=1091 data-nosnippet>1091</a>	collator_peer_id: PeerId,
+<a href=#1092 id=1092 data-nosnippet>1092</a>	relay_parent_data: RelayParentData,
+<a href=#1093 id=1093 data-nosnippet>1093</a>	total_number_of_blocks: u32,
+<a href=#1094 id=1094 data-nosnippet>1094</a>	included_hash_at_execution: Block::Hash,
+<a href=#1095 id=1095 data-nosnippet>1095</a>	relay_slot: cumulus_primitives_aura::Slot,
+<a href=#1096 id=1096 data-nosnippet>1096</a>	para_slot: cumulus_primitives_aura::Slot,
+<a href=#1097 id=1097 data-nosnippet>1097</a>	para_client: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Client,
+<a href=#1098 id=1098 data-nosnippet>1098</a>}
+<a href=#1099 id=1099 data-nosnippet>1099</a>
+<a href=#1100 id=1100 data-nosnippet>1100</a><span class="doccomment">/// Attach the scheduling proof (V3) and build the core's submission message. `None` skips the core:
+<a href=#1101 id=1101 data-nosnippet>1101</a>/// nothing to submit, or (for a resubmission) the scheduling info could not be signed.
+<a href=#1102 id=1102 data-nosnippet>1102</a>///
+<a href=#1103 id=1103 data-nosnippet>1103</a>/// V2 carries no proof. V3 signs only for a resubmission — validators require the signature there,
+<a href=#1104 id=1104 data-nosnippet>1104</a>/// and reject an unsigned resubmission — while a fresh V3 submission goes out unsigned.
+<a href=#1105 id=1105 data-nosnippet>1105</a></span><span class="kw">fn </span>assemble_core_submission&lt;Block, P&gt;(
+<a href=#1106 id=1106 data-nosnippet>1106</a>	builder: CollatorMessageBuilder&lt;Block&gt;,
+<a href=#1107 id=1107 data-nosnippet>1107</a>	v3_descendants: <span class="prelude-ty">Option</span>&lt;Vec&lt;RelayHeader&gt;&gt;,
+<a href=#1108 id=1108 data-nosnippet>1108</a>	is_resubmitting: bool,
+<a href=#1109 id=1109 data-nosnippet>1109</a>	relay_parent_header: <span class="kw-2">&amp;</span>RelayHeader,
+<a href=#1110 id=1110 data-nosnippet>1110</a>	core_info: <span class="kw-2">&amp;</span>CoreInfo,
+<a href=#1111 id=1111 data-nosnippet>1111</a>	collator_peer_id: PeerId,
+<a href=#1112 id=1112 data-nosnippet>1112</a>	author_pub: <span class="kw-2">&amp;</span>P::Public,
+<a href=#1113 id=1113 data-nosnippet>1113</a>	keystore: <span class="kw-2">&amp;</span>KeystorePtr,
+<a href=#1114 id=1114 data-nosnippet>1114</a>	core_index: CoreIndex,
+<a href=#1115 id=1115 data-nosnippet>1115</a>) -&gt; <span class="prelude-ty">Option</span>&lt;CollatorMessage&lt;Block&gt;&gt;
+<a href=#1116 id=1116 data-nosnippet>1116</a><span class="kw">where
+<a href=#1117 id=1117 data-nosnippet>1117</a>	</span>Block: BlockT,
+<a href=#1118 id=1118 data-nosnippet>1118</a>	P: Pair,
+<a href=#1119 id=1119 data-nosnippet>1119</a>	P::Public: AppPublic,
+<a href=#1120 id=1120 data-nosnippet>1120</a>{
+<a href=#1121 id=1121 data-nosnippet>1121</a>	<span class="kw">let </span><span class="prelude-val">Some</span>(descendants) = v3_descendants <span class="kw">else </span>{
+<a href=#1122 id=1122 data-nosnippet>1122</a>		<span class="comment">// V2: no scheduling proof.
+<a href=#1123 id=1123 data-nosnippet>1123</a>		</span><span class="kw">return </span>builder.build();
+<a href=#1124 id=1124 data-nosnippet>1124</a>	};
+<a href=#1125 id=1125 data-nosnippet>1125</a>
+<a href=#1126 id=1126 data-nosnippet>1126</a>	<span class="kw">let </span>proof_builder = SchedulingProofBuilder::&lt;P&gt;::new(relay_parent_header.clone())
+<a href=#1127 id=1127 data-nosnippet>1127</a>		.descendants(descendants)
+<a href=#1128 id=1128 data-nosnippet>1128</a>		.for_core(core_info)
+<a href=#1129 id=1129 data-nosnippet>1129</a>		.crediting_peer(collator_peer_id)
+<a href=#1130 id=1130 data-nosnippet>1130</a>		.keystore(keystore);
+<a href=#1131 id=1131 data-nosnippet>1131</a>
+<a href=#1132 id=1132 data-nosnippet>1132</a>	<span class="kw">let </span>scheduling_proof = <span class="kw">if </span>is_resubmitting {
+<a href=#1133 id=1133 data-nosnippet>1133</a>		<span class="kw">match </span>proof_builder.build_with_signed_payload(author_pub) {
+<a href=#1134 id=1134 data-nosnippet>1134</a>			<span class="prelude-val">Ok</span>(scheduling_proof) =&gt; scheduling_proof,
+<a href=#1135 id=1135 data-nosnippet>1135</a>			<span class="prelude-val">Err</span>(err) =&gt; {
+<a href=#1136 id=1136 data-nosnippet>1136</a>				<span class="macro">tracing::error!</span>(
+<a href=#1137 id=1137 data-nosnippet>1137</a>					target: LOG_TARGET,
+<a href=#1138 id=1138 data-nosnippet>1138</a>					<span class="question-mark">?</span>err,
+<a href=#1139 id=1139 data-nosnippet>1139</a>					<span class="question-mark">?</span>core_index,
+<a href=#1140 id=1140 data-nosnippet>1140</a>					core_selector = <span class="question-mark">?</span>core_info.selector,
+<a href=#1141 id=1141 data-nosnippet>1141</a>					<span class="string">"Could not sign the scheduling info; skipping the core."</span>,
+<a href=#1142 id=1142 data-nosnippet>1142</a>				);
+<a href=#1143 id=1143 data-nosnippet>1143</a>
+<a href=#1144 id=1144 data-nosnippet>1144</a>				<span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#1145 id=1145 data-nosnippet>1145</a>			},
+<a href=#1146 id=1146 data-nosnippet>1146</a>		}
+<a href=#1147 id=1147 data-nosnippet>1147</a>	} <span class="kw">else </span>{
+<a href=#1148 id=1148 data-nosnippet>1148</a>		proof_builder.build()
+<a href=#1149 id=1149 data-nosnippet>1149</a>	};
+<a href=#1150 id=1150 data-nosnippet>1150</a>
+<a href=#1151 id=1151 data-nosnippet>1151</a>	<span class="macro">tracing::debug!</span>(
+<a href=#1152 id=1152 data-nosnippet>1152</a>		target: LOG_TARGET,
+<a href=#1153 id=1153 data-nosnippet>1153</a>		<span class="question-mark">?</span>core_index,
+<a href=#1154 id=1154 data-nosnippet>1154</a>		relay_parent = <span class="question-mark">?</span>relay_parent_header.hash(),
+<a href=#1155 id=1155 data-nosnippet>1155</a>		scheduling_parent = <span class="question-mark">?</span>scheduling_proof.scheduling_parent(),
+<a href=#1156 id=1156 data-nosnippet>1156</a>		header_chain_len = scheduling_proof.header_chain.len(),
+<a href=#1157 id=1157 data-nosnippet>1157</a>		<span class="string">"Submitting V3 segment with scheduling proof"</span>,
+<a href=#1158 id=1158 data-nosnippet>1158</a>	);
+<a href=#1159 id=1159 data-nosnippet>1159</a>
+<a href=#1160 id=1160 data-nosnippet>1160</a>	builder.with_scheduling_proof(scheduling_proof).build()
+<a href=#1161 id=1161 data-nosnippet>1161</a>}
+<a href=#1162 id=1162 data-nosnippet>1162</a>
+<a href=#1163 id=1163 data-nosnippet>1163</a><span class="doccomment">/// Build one core's collation (possibly multiple blocks) and return its [`CollationParts`].
+<a href=#1164 id=1164 data-nosnippet>1164</a>///
+<a href=#1165 id=1165 data-nosnippet>1165</a>/// The caller submits the message and chains the next core's PoV parent off
+<a href=#1166 id=1166 data-nosnippet>1166</a>/// [`tip_header`](CollationParts::tip_header). `None` skips the core (nothing built, or the PoV
+<a href=#1167 id=1167 data-nosnippet>1167</a>/// parent state is unavailable).
+<a href=#1168 id=1168 data-nosnippet>1168</a></span><span class="kw">async fn </span>build_collation_parts_for_core&lt;
+<a href=#1169 id=1169 data-nosnippet>1169</a>	Block: BlockT,
+<a href=#1170 id=1170 data-nosnippet>1170</a>	P,
+<a href=#1171 id=1171 data-nosnippet>1171</a>	RelayClient,
+<a href=#1172 id=1172 data-nosnippet>1172</a>	BI,
+<a href=#1173 id=1173 data-nosnippet>1173</a>	CIDP,
+<a href=#1174 id=1174 data-nosnippet>1174</a>	Proposer,
+<a href=#1175 id=1175 data-nosnippet>1175</a>	CS,
+<a href=#1176 id=1176 data-nosnippet>1176</a>	CHP,
+<a href=#1177 id=1177 data-nosnippet>1177</a>	Client,
+<a href=#1178 id=1178 data-nosnippet>1178</a>&gt;(
+<a href=#1179 id=1179 data-nosnippet>1179</a>	BuildCollationParams {
+<a href=#1180 id=1180 data-nosnippet>1180</a>		pov_parent_header,
+<a href=#1181 id=1181 data-nosnippet>1181</a>		relay_parent_header,
+<a href=#1182 id=1182 data-nosnippet>1182</a>		max_pov_size,
+<a href=#1183 id=1183 data-nosnippet>1183</a>		para_id,
+<a href=#1184 id=1184 data-nosnippet>1184</a>		relay_client,
+<a href=#1185 id=1185 data-nosnippet>1185</a>		code_hash_provider,
+<a href=#1186 id=1186 data-nosnippet>1186</a>		slot_claim,
+<a href=#1187 id=1187 data-nosnippet>1187</a>		collator,
+<a href=#1188 id=1188 data-nosnippet>1188</a>		allowed_pov_size,
+<a href=#1189 id=1189 data-nosnippet>1189</a>		core_info,
+<a href=#1190 id=1190 data-nosnippet>1190</a>		core_index,
+<a href=#1191 id=1191 data-nosnippet>1191</a>		block_time,
+<a href=#1192 id=1192 data-nosnippet>1192</a>		blocks_per_core,
+<a href=#1193 id=1193 data-nosnippet>1193</a>		time_for_core: slot_time_for_core,
+<a href=#1194 id=1194 data-nosnippet>1194</a>		is_last_core_in_parachain_slot,
+<a href=#1195 id=1195 data-nosnippet>1195</a>		collator_peer_id,
+<a href=#1196 id=1196 data-nosnippet>1196</a>		relay_parent_data,
+<a href=#1197 id=1197 data-nosnippet>1197</a>		total_number_of_blocks,
+<a href=#1198 id=1198 data-nosnippet>1198</a>		included_hash_at_execution,
+<a href=#1199 id=1199 data-nosnippet>1199</a>		relay_slot,
+<a href=#1200 id=1200 data-nosnippet>1200</a>		para_slot,
+<a href=#1201 id=1201 data-nosnippet>1201</a>		para_client,
+<a href=#1202 id=1202 data-nosnippet>1202</a>	}: BuildCollationParams&lt;<span class="lifetime">'_</span>, Block, P, RelayClient, BI, CIDP, Proposer, CS, CHP, Client&gt;,
+<a href=#1203 id=1203 data-nosnippet>1203</a>) -&gt; <span class="prelude-ty">Option</span>&lt;CollationParts&lt;Block&gt;&gt;
+<a href=#1204 id=1204 data-nosnippet>1204</a><span class="kw">where
+<a href=#1205 id=1205 data-nosnippet>1205</a>	</span>RelayClient: RelayChainInterface + <span class="lifetime">'static</span>,
+<a href=#1206 id=1206 data-nosnippet>1206</a>	P: Pair,
+<a href=#1207 id=1207 data-nosnippet>1207</a>	P::Public: AppPublic + Member + Codec,
+<a href=#1208 id=1208 data-nosnippet>1208</a>	P::Signature: TryFrom&lt;Vec&lt;u8&gt;&gt; + Member + Codec,
+<a href=#1209 id=1209 data-nosnippet>1209</a>	CIDP: CreateInherentDataProviders&lt;Block, ()&gt; + <span class="lifetime">'static</span>,
+<a href=#1210 id=1210 data-nosnippet>1210</a>	CIDP::InherentDataProviders: Send,
+<a href=#1211 id=1211 data-nosnippet>1211</a>	BI: BlockImport&lt;Block&gt; + ParachainBlockImportMarker + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#1212 id=1212 data-nosnippet>1212</a>	Proposer: Environment&lt;Block&gt; + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#1213 id=1213 data-nosnippet>1213</a>	CS: CollatorServiceInterface&lt;Block&gt; + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#1214 id=1214 data-nosnippet>1214</a>	CHP: consensus_common::ValidationCodeHashProvider&lt;Block::Hash&gt; + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#1215 id=1215 data-nosnippet>1215</a>	Client: ProvideRuntimeApi&lt;Block&gt;,
+<a href=#1216 id=1216 data-nosnippet>1216</a>	Client::Api: AuraUnincludedSegmentApi&lt;Block&gt;
+<a href=#1217 id=1217 data-nosnippet>1217</a>		+ ApiExt&lt;Block&gt;
+<a href=#1218 id=1218 data-nosnippet>1218</a>		+ cumulus_primitives_core::KeyToIncludeInRelayProof&lt;Block&gt;,
+<a href=#1219 id=1219 data-nosnippet>1219</a>{
+<a href=#1220 id=1220 data-nosnippet>1220</a>	<span class="kw">let </span>core_start = Instant::now();
+<a href=#1221 id=1221 data-nosnippet>1221</a>
+<a href=#1222 id=1222 data-nosnippet>1222</a>	<span class="kw">let </span>pov_parent_hash = pov_parent_header.hash();
+<a href=#1223 id=1223 data-nosnippet>1223</a>	<span class="kw">let </span>relay_parent_hash = relay_parent_header.hash();
 <a href=#1224 id=1224 data-nosnippet>1224</a>
-<a href=#1225 id=1225 data-nosnippet>1225</a>	<span class="kw">let </span>pov_parent_hash = pov_parent_header.hash();
-<a href=#1226 id=1226 data-nosnippet>1226</a>	<span class="kw">let </span>relay_parent_hash = relay_parent_header.hash();
-<a href=#1227 id=1227 data-nosnippet>1227</a>
-<a href=#1228 id=1228 data-nosnippet>1228</a>	<span class="kw">let </span>validation_data = PersistedValidationData {
-<a href=#1229 id=1229 data-nosnippet>1229</a>		parent_head: pov_parent_header.encode().into(),
-<a href=#1230 id=1230 data-nosnippet>1230</a>		relay_parent_number: <span class="kw-2">*</span>relay_parent_header.number(),
-<a href=#1231 id=1231 data-nosnippet>1231</a>		relay_parent_storage_root: <span class="kw-2">*</span>relay_parent_header.state_root(),
-<a href=#1232 id=1232 data-nosnippet>1232</a>		max_pov_size,
-<a href=#1233 id=1233 data-nosnippet>1233</a>	};
-<a href=#1234 id=1234 data-nosnippet>1234</a>
-<a href=#1235 id=1235 data-nosnippet>1235</a>	<span class="kw">let </span><span class="prelude-val">Some</span>(validation_code_hash) = code_hash_provider.code_hash_at(pov_parent_hash) <span class="kw">else </span>{
-<a href=#1236 id=1236 data-nosnippet>1236</a>		<span class="macro">tracing::error!</span>(
-<a href=#1237 id=1237 data-nosnippet>1237</a>			target: LOG_TARGET,
+<a href=#1225 id=1225 data-nosnippet>1225</a>	<span class="kw">let </span>validation_data = PersistedValidationData {
+<a href=#1226 id=1226 data-nosnippet>1226</a>		parent_head: pov_parent_header.encode().into(),
+<a href=#1227 id=1227 data-nosnippet>1227</a>		relay_parent_number: <span class="kw-2">*</span>relay_parent_header.number(),
+<a href=#1228 id=1228 data-nosnippet>1228</a>		relay_parent_storage_root: <span class="kw-2">*</span>relay_parent_header.state_root(),
+<a href=#1229 id=1229 data-nosnippet>1229</a>		max_pov_size,
+<a href=#1230 id=1230 data-nosnippet>1230</a>	};
+<a href=#1231 id=1231 data-nosnippet>1231</a>
+<a href=#1232 id=1232 data-nosnippet>1232</a>	<span class="comment">// The PoV parent can be pruned mid-slot when finality overtakes a fork we built on. Later cores
+<a href=#1233 id=1233 data-nosnippet>1233</a>	// in this slot only resubmit; the next slot re-runs the parent search.
+<a href=#1234 id=1234 data-nosnippet>1234</a>	</span><span class="kw">let </span><span class="prelude-val">Some</span>(validation_code_hash) = code_hash_provider.code_hash_at(pov_parent_hash) <span class="kw">else </span>{
+<a href=#1235 id=1235 data-nosnippet>1235</a>		<span class="macro">tracing::warn!</span>(
+<a href=#1236 id=1236 data-nosnippet>1236</a>			target: LOG_TARGET,
+<a href=#1237 id=1237 data-nosnippet>1237</a>			<span class="question-mark">?</span>core_index,
 <a href=#1238 id=1238 data-nosnippet>1238</a>			<span class="question-mark">?</span>pov_parent_hash,
-<a href=#1239 id=1239 data-nosnippet>1239</a>			<span class="string">"Could not fetch validation code hash"</span>,
+<a href=#1239 id=1239 data-nosnippet>1239</a>			<span class="string">"Could not fetch validation code hash; skipping the core."</span>,
 <a href=#1240 id=1240 data-nosnippet>1240</a>		);
 <a href=#1241 id=1241 data-nosnippet>1241</a>
-<a href=#1242 id=1242 data-nosnippet>1242</a>		<span class="kw">return </span><span class="prelude-val">Err</span>(());
+<a href=#1242 id=1242 data-nosnippet>1242</a>		<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1243 id=1243 data-nosnippet>1243</a>	};
 <a href=#1244 id=1244 data-nosnippet>1244</a>
 <a href=#1245 id=1245 data-nosnippet>1245</a>	check_validation_code_or_log(<span class="kw-2">&amp;</span>validation_code_hash, para_id, relay_client, relay_parent_hash)
@@ -1432,7 +1432,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1282 id=1282 data-nosnippet>1282</a>				<span class="string">"Cannot build next block due to unincluded segment constraints, skipping entire bundle. Will continue at the next slot."
 <a href=#1283 id=1283 data-nosnippet>1283</a>			</span>);
 <a href=#1284 id=1284 data-nosnippet>1284</a>
-<a href=#1285 id=1285 data-nosnippet>1285</a>			<span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#1285 id=1285 data-nosnippet>1285</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1286 id=1286 data-nosnippet>1286</a>		}
 <a href=#1287 id=1287 data-nosnippet>1287</a>
 <a href=#1288 id=1288 data-nosnippet>1288</a>		<span class="comment">// Create schedule for this block to determine timing decisions
@@ -1472,7 +1472,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1322 id=1322 data-nosnippet>1322</a>		</span>{
 <a href=#1323 id=1323 data-nosnippet>1323</a>			<span class="prelude-val">Err</span>(err) =&gt; {
 <a href=#1324 id=1324 data-nosnippet>1324</a>				<span class="macro">tracing::error!</span>(target: LOG_TARGET, <span class="question-mark">?</span>err, <span class="string">"Failed to create inherent data."</span>);
-<a href=#1325 id=1325 data-nosnippet>1325</a>				<span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#1325 id=1325 data-nosnippet>1325</a>				<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1326 id=1326 data-nosnippet>1326</a>			},
 <a href=#1327 id=1327 data-nosnippet>1327</a>			<span class="prelude-val">Ok</span>(x) =&gt; x,
 <a href=#1328 id=1328 data-nosnippet>1328</a>		};
@@ -1530,7 +1530,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1380 id=1380 data-nosnippet>1380</a>			.<span class="kw">await
 <a href=#1381 id=1381 data-nosnippet>1381</a>		else </span>{
 <a href=#1382 id=1382 data-nosnippet>1382</a>			<span class="macro">tracing::error!</span>(target: LOG_TARGET, <span class="string">"Unable to build block at slot."</span>);
-<a href=#1383 id=1383 data-nosnippet>1383</a>			<span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#1383 id=1383 data-nosnippet>1383</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1384 id=1384 data-nosnippet>1384</a>		};
 <a href=#1385 id=1385 data-nosnippet>1385</a>
 <a href=#1386 id=1386 data-nosnippet>1386</a>		parent_hash = built_block.block.header().hash();
@@ -1567,7 +1567,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1417 id=1417 data-nosnippet>1417</a>
 <a href=#1418 id=1418 data-nosnippet>1418</a>		<span class="kw">if let </span><span class="prelude-val">Err</span>(error) = collator.import_block(import_block).<span class="kw">await </span>{
 <a href=#1419 id=1419 data-nosnippet>1419</a>			<span class="macro">tracing::error!</span>(target: LOG_TARGET, <span class="question-mark">?</span>error, <span class="string">"Failed to import built block."</span>);
-<a href=#1420 id=1420 data-nosnippet>1420</a>			<span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#1420 id=1420 data-nosnippet>1420</a>			<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1421 id=1421 data-nosnippet>1421</a>		}
 <a href=#1422 id=1422 data-nosnippet>1422</a>
 <a href=#1423 id=1423 data-nosnippet>1423</a>		<span class="comment">// Announce the newly built block to our peers.
@@ -1616,7 +1616,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1466 id=1466 data-nosnippet>1466</a>			<span class="string">"Did not build any blocks, returning"
 <a href=#1467 id=1467 data-nosnippet>1467</a>		</span>);
 <a href=#1468 id=1468 data-nosnippet>1468</a>
-<a href=#1469 id=1469 data-nosnippet>1469</a>		<span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#1469 id=1469 data-nosnippet>1469</a>		<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1470 id=1470 data-nosnippet>1470</a>	}
 <a href=#1471 id=1471 data-nosnippet>1471</a>
 <a href=#1472 id=1472 data-nosnippet>1472</a>	<span class="kw">let </span>proof = StorageProof::merge(proofs);
@@ -1633,11 +1633,11 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1483 id=1483 data-nosnippet>1483</a>	// collation task does not re-query. Without it the entry can't be resubmitted anyway, so skip
 <a href=#1484 id=1484 data-nosnippet>1484</a>	// the fresh collation for this slot.
 <a href=#1485 id=1485 data-nosnippet>1485</a>	</span><span class="kw">let </span><span class="prelude-val">Some</span>(relay_parent_session) = session <span class="kw">else </span>{
-<a href=#1486 id=1486 data-nosnippet>1486</a>		<span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#1486 id=1486 data-nosnippet>1486</a>		<span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#1487 id=1487 data-nosnippet>1487</a>	};
 <a href=#1488 id=1488 data-nosnippet>1488</a>
 <a href=#1489 id=1489 data-nosnippet>1489</a>	<span class="comment">// Return the parts; the caller submits and paces the core.
-<a href=#1490 id=1490 data-nosnippet>1490</a>	</span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(CollationParts {
+<a href=#1490 id=1490 data-nosnippet>1490</a>	</span><span class="prelude-val">Some</span>(CollationParts {
 <a href=#1491 id=1491 data-nosnippet>1491</a>		relay_parent: relay_parent_hash,
 <a href=#1492 id=1492 data-nosnippet>1492</a>		parent_header: pov_parent_header.clone(),
 <a href=#1493 id=1493 data-nosnippet>1493</a>		blocks,
@@ -1645,7 +1645,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 <a href=#1495 id=1495 data-nosnippet>1495</a>		validation_code_hash,
 <a href=#1496 id=1496 data-nosnippet>1496</a>		validation_data,
 <a href=#1497 id=1497 data-nosnippet>1497</a>		relay_parent_session,
-<a href=#1498 id=1498 data-nosnippet>1498</a>	}))
+<a href=#1498 id=1498 data-nosnippet>1498</a>	})
 <a href=#1499 id=1499 data-nosnippet>1499</a>}
 <a href=#1500 id=1500 data-nosnippet>1500</a>
 <a href=#1501 id=1501 data-nosnippet>1501</a><span class="doccomment">/// Translate the slot of the relay parent to the slot of the parachain.
