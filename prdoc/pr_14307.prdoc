@@ -11,7 +11,7 @@ doc:
     - If you set `max_extrinsic` by hand, add `base_extrinsic` to it. If you read it as the most a call may declare, subtract `base_extrinsic_weight(class, len)`.
     - `CheckWeight` is a `TransactionExtension<Call>` only for a `Call` that implements `IsSubType<frame_system::Call<Runtime>>`. The `RuntimeCall` of `construct_runtime` and a `CachedCall` of it do; add the bound to generic code that uses `CheckWeight` with another call type.
 
-    Extrinsics that decode as a copy get the decode weight back from an extension that has to come after `CheckWeight`. On Bulletin, `ValidateAuthorizedCalls` does this for `store`, `store_with_cid_config`, `promote` and `promote_v2`; add `pallet_bulletin_hop_promotion::PromotionLeaves` to its leaf validators. In `pallet-revive`, `SetOrigin` does it for Ethereum `eth_call` and `eth_instantiate_with_code`, but not `eth_substrate_call`, whose runtime call is decoded from the payload. The Ethereum fee still includes it.
+    On Bulletin, extrinsics that decode as a copy get the decode weight back from `ValidateAuthorizedCalls`, which has to come after `CheckWeight`. It does this for `store`, `store_with_cid_config`, `promote` and `promote_v2`; add `pallet_bulletin_hop_promotion::PromotionLeaves` to its leaf validators.
 
     `CheckWeight` itself leaves the code of `system.apply_authorized_upgrade` out of the length it charges the decode weight for, so an upgrade is not charged for decoding its code. The same code in another call, such as `sudo(set_code)`, is charged.
 
