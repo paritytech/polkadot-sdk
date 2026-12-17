@@ -76,8 +76,8 @@ use environmental::*;
 use frame_support::{
 	BoundedVec,
 	dispatch::{
-		DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo, GetDispatchInfo,
-		Pays, PostDispatchInfo, RawOrigin,
+		CachedCall, DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo,
+		GetDispatchInfo, Pays, PostDispatchInfo, RawOrigin,
 	},
 	ensure,
 	pallet_prelude::DispatchClass,
@@ -1381,6 +1381,18 @@ pub mod pallet {
 					ref_time_slope(T::WeightInfo::interpreter_code_map_per_byte),
 				"The hot PVM code load weight per byte must cover the code map weight per byte"
 			);
+			assert!(
+				ref_time_slope(T::WeightInfo::pvm_memory_rw_data_per_page) > 0,
+				"The weight per page of zeroed PVM read-write data must not be 0"
+			);
+			assert!(
+				ref_time_slope(T::WeightInfo::pvm_memory_rw_data_init_per_page) > 0,
+				"The weight per page of initialized PVM read-write data must not be 0"
+			);
+			assert!(
+				ref_time_slope(T::WeightInfo::pvm_memory_stack_per_page) > 0,
+				"The weight per page of PVM stack must not be 0"
+			);
 
 			T::FeeInfo::integrity_test();
 
@@ -2010,7 +2022,7 @@ pub mod pallet {
 		)]
 		pub fn eth_substrate_call(
 			origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 			transaction_encoded: Vec<u8>,
 		) -> DispatchResultWithPostInfo {
 			// Note that the inner dispatch uses `RawOrigin::Signed`, which cannot
@@ -2248,7 +2260,7 @@ pub mod pallet {
 		})]
 		pub fn dispatch_as_fallback_account(
 			mut origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			Self::ensure_non_contract_if_signed(&origin)?;
 			let account_id = origin.as_signer().ok_or(DispatchError::BadOrigin)?;
@@ -2681,7 +2693,8 @@ impl<T: Config> Pallet<T> {
 	/// transaction on an otherwise empty block:
 	/// - the revive call's total dispatch weight, including extension weight,
 	/// - the dispatch class base extrinsic weight,
-	/// - and the extrinsic-length proof-size charge.
+	/// - the extrinsic-length proof-size charge,
+	/// - and the weight of decoding the extrinsic.
 	pub fn eth_pre_dispatch_weight(transaction_encoded: Vec<u8>) -> Result<Weight, EthTransactError>
 	where
 		CallOf<T>: SetWeightLimit,
@@ -2703,7 +2716,7 @@ impl<T: Config> Pallet<T> {
 			.map_err(|err| EthTransactError::Message(format!("Invalid call: {err:?}")))?;
 		let info = T::FeeInfo::dispatch_info(&call_info.call);
 
-		Ok(frame_system::calculate_consumed_extrinsic_weight::<CallOf<T>>(
+		Ok(frame_system::extrinsic_pre_dispatch_weight::<T>(
 			&T::BlockWeights::get(),
 			&info,
 			call_info.encoded_len as usize,
@@ -2850,9 +2863,13 @@ impl<T: Config> Pallet<T> {
 		let transaction_limits = TransactionLimits::EthereumGas {
 			eth_gas_limit: call_info.eth_gas_limit.saturated_into(),
 			// The weight the dry run reports as required can reach this limit, and the transaction
-			// adds its base weight on top, so the limit leaves room for it.
+			// adds the rest of its pre-dispatch weight on top, so the limit leaves room for it.
 			weight_limit: Self::evm_max_extrinsic_weight()
-				.saturating_sub(base_info.total_weight())
+				.saturating_sub(frame_system::extrinsic_pre_dispatch_weight::<T>(
+					&T::BlockWeights::get(),
+					&base_info,
+					call_info.encoded_len as usize,
+				))
 				// The transaction sets the call's weight limit before its authorizations run, so
 				// their refund does not give the call more weight. The dry run uses the same limit.
 				.min(call_info.weight_limit),
@@ -2994,8 +3011,13 @@ impl<T: Config> Pallet<T> {
 		// replace the weight passed in the transaction with the dry_run result
 		call_info.call.set_weight_limit(dry_run.weight_required);
 
-		// we notify the wallet that the tx would not fit
-		let total_weight = T::FeeInfo::dispatch_info(&call_info.call).total_weight();
+		// we notify the wallet that the tx would not fit, with the weight `CheckWeight` compares
+		// with the maximum extrinsic weight
+		let total_weight = frame_system::extrinsic_pre_dispatch_weight::<T>(
+			&T::BlockWeights::get(),
+			&T::FeeInfo::dispatch_info(&call_info.call),
+			call_info.encoded_len as usize,
+		);
 		let max_weight = Self::evm_max_extrinsic_weight();
 		if total_weight.any_gt(max_weight) {
 			log::debug!(target: LOG_TARGET, "Transaction weight estimate exceeds extrinsic maximum: \
