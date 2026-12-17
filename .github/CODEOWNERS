@@ -44,6 +44,7 @@
 
 # FRAME
 /substrate/frame/ @paritytech/frame-coders @paritytech/docs-audit
+/substrate/frame/individuality/ @paritytech/pop
 /substrate/frame/nfts/ @jsidorenko @paritytech/docs-audit
 /substrate/frame/state-trie-migration/ @paritytech/frame-coders @cheme
 /substrate/frame/uniques/ @jsidorenko @paritytech/docs-audit
