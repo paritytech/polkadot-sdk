@@ -681,24 +681,36 @@ benchmarks_instance_pallet! {
 		}.into());
 	}
 
+	// Worst case: every tip is paid to a distinct account that the transfer creates.
 	pay_tips {
 		let n in 0 .. T::MaxTips::get() as u32;
-		let amount = BalanceOf::<T, I>::from(100u32);
+		// The transfer of a zero amount does nothing, and an amount below the minimum balance
+		// can't create the receiver.
+		let amount = T::Currency::minimum_balance().max(1u32.into());
 		let caller: T::AccountId = whitelisted_caller();
+		T::Currency::make_free_balance_be(&caller, DepositBalanceOf::<T, I>::max_value());
 		let collection = T::Helper::collection(0);
 		let item = T::Helper::item(0);
-		let tips: BoundedVec<_, _> = vec![
-			ItemTip
-				{ collection, item, receiver: caller.clone(), amount }; n as usize
-		].try_into().unwrap();
+		// The transfer to the caller itself does nothing, the receivers must be other accounts.
+		let receivers: Vec<T::AccountId> =
+			(0..n).map(|i| account("receiver", i, SEED)).collect();
+		let tips: BoundedVec<_, _> = receivers
+			.iter()
+			.map(|receiver| ItemTip { collection, item, receiver: receiver.clone(), amount })
+			.collect::<Vec<_>>()
+			.try_into()
+			.unwrap();
 	}: _(SystemOrigin::Signed(caller.clone()), tips)
 	verify {
-		if !n.is_zero() {
+		for receiver in receivers.iter() {
+			assert_eq!(T::Currency::free_balance(receiver), amount);
+		}
+		if let Some(receiver) = receivers.last() {
 			assert_last_event::<T, I>(Event::TipSent {
 				collection,
 				item,
 				sender: caller.clone(),
-				receiver: caller.clone(),
+				receiver: receiver.clone(),
 				amount,
 			}.into());
 		}
