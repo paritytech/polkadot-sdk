@@ -33,11 +33,10 @@ use crate::common::{
 };
 use cumulus_client_spec_msg::{
 	fetch_protocol_config, protocol_name, run_archiver, run_backfill, run_receiver,
-	run_request_handler, Archive, AuxArchiveStore, Budget, Metrics as DeliveryMetrics,
-	NetworkTransport, Outcome, Receiver, Transport, ARCHIVE_PRUNING,
+	run_request_handler, service::chain_view, Archive, AuxArchiveStore, Budget,
+	Metrics as DeliveryMetrics, NetworkTransport, Outcome, Receiver, Transport, ARCHIVE_PRUNING,
 };
 use cumulus_primitives_core::{relay_chain::Hash as RelayHash, ParaId};
-use cumulus_primitives_spec_messaging_protocol::SpecMsgApi;
 use cumulus_relay_chain_interface::RelayChainInterface;
 use futures::{Stream, StreamExt};
 use parachains_common_types::Hash;
@@ -49,7 +48,6 @@ use sc_network::{
 };
 use sc_network_sync::SyncingService;
 use sc_service::TaskManager;
-use sp_api::ProvideRuntimeApi;
 use sp_runtime::generic::BlockId;
 use std::{
 	collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -302,27 +300,6 @@ async fn read_own_peers<Block: NodeBlock>(
 	}
 }
 
-/// The other paras the receiver fetches from at `at`: the senders of the channels it consumes and
-/// the recipients of the registers it reads. None without a runtime that has `SpecMsgApi`, and
-/// `None` if the runtime cannot be asked.
-fn channel_paras<Block, RuntimeApi>(
-	client: &ParachainClient<Block, RuntimeApi>,
-	at: Block::Hash,
-) -> Option<BTreeSet<ParaId>>
-where
-	Block: NodeBlock,
-	RuntimeApi: ConstructNodeRuntimeApi<Block, ParachainClient<Block, RuntimeApi>>,
-{
-	use sp_api::ApiExt;
-	let api = client.runtime_api();
-	if !api.has_api::<dyn SpecMsgApi<Block>>(at).ok()? {
-		return Some(BTreeSet::new());
-	}
-	let consumed = api.consumed_streams(at).ok()?;
-	let senders = consumed.channels.keys().map(|id| id.sender);
-	Some(senders.chain(consumed.registers.keys().map(|id| id.recipient)).collect())
-}
-
 /// Follow the paras the receiver may fetch from: those the best block's channels name, and the
 /// sources of unfinalized consumption records, which a resubmission may still need. Read at
 /// startup and at each relay best head, so a record replayed after startup is followed while the
@@ -344,7 +321,10 @@ async fn follow_watched_paras<Block, RuntimeApi>(
 		},
 	};
 	let watched = || {
-		let mut paras = channel_paras(&client, client.chain_info().best_hash)?;
+		// No `SpecMsgApi` follows no channel; a failed read keeps the last set.
+		let view = chain_view(&*client, client.chain_info().best_hash).ok()?;
+		let mut paras: BTreeSet<_> =
+			view.map(|view| view.sources.into_keys().collect()).unwrap_or_default();
 		paras.extend(receiver.live_sources());
 		Some(paras)
 	};
