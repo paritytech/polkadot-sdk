@@ -237,7 +237,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#87 id=87 data-nosnippet>87</a>				Collective::&lt;T, I&gt;::propose(
 <a href=#88 id=88 data-nosnippet>88</a>					SystemOrigin::Signed(caller.clone()).into(),
 <a href=#89 id=89 data-nosnippet>89</a>					threshold,
-<a href=#90 id=90 data-nosnippet>90</a>					Box::new(proposal.clone()),
+<a href=#90 id=90 data-nosnippet>90</a>					Box::new(proposal.clone().into()),
 <a href=#91 id=91 data-nosnippet>91</a>					MAX_BYTES,
 <a href=#92 id=92 data-nosnippet>92</a>				)<span class="question-mark">?</span>;
 <a href=#93 id=93 data-nosnippet>93</a>				<span class="kw">let </span>hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -305,7 +305,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#155 id=155 data-nosnippet>155</a>			SystemCall::&lt;T&gt;::remark { remark: id_to_remark_data(<span class="number">1</span>, b <span class="kw">as </span>usize) }.into();
 <a href=#156 id=156 data-nosnippet>156</a>
 <a href=#157 id=157 data-nosnippet>157</a>		<span class="attr">#[extrinsic_call]
-<a href=#158 id=158 data-nosnippet>158</a>		</span><span class="kw">_</span>(SystemOrigin::Signed(caller), Box::new(proposal.clone()), bytes_in_storage);
+<a href=#158 id=158 data-nosnippet>158</a>		</span><span class="kw">_</span>(SystemOrigin::Signed(caller), Box::new(proposal.clone().into()), bytes_in_storage);
 <a href=#159 id=159 data-nosnippet>159</a>
 <a href=#160 id=160 data-nosnippet>160</a>		<span class="kw">let </span>proposal_hash = T::Hashing::hash_of(<span class="kw-2">&amp;</span>proposal);
 <a href=#161 id=161 data-nosnippet>161</a>		<span class="comment">// Note that execution fails due to mis-matched origin
@@ -346,7 +346,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#196 id=196 data-nosnippet>196</a>		</span>propose(
 <a href=#197 id=197 data-nosnippet>197</a>			SystemOrigin::Signed(caller),
 <a href=#198 id=198 data-nosnippet>198</a>			threshold,
-<a href=#199 id=199 data-nosnippet>199</a>			Box::new(proposal.clone()),
+<a href=#199 id=199 data-nosnippet>199</a>			Box::new(proposal.clone().into()),
 <a href=#200 id=200 data-nosnippet>200</a>			bytes_in_storage,
 <a href=#201 id=201 data-nosnippet>201</a>		);
 <a href=#202 id=202 data-nosnippet>202</a>
@@ -390,7 +390,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#240 id=240 data-nosnippet>240</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#241 id=241 data-nosnippet>241</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#242 id=242 data-nosnippet>242</a>				threshold,
-<a href=#243 id=243 data-nosnippet>243</a>				Box::new(proposal),
+<a href=#243 id=243 data-nosnippet>243</a>				Box::new(proposal.into()),
 <a href=#244 id=244 data-nosnippet>244</a>				bytes_in_storage,
 <a href=#245 id=245 data-nosnippet>245</a>			)<span class="question-mark">?</span>;
 <a href=#246 id=246 data-nosnippet>246</a>		}
@@ -405,7 +405,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#255 id=255 data-nosnippet>255</a>		</span>propose(
 <a href=#256 id=256 data-nosnippet>256</a>			SystemOrigin::Signed(caller.clone()),
 <a href=#257 id=257 data-nosnippet>257</a>			threshold,
-<a href=#258 id=258 data-nosnippet>258</a>			Box::new(proposal.clone()),
+<a href=#258 id=258 data-nosnippet>258</a>			Box::new(proposal.clone().into()),
 <a href=#259 id=259 data-nosnippet>259</a>			bytes_in_storage,
 <a href=#260 id=260 data-nosnippet>260</a>		);
 <a href=#261 id=261 data-nosnippet>261</a>
@@ -456,7 +456,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#306 id=306 data-nosnippet>306</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#307 id=307 data-nosnippet>307</a>				SystemOrigin::Signed(proposer.clone()).into(),
 <a href=#308 id=308 data-nosnippet>308</a>				threshold,
-<a href=#309 id=309 data-nosnippet>309</a>				Box::new(proposal.clone()),
+<a href=#309 id=309 data-nosnippet>309</a>				Box::new(proposal.clone().into()),
 <a href=#310 id=310 data-nosnippet>310</a>				bytes_in_storage,
 <a href=#311 id=311 data-nosnippet>311</a>			)<span class="question-mark">?</span>;
 <a href=#312 id=312 data-nosnippet>312</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -542,7 +542,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#392 id=392 data-nosnippet>392</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#393 id=393 data-nosnippet>393</a>				SystemOrigin::Signed(proposer.clone()).into(),
 <a href=#394 id=394 data-nosnippet>394</a>				threshold,
-<a href=#395 id=395 data-nosnippet>395</a>				Box::new(proposal.clone()),
+<a href=#395 id=395 data-nosnippet>395</a>				Box::new(proposal.clone().into()),
 <a href=#396 id=396 data-nosnippet>396</a>				bytes_in_storage,
 <a href=#397 id=397 data-nosnippet>397</a>			)<span class="question-mark">?</span>;
 <a href=#398 id=398 data-nosnippet>398</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -630,7 +630,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#480 id=480 data-nosnippet>480</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#481 id=481 data-nosnippet>481</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#482 id=482 data-nosnippet>482</a>				threshold,
-<a href=#483 id=483 data-nosnippet>483</a>				Box::new(proposal.clone()),
+<a href=#483 id=483 data-nosnippet>483</a>				Box::new(proposal.clone().into()),
 <a href=#484 id=484 data-nosnippet>484</a>				bytes_in_storage,
 <a href=#485 id=485 data-nosnippet>485</a>			)<span class="question-mark">?</span>;
 <a href=#486 id=486 data-nosnippet>486</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -725,7 +725,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#575 id=575 data-nosnippet>575</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#576 id=576 data-nosnippet>576</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#577 id=577 data-nosnippet>577</a>				threshold,
-<a href=#578 id=578 data-nosnippet>578</a>				Box::new(proposal.clone()),
+<a href=#578 id=578 data-nosnippet>578</a>				Box::new(proposal.clone().into()),
 <a href=#579 id=579 data-nosnippet>579</a>				bytes_in_storage,
 <a href=#580 id=580 data-nosnippet>580</a>			)<span class="question-mark">?</span>;
 <a href=#581 id=581 data-nosnippet>581</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -813,7 +813,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#663 id=663 data-nosnippet>663</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#664 id=664 data-nosnippet>664</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#665 id=665 data-nosnippet>665</a>				threshold,
-<a href=#666 id=666 data-nosnippet>666</a>				Box::new(proposal.clone()),
+<a href=#666 id=666 data-nosnippet>666</a>				Box::new(proposal.clone().into()),
 <a href=#667 id=667 data-nosnippet>667</a>				bytes_in_storage,
 <a href=#668 id=668 data-nosnippet>668</a>			)<span class="question-mark">?</span>;
 <a href=#669 id=669 data-nosnippet>669</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -889,7 +889,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#739 id=739 data-nosnippet>739</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#740 id=740 data-nosnippet>740</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#741 id=741 data-nosnippet>741</a>				threshold,
-<a href=#742 id=742 data-nosnippet>742</a>				Box::new(proposal.clone()),
+<a href=#742 id=742 data-nosnippet>742</a>				Box::new(proposal.clone().into()),
 <a href=#743 id=743 data-nosnippet>743</a>				bytes_in_storage,
 <a href=#744 id=744 data-nosnippet>744</a>			)<span class="question-mark">?</span>;
 <a href=#745 id=745 data-nosnippet>745</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -948,7 +948,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#798 id=798 data-nosnippet>798</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#799 id=799 data-nosnippet>799</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#800 id=800 data-nosnippet>800</a>				threshold,
-<a href=#801 id=801 data-nosnippet>801</a>				Box::new(proposal.clone()),
+<a href=#801 id=801 data-nosnippet>801</a>				Box::new(proposal.clone().into()),
 <a href=#802 id=802 data-nosnippet>802</a>				bytes_in_storage,
 <a href=#803 id=803 data-nosnippet>803</a>			)<span class="question-mark">?</span>;
 <a href=#804 id=804 data-nosnippet>804</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);
@@ -1012,7 +1012,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#862 id=862 data-nosnippet>862</a>			Collective::&lt;T, I&gt;::propose(
 <a href=#863 id=863 data-nosnippet>863</a>				SystemOrigin::Signed(caller.clone()).into(),
 <a href=#864 id=864 data-nosnippet>864</a>				threshold,
-<a href=#865 id=865 data-nosnippet>865</a>				Box::new(proposal.clone()),
+<a href=#865 id=865 data-nosnippet>865</a>				Box::new(proposal.clone().into()),
 <a href=#866 id=866 data-nosnippet>866</a>				bytes_in_storage,
 <a href=#867 id=867 data-nosnippet>867</a>			)<span class="question-mark">?</span>;
 <a href=#868 id=868 data-nosnippet>868</a>			last_hash = Collective::&lt;T, I&gt;::proposal_hash(<span class="kw-2">&amp;</span>proposal, threshold);

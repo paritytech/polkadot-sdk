@@ -152,7 +152,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 functions within the pallet.</p>
 </div></details><h2 id="implementations" class="section-header">Implementations<a href="#implementations" class="anchor">§</a></h2><div id="implementations-list"><details class="toggle implementors-toggle" open><summary><section id="impl-Pallet%3CT%3E" class="impl"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#174-586">Source</a><a href="#impl-Pallet%3CT%3E" class="anchor">§</a><h3 class="code-header">impl&lt;T: <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt; <a class="struct" href="struct.Pallet.html" title="struct pallet_utility::pallet::Pallet">Pallet</a>&lt;T&gt;</h3></section></summary><div class="impl-items"><details class="toggle method-toggle" open><summary><section id="method.batch" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.batch" class="fn">batch</a>(
     origin: OriginFor&lt;T&gt;,
-    calls: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    calls: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Send a batch of dispatch calls.</p>
 <p>May be called from any origin except <code>None</code>.</p>
 <ul>
@@ -173,7 +173,7 @@ event is deposited.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.as_derivative" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.as_derivative" class="fn">as_derivative</a>(
     origin: OriginFor&lt;T&gt;,
     index: <a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u16.html">u16</a>,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Send a call through an indexed pseudonym of the sender.</p>
 <p>Filter from origin are passed along. The call will be dispatched with an origin which
 use the same filter as the origin of this call.</p>
@@ -185,7 +185,7 @@ in the Multisig pallet instead.</p>
 <p>The dispatch origin for this call must be <em>Signed</em>.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.batch_all" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.batch_all" class="fn">batch_all</a>(
     origin: OriginFor&lt;T&gt;,
-    calls: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    calls: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Send a batch of dispatch calls and atomically execute them.
 The whole transaction will rollback and fail if any of the calls failed.</p>
 <p>May be called from any origin except <code>None</code>.</p>
@@ -202,7 +202,7 @@ includes bypassing <code>frame_system::Config::BaseCallFilter</code>).</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.dispatch_as" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.dispatch_as" class="fn">dispatch_as</a>(
     origin: OriginFor&lt;T&gt;,
     as_origin: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;T::<a class="associatedtype" href="trait.Config.html#associatedtype.PalletsOrigin" title="type pallet_utility::pallet::Config::PalletsOrigin">PalletsOrigin</a>&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResult</h4></section></summary><div class="docblock"><p>Dispatches a function call with a provided origin.</p>
 <p>The dispatch origin for this call must be <em>Root</em>.</p>
 <h6 id="complexity-2"><a class="doc-anchor" href="#complexity-2">§</a>Complexity</h6>
@@ -211,7 +211,7 @@ includes bypassing <code>frame_system::Config::BaseCallFilter</code>).</p>
 </ul>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.force_batch" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.force_batch" class="fn">force_batch</a>(
     origin: OriginFor&lt;T&gt;,
-    calls: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    calls: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Send a batch of dispatch calls.
 Unlike <code>batch</code>, it allows errors and won’t interrupt.</p>
 <p>May be called from any origin except <code>None</code>.</p>
@@ -227,7 +227,7 @@ includes bypassing <code>frame_system::Config::BaseCallFilter</code>).</p>
 </ul>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.with_weight" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.with_weight" class="fn">with_weight</a>(
     origin: OriginFor&lt;T&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
     weight: Weight,
 ) -&gt; DispatchResult</h4></section></summary><div class="docblock"><p>Dispatch a function call with a specified weight.</p>
 <p>This function does not check the weight of the call, and instead allows the
@@ -235,8 +235,8 @@ Root origin to specify the weight of the call.</p>
 <p>The dispatch origin for this call must be <em>Root</em>.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.if_else" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.if_else" class="fn">if_else</a>(
     origin: OriginFor&lt;T&gt;,
-    main: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
-    fallback: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    main: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
+    fallback: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Dispatch a fallback call in the event the main call fails to execute.
 May be called from any origin except <code>None</code>.</p>
 <p>This function first attempts to dispatch the <code>main</code> call.
@@ -264,7 +264,7 @@ or both.</li>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.dispatch_as_fallible" class="method"><a class="src rightside" href="../../src/pallet_utility/lib.rs.html#78">Source</a><h4 class="code-header">pub fn <a href="#method.dispatch_as_fallible" class="fn">dispatch_as_fallible</a>(
     origin: OriginFor&lt;T&gt;,
     as_origin: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;T::<a class="associatedtype" href="trait.Config.html#associatedtype.PalletsOrigin" title="type pallet_utility::pallet::Config::PalletsOrigin">PalletsOrigin</a>&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_utility::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_utility::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResult</h4></section></summary><div class="docblock"><p>Dispatches a function call with a provided origin.</p>
 <p>Almost the same as <a href="struct.Pallet.html#method.dispatch_as" title="associated function pallet_utility::pallet::Pallet::dispatch_as"><code>Pallet::dispatch_as</code></a> but forwards any error of the inner call.</p>
 <p>The dispatch origin for this call must be <em>Root</em>.</p>

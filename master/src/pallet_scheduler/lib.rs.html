@@ -239,7 +239,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#89 id=89 data-nosnippet>89</a><span class="kw">use </span>codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 <a href=#90 id=90 data-nosnippet>90</a><span class="kw">use </span>core::{borrow::Borrow, cmp::Ordering, marker::PhantomData};
 <a href=#91 id=91 data-nosnippet>91</a><span class="kw">use </span>frame_support::{
-<a href=#92 id=92 data-nosnippet>92</a>	dispatch::{DispatchResult, GetDispatchInfo, Parameter, RawOrigin},
+<a href=#92 id=92 data-nosnippet>92</a>	dispatch::{CachedCall, DispatchResult, GetDispatchInfo, Parameter, RawOrigin},
 <a href=#93 id=93 data-nosnippet>93</a>	ensure,
 <a href=#94 id=94 data-nosnippet>94</a>	traits::{
 <a href=#95 id=95 data-nosnippet>95</a>		schedule::{<span class="self">self</span>, DispatchTime, MaybeHashed},
@@ -610,7 +610,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#460 id=460 data-nosnippet>460</a>			when: BlockNumberFor&lt;T&gt;,
 <a href=#461 id=461 data-nosnippet>461</a>			maybe_periodic: <span class="prelude-ty">Option</span>&lt;schedule::Period&lt;BlockNumberFor&lt;T&gt;&gt;&gt;,
 <a href=#462 id=462 data-nosnippet>462</a>			priority: schedule::Priority,
-<a href=#463 id=463 data-nosnippet>463</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#463 id=463 data-nosnippet>463</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#464 id=464 data-nosnippet>464</a>		) -&gt; DispatchResult {
 <a href=#465 id=465 data-nosnippet>465</a>			T::ScheduleOrigin::ensure_origin(origin.clone())<span class="question-mark">?</span>;
 <a href=#466 id=466 data-nosnippet>466</a>			<span class="kw">let </span>origin = &lt;T <span class="kw">as </span>Config&gt;::RuntimeOrigin::from(origin);
@@ -619,7 +619,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#469 id=469 data-nosnippet>469</a>				maybe_periodic,
 <a href=#470 id=470 data-nosnippet>470</a>				priority,
 <a href=#471 id=471 data-nosnippet>471</a>				origin.caller().clone(),
-<a href=#472 id=472 data-nosnippet>472</a>				T::Preimages::bound(<span class="kw-2">*</span>call)<span class="question-mark">?</span>,
+<a href=#472 id=472 data-nosnippet>472</a>				T::Preimages::bound((<span class="kw-2">*</span>call).into_inner())<span class="question-mark">?</span>,
 <a href=#473 id=473 data-nosnippet>473</a>			)<span class="question-mark">?</span>;
 <a href=#474 id=474 data-nosnippet>474</a>			<span class="prelude-val">Ok</span>(())
 <a href=#475 id=475 data-nosnippet>475</a>		}
@@ -646,7 +646,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#496 id=496 data-nosnippet>496</a>			when: BlockNumberFor&lt;T&gt;,
 <a href=#497 id=497 data-nosnippet>497</a>			maybe_periodic: <span class="prelude-ty">Option</span>&lt;schedule::Period&lt;BlockNumberFor&lt;T&gt;&gt;&gt;,
 <a href=#498 id=498 data-nosnippet>498</a>			priority: schedule::Priority,
-<a href=#499 id=499 data-nosnippet>499</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#499 id=499 data-nosnippet>499</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#500 id=500 data-nosnippet>500</a>		) -&gt; DispatchResult {
 <a href=#501 id=501 data-nosnippet>501</a>			T::ScheduleOrigin::ensure_origin(origin.clone())<span class="question-mark">?</span>;
 <a href=#502 id=502 data-nosnippet>502</a>			<span class="kw">let </span>origin = &lt;T <span class="kw">as </span>Config&gt;::RuntimeOrigin::from(origin);
@@ -656,7 +656,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#506 id=506 data-nosnippet>506</a>				maybe_periodic,
 <a href=#507 id=507 data-nosnippet>507</a>				priority,
 <a href=#508 id=508 data-nosnippet>508</a>				origin.caller().clone(),
-<a href=#509 id=509 data-nosnippet>509</a>				T::Preimages::bound(<span class="kw-2">*</span>call)<span class="question-mark">?</span>,
+<a href=#509 id=509 data-nosnippet>509</a>				T::Preimages::bound((<span class="kw-2">*</span>call).into_inner())<span class="question-mark">?</span>,
 <a href=#510 id=510 data-nosnippet>510</a>			)<span class="question-mark">?</span>;
 <a href=#511 id=511 data-nosnippet>511</a>			<span class="prelude-val">Ok</span>(())
 <a href=#512 id=512 data-nosnippet>512</a>		}
@@ -679,7 +679,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#529 id=529 data-nosnippet>529</a>			after: BlockNumberFor&lt;T&gt;,
 <a href=#530 id=530 data-nosnippet>530</a>			maybe_periodic: <span class="prelude-ty">Option</span>&lt;schedule::Period&lt;BlockNumberFor&lt;T&gt;&gt;&gt;,
 <a href=#531 id=531 data-nosnippet>531</a>			priority: schedule::Priority,
-<a href=#532 id=532 data-nosnippet>532</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#532 id=532 data-nosnippet>532</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#533 id=533 data-nosnippet>533</a>		) -&gt; DispatchResult {
 <a href=#534 id=534 data-nosnippet>534</a>			T::ScheduleOrigin::ensure_origin(origin.clone())<span class="question-mark">?</span>;
 <a href=#535 id=535 data-nosnippet>535</a>			<span class="kw">let </span>origin = &lt;T <span class="kw">as </span>Config&gt;::RuntimeOrigin::from(origin);
@@ -688,7 +688,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#538 id=538 data-nosnippet>538</a>				maybe_periodic,
 <a href=#539 id=539 data-nosnippet>539</a>				priority,
 <a href=#540 id=540 data-nosnippet>540</a>				origin.caller().clone(),
-<a href=#541 id=541 data-nosnippet>541</a>				T::Preimages::bound(<span class="kw-2">*</span>call)<span class="question-mark">?</span>,
+<a href=#541 id=541 data-nosnippet>541</a>				T::Preimages::bound((<span class="kw-2">*</span>call).into_inner())<span class="question-mark">?</span>,
 <a href=#542 id=542 data-nosnippet>542</a>			)<span class="question-mark">?</span>;
 <a href=#543 id=543 data-nosnippet>543</a>			<span class="prelude-val">Ok</span>(())
 <a href=#544 id=544 data-nosnippet>544</a>		}
@@ -702,7 +702,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#552 id=552 data-nosnippet>552</a>			after: BlockNumberFor&lt;T&gt;,
 <a href=#553 id=553 data-nosnippet>553</a>			maybe_periodic: <span class="prelude-ty">Option</span>&lt;schedule::Period&lt;BlockNumberFor&lt;T&gt;&gt;&gt;,
 <a href=#554 id=554 data-nosnippet>554</a>			priority: schedule::Priority,
-<a href=#555 id=555 data-nosnippet>555</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#555 id=555 data-nosnippet>555</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#556 id=556 data-nosnippet>556</a>		) -&gt; DispatchResult {
 <a href=#557 id=557 data-nosnippet>557</a>			T::ScheduleOrigin::ensure_origin(origin.clone())<span class="question-mark">?</span>;
 <a href=#558 id=558 data-nosnippet>558</a>			<span class="kw">let </span>origin = &lt;T <span class="kw">as </span>Config&gt;::RuntimeOrigin::from(origin);
@@ -712,7 +712,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#562 id=562 data-nosnippet>562</a>				maybe_periodic,
 <a href=#563 id=563 data-nosnippet>563</a>				priority,
 <a href=#564 id=564 data-nosnippet>564</a>				origin.caller().clone(),
-<a href=#565 id=565 data-nosnippet>565</a>				T::Preimages::bound(<span class="kw-2">*</span>call)<span class="question-mark">?</span>,
+<a href=#565 id=565 data-nosnippet>565</a>				T::Preimages::bound((<span class="kw-2">*</span>call).into_inner())<span class="question-mark">?</span>,
 <a href=#566 id=566 data-nosnippet>566</a>			)<span class="question-mark">?</span>;
 <a href=#567 id=567 data-nosnippet>567</a>			<span class="prelude-val">Ok</span>(())
 <a href=#568 id=568 data-nosnippet>568</a>		}

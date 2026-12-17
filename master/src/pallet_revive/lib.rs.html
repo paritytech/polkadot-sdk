@@ -226,8 +226,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#76 id=76 data-nosnippet>76</a><span class="kw">use </span>frame_support::{
 <a href=#77 id=77 data-nosnippet>77</a>	BoundedVec,
 <a href=#78 id=78 data-nosnippet>78</a>	dispatch::{
-<a href=#79 id=79 data-nosnippet>79</a>		DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo, GetDispatchInfo,
-<a href=#80 id=80 data-nosnippet>80</a>		Pays, PostDispatchInfo, RawOrigin,
+<a href=#79 id=79 data-nosnippet>79</a>		CachedCall, DispatchErrorWithPostInfo, DispatchResult, DispatchResultWithPostInfo,
+<a href=#80 id=80 data-nosnippet>80</a>		GetDispatchInfo, Pays, PostDispatchInfo, RawOrigin,
 <a href=#81 id=81 data-nosnippet>81</a>	},
 <a href=#82 id=82 data-nosnippet>82</a>	ensure,
 <a href=#83 id=83 data-nosnippet>83</a>	pallet_prelude::DispatchClass,
@@ -2172,7 +2172,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#2022 id=2022 data-nosnippet>2022</a>		)]
 <a href=#2023 id=2023 data-nosnippet>2023</a>		</span><span class="kw">pub fn </span>eth_substrate_call(
 <a href=#2024 id=2024 data-nosnippet>2024</a>			origin: OriginFor&lt;T&gt;,
-<a href=#2025 id=2025 data-nosnippet>2025</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#2025 id=2025 data-nosnippet>2025</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#2026 id=2026 data-nosnippet>2026</a>			transaction_encoded: Vec&lt;u8&gt;,
 <a href=#2027 id=2027 data-nosnippet>2027</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#2028 id=2028 data-nosnippet>2028</a>			<span class="comment">// Note that the inner dispatch uses `RawOrigin::Signed`, which cannot
@@ -2410,7 +2410,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#2260 id=2260 data-nosnippet>2260</a>		})]
 <a href=#2261 id=2261 data-nosnippet>2261</a>		</span><span class="kw">pub fn </span>dispatch_as_fallback_account(
 <a href=#2262 id=2262 data-nosnippet>2262</a>			<span class="kw-2">mut </span>origin: OriginFor&lt;T&gt;,
-<a href=#2263 id=2263 data-nosnippet>2263</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#2263 id=2263 data-nosnippet>2263</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#2264 id=2264 data-nosnippet>2264</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#2265 id=2265 data-nosnippet>2265</a>			<span class="self">Self</span>::ensure_non_contract_if_signed(<span class="kw-2">&amp;</span>origin)<span class="question-mark">?</span>;
 <a href=#2266 id=2266 data-nosnippet>2266</a>			<span class="kw">let </span>account_id = origin.as_signer().ok_or(DispatchError::BadOrigin)<span class="question-mark">?</span>;

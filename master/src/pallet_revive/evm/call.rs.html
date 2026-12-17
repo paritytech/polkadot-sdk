@@ -180,7 +180,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#30 id=30 data-nosnippet>30</a>};
 <a href=#31 id=31 data-nosnippet>31</a><span class="kw">use </span>alloc::{boxed::Box, vec::Vec};
 <a href=#32 id=32 data-nosnippet>32</a><span class="kw">use </span>codec::{DecodeLimit, Input, MemTrackingInput};
-<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span>frame_support::MAX_EXTRINSIC_DEPTH;
+<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span>frame_support::{MAX_EXTRINSIC_DEPTH, dispatch::CachedCall};
 <a href=#34 id=34 data-nosnippet>34</a><span class="kw">use </span>sp_core::{Get, U256};
 <a href=#35 id=35 data-nosnippet>35</a><span class="kw">use </span>sp_runtime::{
 <a href=#36 id=36 data-nosnippet>36</a>	SaturatedConversion, Saturating, generic::DEFAULT_MAX_CALL_SIZE,
@@ -361,143 +361,146 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#211 id=211 data-nosnippet>211</a>				<span class="kw">let </span><span class="kw-2">mut </span>encoded = <span class="kw-2">&amp;</span>data[..];
 <a href=#212 id=212 data-nosnippet>212</a>				<span class="kw">let </span><span class="kw-2">mut </span>input =
 <a href=#213 id=213 data-nosnippet>213</a>					MemTrackingInput::new(<span class="kw-2">&amp;mut </span>encoded, DEFAULT_MAX_CALL_SIZE.saturating_add(<span class="number">1</span>));
-<a href=#214 id=214 data-nosnippet>214</a>				<span class="kw">let </span>call = CallOf::&lt;T&gt;::decode_with_depth_limit(MAX_EXTRINSIC_DEPTH, <span class="kw-2">&amp;mut </span>input)
-<a href=#215 id=215 data-nosnippet>215</a>					.ok()
-<a href=#216 id=216 data-nosnippet>216</a>					.filter(|<span class="kw">_</span>| <span class="macro">matches!</span>(input.remaining_len(), <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="number">0</span>))))
-<a href=#217 id=217 data-nosnippet>217</a>					.ok_or_else(|| {
-<a href=#218 id=218 data-nosnippet>218</a>						<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Failed to decode data as Call"</span>);
-<a href=#219 id=219 data-nosnippet>219</a>						InvalidTransaction::Call
-<a href=#220 id=220 data-nosnippet>220</a>					})<span class="question-mark">?</span>;
-<a href=#221 id=221 data-nosnippet>221</a>
-<a href=#222 id=222 data-nosnippet>222</a>				<span class="kw">if </span>!value.is_zero() {
-<a href=#223 id=223 data-nosnippet>223</a>					<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Runtime pallets address cannot be called with value"</span>);
-<a href=#224 id=224 data-nosnippet>224</a>					<span class="kw">return </span><span class="prelude-val">Err</span>(InvalidTransaction::Call);
-<a href=#225 id=225 data-nosnippet>225</a>				}
-<a href=#226 id=226 data-nosnippet>226</a>
-<a href=#227 id=227 data-nosnippet>227</a>				<span class="kw">crate</span>::Call::eth_substrate_call::&lt;T&gt; { call: Box::new(call), transaction_encoded }
-<a href=#228 id=228 data-nosnippet>228</a>					.into()
-<a href=#229 id=229 data-nosnippet>229</a>			} <span class="kw">else </span>{
-<a href=#230 id=230 data-nosnippet>230</a>				<span class="kw">crate</span>::Call::eth_call::&lt;T&gt; {
-<a href=#231 id=231 data-nosnippet>231</a>					dest,
-<a href=#232 id=232 data-nosnippet>232</a>					value,
-<a href=#233 id=233 data-nosnippet>233</a>					weight_limit: Zero::zero(),
-<a href=#234 id=234 data-nosnippet>234</a>					eth_gas_limit: gas,
-<a href=#235 id=235 data-nosnippet>235</a>					data,
-<a href=#236 id=236 data-nosnippet>236</a>					transaction_encoded,
-<a href=#237 id=237 data-nosnippet>237</a>					effective_gas_price,
-<a href=#238 id=238 data-nosnippet>238</a>					encoded_len,
-<a href=#239 id=239 data-nosnippet>239</a>					authorization_list: <span class="self">self</span>.authorization_list.clone(),
-<a href=#240 id=240 data-nosnippet>240</a>				}
-<a href=#241 id=241 data-nosnippet>241</a>				.into()
-<a href=#242 id=242 data-nosnippet>242</a>			}
-<a href=#243 id=243 data-nosnippet>243</a>		} <span class="kw">else </span>{
-<a href=#244 id=244 data-nosnippet>244</a>			<span class="kw">let </span>(code, data) = <span class="kw">if </span>data.starts_with(<span class="kw-2">&amp;</span>polkavm_common::program::BLOB_MAGIC) {
-<a href=#245 id=245 data-nosnippet>245</a>				<span class="kw">let </span><span class="prelude-val">Some</span>((code, data)) = extract_code_and_data(<span class="kw-2">&amp;</span>data) <span class="kw">else </span>{
-<a href=#246 id=246 data-nosnippet>246</a>					<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Failed to extract polkavm code &amp; data"</span>);
-<a href=#247 id=247 data-nosnippet>247</a>					<span class="kw">return </span><span class="prelude-val">Err</span>(InvalidTransaction::Call);
-<a href=#248 id=248 data-nosnippet>248</a>				};
-<a href=#249 id=249 data-nosnippet>249</a>				(code, data)
-<a href=#250 id=250 data-nosnippet>250</a>			} <span class="kw">else </span>{
-<a href=#251 id=251 data-nosnippet>251</a>				(data, Default::default())
-<a href=#252 id=252 data-nosnippet>252</a>			};
-<a href=#253 id=253 data-nosnippet>253</a>
-<a href=#254 id=254 data-nosnippet>254</a>			<span class="kw">let </span>call = <span class="kw">crate</span>::Call::eth_instantiate_with_code::&lt;T&gt; {
-<a href=#255 id=255 data-nosnippet>255</a>				value,
-<a href=#256 id=256 data-nosnippet>256</a>				weight_limit: Zero::zero(),
-<a href=#257 id=257 data-nosnippet>257</a>				eth_gas_limit: gas,
-<a href=#258 id=258 data-nosnippet>258</a>				code,
-<a href=#259 id=259 data-nosnippet>259</a>				data,
-<a href=#260 id=260 data-nosnippet>260</a>				transaction_encoded,
-<a href=#261 id=261 data-nosnippet>261</a>				effective_gas_price,
-<a href=#262 id=262 data-nosnippet>262</a>				encoded_len,
-<a href=#263 id=263 data-nosnippet>263</a>			}
-<a href=#264 id=264 data-nosnippet>264</a>			.into();
-<a href=#265 id=265 data-nosnippet>265</a>
-<a href=#266 id=266 data-nosnippet>266</a>			call
-<a href=#267 id=267 data-nosnippet>267</a>		};
+<a href=#214 id=214 data-nosnippet>214</a>				<span class="kw">let </span>call = CachedCall::&lt;CallOf&lt;T&gt;&gt;::decode_with_depth_limit(
+<a href=#215 id=215 data-nosnippet>215</a>					MAX_EXTRINSIC_DEPTH,
+<a href=#216 id=216 data-nosnippet>216</a>					<span class="kw-2">&amp;mut </span>input,
+<a href=#217 id=217 data-nosnippet>217</a>				)
+<a href=#218 id=218 data-nosnippet>218</a>				.ok()
+<a href=#219 id=219 data-nosnippet>219</a>				.filter(|<span class="kw">_</span>| <span class="macro">matches!</span>(input.remaining_len(), <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="number">0</span>))))
+<a href=#220 id=220 data-nosnippet>220</a>				.ok_or_else(|| {
+<a href=#221 id=221 data-nosnippet>221</a>					<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Failed to decode data as Call"</span>);
+<a href=#222 id=222 data-nosnippet>222</a>					InvalidTransaction::Call
+<a href=#223 id=223 data-nosnippet>223</a>				})<span class="question-mark">?</span>;
+<a href=#224 id=224 data-nosnippet>224</a>
+<a href=#225 id=225 data-nosnippet>225</a>				<span class="kw">if </span>!value.is_zero() {
+<a href=#226 id=226 data-nosnippet>226</a>					<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Runtime pallets address cannot be called with value"</span>);
+<a href=#227 id=227 data-nosnippet>227</a>					<span class="kw">return </span><span class="prelude-val">Err</span>(InvalidTransaction::Call);
+<a href=#228 id=228 data-nosnippet>228</a>				}
+<a href=#229 id=229 data-nosnippet>229</a>
+<a href=#230 id=230 data-nosnippet>230</a>				<span class="kw">crate</span>::Call::eth_substrate_call::&lt;T&gt; { call: Box::new(call), transaction_encoded }
+<a href=#231 id=231 data-nosnippet>231</a>					.into()
+<a href=#232 id=232 data-nosnippet>232</a>			} <span class="kw">else </span>{
+<a href=#233 id=233 data-nosnippet>233</a>				<span class="kw">crate</span>::Call::eth_call::&lt;T&gt; {
+<a href=#234 id=234 data-nosnippet>234</a>					dest,
+<a href=#235 id=235 data-nosnippet>235</a>					value,
+<a href=#236 id=236 data-nosnippet>236</a>					weight_limit: Zero::zero(),
+<a href=#237 id=237 data-nosnippet>237</a>					eth_gas_limit: gas,
+<a href=#238 id=238 data-nosnippet>238</a>					data,
+<a href=#239 id=239 data-nosnippet>239</a>					transaction_encoded,
+<a href=#240 id=240 data-nosnippet>240</a>					effective_gas_price,
+<a href=#241 id=241 data-nosnippet>241</a>					encoded_len,
+<a href=#242 id=242 data-nosnippet>242</a>					authorization_list: <span class="self">self</span>.authorization_list.clone(),
+<a href=#243 id=243 data-nosnippet>243</a>				}
+<a href=#244 id=244 data-nosnippet>244</a>				.into()
+<a href=#245 id=245 data-nosnippet>245</a>			}
+<a href=#246 id=246 data-nosnippet>246</a>		} <span class="kw">else </span>{
+<a href=#247 id=247 data-nosnippet>247</a>			<span class="kw">let </span>(code, data) = <span class="kw">if </span>data.starts_with(<span class="kw-2">&amp;</span>polkavm_common::program::BLOB_MAGIC) {
+<a href=#248 id=248 data-nosnippet>248</a>				<span class="kw">let </span><span class="prelude-val">Some</span>((code, data)) = extract_code_and_data(<span class="kw-2">&amp;</span>data) <span class="kw">else </span>{
+<a href=#249 id=249 data-nosnippet>249</a>					<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Failed to extract polkavm code &amp; data"</span>);
+<a href=#250 id=250 data-nosnippet>250</a>					<span class="kw">return </span><span class="prelude-val">Err</span>(InvalidTransaction::Call);
+<a href=#251 id=251 data-nosnippet>251</a>				};
+<a href=#252 id=252 data-nosnippet>252</a>				(code, data)
+<a href=#253 id=253 data-nosnippet>253</a>			} <span class="kw">else </span>{
+<a href=#254 id=254 data-nosnippet>254</a>				(data, Default::default())
+<a href=#255 id=255 data-nosnippet>255</a>			};
+<a href=#256 id=256 data-nosnippet>256</a>
+<a href=#257 id=257 data-nosnippet>257</a>			<span class="kw">let </span>call = <span class="kw">crate</span>::Call::eth_instantiate_with_code::&lt;T&gt; {
+<a href=#258 id=258 data-nosnippet>258</a>				value,
+<a href=#259 id=259 data-nosnippet>259</a>				weight_limit: Zero::zero(),
+<a href=#260 id=260 data-nosnippet>260</a>				eth_gas_limit: gas,
+<a href=#261 id=261 data-nosnippet>261</a>				code,
+<a href=#262 id=262 data-nosnippet>262</a>				data,
+<a href=#263 id=263 data-nosnippet>263</a>				transaction_encoded,
+<a href=#264 id=264 data-nosnippet>264</a>				effective_gas_price,
+<a href=#265 id=265 data-nosnippet>265</a>				encoded_len,
+<a href=#266 id=266 data-nosnippet>266</a>			}
+<a href=#267 id=267 data-nosnippet>267</a>			.into();
 <a href=#268 id=268 data-nosnippet>268</a>
-<a href=#269 id=269 data-nosnippet>269</a>		<span class="comment">// the fee as signed off by the eth wallet. we cannot consume more.
-<a href=#270 id=270 data-nosnippet>270</a>		</span><span class="kw">let </span>eth_fee =
-<a href=#271 id=271 data-nosnippet>271</a>			effective_gas_price.saturating_mul(gas) / &lt;T <span class="kw">as </span>Config&gt;::NativeToEthRatio::get();
-<a href=#272 id=272 data-nosnippet>272</a>
-<a href=#273 id=273 data-nosnippet>273</a>		<span class="kw">let </span>weight_limit = {
-<a href=#274 id=274 data-nosnippet>274</a>			<span class="kw">let </span>fixed_fee = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::fixed_fee(encoded_len <span class="kw">as </span>u32);
-<a href=#275 id=275 data-nosnippet>275</a>			<span class="kw">let </span>info = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::dispatch_info(<span class="kw-2">&amp;</span>call);
-<a href=#276 id=276 data-nosnippet>276</a>
-<a href=#277 id=277 data-nosnippet>277</a>			<span class="kw">let </span>remaining_fee = {
-<a href=#278 id=278 data-nosnippet>278</a>				<span class="kw">let </span>adjusted = eth_fee.checked_sub(fixed_fee.into()).ok_or_else(|| {
-<a href=#279 id=279 data-nosnippet>279</a>				<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Not enough gas supplied to cover base and len fee. eth_fee={eth_fee:?} fixed_fee={fixed_fee:?}"</span>);
-<a href=#280 id=280 data-nosnippet>280</a>				InvalidTransaction::Payment
-<a href=#281 id=281 data-nosnippet>281</a>			})<span class="question-mark">?</span>;
-<a href=#282 id=282 data-nosnippet>282</a>
-<a href=#283 id=283 data-nosnippet>283</a>				<span class="kw">let </span>unadjusted = compute_max_integer_quotient(
-<a href=#284 id=284 data-nosnippet>284</a>					&lt;T <span class="kw">as </span>Config&gt;::FeeInfo::next_fee_multiplier(),
-<a href=#285 id=285 data-nosnippet>285</a>					&lt;BalanceOf&lt;T&gt;&gt;::saturated_from(adjusted),
-<a href=#286 id=286 data-nosnippet>286</a>				);
-<a href=#287 id=287 data-nosnippet>287</a>
-<a href=#288 id=288 data-nosnippet>288</a>				unadjusted
-<a href=#289 id=289 data-nosnippet>289</a>			};
-<a href=#290 id=290 data-nosnippet>290</a>			<span class="kw">let </span>remaining_fee_weight = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::fee_to_weight(remaining_fee);
-<a href=#291 id=291 data-nosnippet>291</a>			<span class="kw">let </span>weight_limit = remaining_fee_weight
-<a href=#292 id=292 data-nosnippet>292</a>			.checked_sub(<span class="kw-2">&amp;</span>info.total_weight()).ok_or_else(|| {
-<a href=#293 id=293 data-nosnippet>293</a>			<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Not enough gas supplied to cover the weight ({:?}) of the extrinsic. remaining_fee_weight: {remaining_fee_weight:?}"</span>, info.total_weight(),);
-<a href=#294 id=294 data-nosnippet>294</a>			InvalidTransaction::Payment
-<a href=#295 id=295 data-nosnippet>295</a>		})<span class="question-mark">?</span>;
-<a href=#296 id=296 data-nosnippet>296</a>
-<a href=#297 id=297 data-nosnippet>297</a>			call.set_weight_limit(weight_limit);
-<a href=#298 id=298 data-nosnippet>298</a>
-<a href=#299 id=299 data-nosnippet>299</a>			<span class="kw">if </span>!is_dry_run {
-<a href=#300 id=300 data-nosnippet>300</a>				<span class="kw">let </span>max_weight = &lt;Pallet&lt;T&gt;&gt;::evm_max_extrinsic_weight();
-<a href=#301 id=301 data-nosnippet>301</a>				<span class="kw">let </span>info = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::dispatch_info(<span class="kw-2">&amp;</span>call);
-<a href=#302 id=302 data-nosnippet>302</a>				<span class="kw">let </span>overweight_by = info.total_weight().saturating_sub(max_weight);
-<a href=#303 id=303 data-nosnippet>303</a>				<span class="kw">let </span>capped_weight = weight_limit.saturating_sub(overweight_by);
-<a href=#304 id=304 data-nosnippet>304</a>				call.set_weight_limit(capped_weight);
-<a href=#305 id=305 data-nosnippet>305</a>				capped_weight
-<a href=#306 id=306 data-nosnippet>306</a>			} <span class="kw">else </span>{
-<a href=#307 id=307 data-nosnippet>307</a>				weight_limit
-<a href=#308 id=308 data-nosnippet>308</a>			}
-<a href=#309 id=309 data-nosnippet>309</a>		};
-<a href=#310 id=310 data-nosnippet>310</a>
-<a href=#311 id=311 data-nosnippet>311</a>		<span class="comment">// the overall fee of the extrinsic including the gas limit
-<a href=#312 id=312 data-nosnippet>312</a>		</span><span class="kw">let </span>tx_fee = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::tx_fee(encoded_len, <span class="kw-2">&amp;</span>call);
+<a href=#269 id=269 data-nosnippet>269</a>			call
+<a href=#270 id=270 data-nosnippet>270</a>		};
+<a href=#271 id=271 data-nosnippet>271</a>
+<a href=#272 id=272 data-nosnippet>272</a>		<span class="comment">// the fee as signed off by the eth wallet. we cannot consume more.
+<a href=#273 id=273 data-nosnippet>273</a>		</span><span class="kw">let </span>eth_fee =
+<a href=#274 id=274 data-nosnippet>274</a>			effective_gas_price.saturating_mul(gas) / &lt;T <span class="kw">as </span>Config&gt;::NativeToEthRatio::get();
+<a href=#275 id=275 data-nosnippet>275</a>
+<a href=#276 id=276 data-nosnippet>276</a>		<span class="kw">let </span>weight_limit = {
+<a href=#277 id=277 data-nosnippet>277</a>			<span class="kw">let </span>fixed_fee = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::fixed_fee(encoded_len <span class="kw">as </span>u32);
+<a href=#278 id=278 data-nosnippet>278</a>			<span class="kw">let </span>info = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::dispatch_info(<span class="kw-2">&amp;</span>call);
+<a href=#279 id=279 data-nosnippet>279</a>
+<a href=#280 id=280 data-nosnippet>280</a>			<span class="kw">let </span>remaining_fee = {
+<a href=#281 id=281 data-nosnippet>281</a>				<span class="kw">let </span>adjusted = eth_fee.checked_sub(fixed_fee.into()).ok_or_else(|| {
+<a href=#282 id=282 data-nosnippet>282</a>				<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Not enough gas supplied to cover base and len fee. eth_fee={eth_fee:?} fixed_fee={fixed_fee:?}"</span>);
+<a href=#283 id=283 data-nosnippet>283</a>				InvalidTransaction::Payment
+<a href=#284 id=284 data-nosnippet>284</a>			})<span class="question-mark">?</span>;
+<a href=#285 id=285 data-nosnippet>285</a>
+<a href=#286 id=286 data-nosnippet>286</a>				<span class="kw">let </span>unadjusted = compute_max_integer_quotient(
+<a href=#287 id=287 data-nosnippet>287</a>					&lt;T <span class="kw">as </span>Config&gt;::FeeInfo::next_fee_multiplier(),
+<a href=#288 id=288 data-nosnippet>288</a>					&lt;BalanceOf&lt;T&gt;&gt;::saturated_from(adjusted),
+<a href=#289 id=289 data-nosnippet>289</a>				);
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a>				unadjusted
+<a href=#292 id=292 data-nosnippet>292</a>			};
+<a href=#293 id=293 data-nosnippet>293</a>			<span class="kw">let </span>remaining_fee_weight = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::fee_to_weight(remaining_fee);
+<a href=#294 id=294 data-nosnippet>294</a>			<span class="kw">let </span>weight_limit = remaining_fee_weight
+<a href=#295 id=295 data-nosnippet>295</a>			.checked_sub(<span class="kw-2">&amp;</span>info.total_weight()).ok_or_else(|| {
+<a href=#296 id=296 data-nosnippet>296</a>			<span class="macro">log::debug!</span>(target: LOG_TARGET, <span class="string">"Not enough gas supplied to cover the weight ({:?}) of the extrinsic. remaining_fee_weight: {remaining_fee_weight:?}"</span>, info.total_weight(),);
+<a href=#297 id=297 data-nosnippet>297</a>			InvalidTransaction::Payment
+<a href=#298 id=298 data-nosnippet>298</a>		})<span class="question-mark">?</span>;
+<a href=#299 id=299 data-nosnippet>299</a>
+<a href=#300 id=300 data-nosnippet>300</a>			call.set_weight_limit(weight_limit);
+<a href=#301 id=301 data-nosnippet>301</a>
+<a href=#302 id=302 data-nosnippet>302</a>			<span class="kw">if </span>!is_dry_run {
+<a href=#303 id=303 data-nosnippet>303</a>				<span class="kw">let </span>max_weight = &lt;Pallet&lt;T&gt;&gt;::evm_max_extrinsic_weight();
+<a href=#304 id=304 data-nosnippet>304</a>				<span class="kw">let </span>info = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::dispatch_info(<span class="kw-2">&amp;</span>call);
+<a href=#305 id=305 data-nosnippet>305</a>				<span class="kw">let </span>overweight_by = info.total_weight().saturating_sub(max_weight);
+<a href=#306 id=306 data-nosnippet>306</a>				<span class="kw">let </span>capped_weight = weight_limit.saturating_sub(overweight_by);
+<a href=#307 id=307 data-nosnippet>307</a>				call.set_weight_limit(capped_weight);
+<a href=#308 id=308 data-nosnippet>308</a>				capped_weight
+<a href=#309 id=309 data-nosnippet>309</a>			} <span class="kw">else </span>{
+<a href=#310 id=310 data-nosnippet>310</a>				weight_limit
+<a href=#311 id=311 data-nosnippet>311</a>			}
+<a href=#312 id=312 data-nosnippet>312</a>		};
 <a href=#313 id=313 data-nosnippet>313</a>
-<a href=#314 id=314 data-nosnippet>314</a>		<span class="comment">// the leftover we make available to the deposit collection system
-<a href=#315 id=315 data-nosnippet>315</a>		</span><span class="kw">let </span>storage_deposit = eth_fee.checked_sub(tx_fee.into()).ok_or_else(|| {
-<a href=#316 id=316 data-nosnippet>316</a>			<span class="macro">log::error!</span>(target: LOG_TARGET, <span class="string">"The eth_fee={eth_fee:?} is smaller than the tx_fee={tx_fee:?}. This is a bug."</span>);
-<a href=#317 id=317 data-nosnippet>317</a>			InvalidTransaction::Payment
-<a href=#318 id=318 data-nosnippet>318</a>		})<span class="question-mark">?</span>.saturated_into();
-<a href=#319 id=319 data-nosnippet>319</a>
-<a href=#320 id=320 data-nosnippet>320</a>		<span class="comment">// EIP-7702: Ensure enough gas to cover worst-case deposits for authorizations
-<a href=#321 id=321 data-nosnippet>321</a>		// (ED + contract storage deposit + code lockup per authorization).
-<a href=#322 id=322 data-nosnippet>322</a>		</span><span class="kw">if </span>!<span class="self">self</span>.authorization_list.is_empty() {
-<a href=#323 id=323 data-nosnippet>323</a>			<span class="kw">let </span>info = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::base_dispatch_info(<span class="kw-2">&amp;mut </span>call);
-<a href=#324 id=324 data-nosnippet>324</a>			<span class="kw">let </span>max_deposit = EthTxInfo::&lt;T&gt;::new(encoded_len, info.total_weight())
-<a href=#325 id=325 data-nosnippet>325</a>				.max_deposit(gas.saturated_into());
-<a href=#326 id=326 data-nosnippet>326</a>
-<a href=#327 id=327 data-nosnippet>327</a>			<span class="kw">let </span>auth_cost = &lt;Pallet&lt;T&gt;&gt;::worst_case_delegation_deposit()
-<a href=#328 id=328 data-nosnippet>328</a>				.saturating_mul(<span class="self">self</span>.authorization_list.len().saturated_into());
+<a href=#314 id=314 data-nosnippet>314</a>		<span class="comment">// the overall fee of the extrinsic including the gas limit
+<a href=#315 id=315 data-nosnippet>315</a>		</span><span class="kw">let </span>tx_fee = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::tx_fee(encoded_len, <span class="kw-2">&amp;</span>call);
+<a href=#316 id=316 data-nosnippet>316</a>
+<a href=#317 id=317 data-nosnippet>317</a>		<span class="comment">// the leftover we make available to the deposit collection system
+<a href=#318 id=318 data-nosnippet>318</a>		</span><span class="kw">let </span>storage_deposit = eth_fee.checked_sub(tx_fee.into()).ok_or_else(|| {
+<a href=#319 id=319 data-nosnippet>319</a>			<span class="macro">log::error!</span>(target: LOG_TARGET, <span class="string">"The eth_fee={eth_fee:?} is smaller than the tx_fee={tx_fee:?}. This is a bug."</span>);
+<a href=#320 id=320 data-nosnippet>320</a>			InvalidTransaction::Payment
+<a href=#321 id=321 data-nosnippet>321</a>		})<span class="question-mark">?</span>.saturated_into();
+<a href=#322 id=322 data-nosnippet>322</a>
+<a href=#323 id=323 data-nosnippet>323</a>		<span class="comment">// EIP-7702: Ensure enough gas to cover worst-case deposits for authorizations
+<a href=#324 id=324 data-nosnippet>324</a>		// (ED + contract storage deposit + code lockup per authorization).
+<a href=#325 id=325 data-nosnippet>325</a>		</span><span class="kw">if </span>!<span class="self">self</span>.authorization_list.is_empty() {
+<a href=#326 id=326 data-nosnippet>326</a>			<span class="kw">let </span>info = &lt;T <span class="kw">as </span>Config&gt;::FeeInfo::base_dispatch_info(<span class="kw-2">&amp;mut </span>call);
+<a href=#327 id=327 data-nosnippet>327</a>			<span class="kw">let </span>max_deposit = EthTxInfo::&lt;T&gt;::new(encoded_len, info.total_weight())
+<a href=#328 id=328 data-nosnippet>328</a>				.max_deposit(gas.saturated_into());
 <a href=#329 id=329 data-nosnippet>329</a>
-<a href=#330 id=330 data-nosnippet>330</a>			<span class="kw">if </span>max_deposit &lt; auth_cost {
-<a href=#331 id=331 data-nosnippet>331</a>				<span class="macro">log::debug!</span>(
-<a href=#332 id=332 data-nosnippet>332</a>					target: LOG_TARGET,
-<a href=#333 id=333 data-nosnippet>333</a>					<span class="string">"Not enough gas to cover deposits for authorization accounts. \
-<a href=#334 id=334 data-nosnippet>334</a>					max_deposit={max_deposit:?} required={auth_cost:?}"
-<a href=#335 id=335 data-nosnippet>335</a>				</span>);
-<a href=#336 id=336 data-nosnippet>336</a>				<span class="kw">return </span><span class="prelude-val">Err</span>(InvalidTransaction::Payment);
-<a href=#337 id=337 data-nosnippet>337</a>			}
-<a href=#338 id=338 data-nosnippet>338</a>		}
-<a href=#339 id=339 data-nosnippet>339</a>
-<a href=#340 id=340 data-nosnippet>340</a>		<span class="prelude-val">Ok</span>(CallInfo {
-<a href=#341 id=341 data-nosnippet>341</a>			call,
-<a href=#342 id=342 data-nosnippet>342</a>			weight_limit,
-<a href=#343 id=343 data-nosnippet>343</a>			encoded_len,
-<a href=#344 id=344 data-nosnippet>344</a>			tx_fee,
-<a href=#345 id=345 data-nosnippet>345</a>			storage_deposit,
-<a href=#346 id=346 data-nosnippet>346</a>			eth_gas_limit: gas,
-<a href=#347 id=347 data-nosnippet>347</a>			authorization_list: <span class="self">self</span>.authorization_list,
-<a href=#348 id=348 data-nosnippet>348</a>		})
-<a href=#349 id=349 data-nosnippet>349</a>	}
-<a href=#350 id=350 data-nosnippet>350</a>}
+<a href=#330 id=330 data-nosnippet>330</a>			<span class="kw">let </span>auth_cost = &lt;Pallet&lt;T&gt;&gt;::worst_case_delegation_deposit()
+<a href=#331 id=331 data-nosnippet>331</a>				.saturating_mul(<span class="self">self</span>.authorization_list.len().saturated_into());
+<a href=#332 id=332 data-nosnippet>332</a>
+<a href=#333 id=333 data-nosnippet>333</a>			<span class="kw">if </span>max_deposit &lt; auth_cost {
+<a href=#334 id=334 data-nosnippet>334</a>				<span class="macro">log::debug!</span>(
+<a href=#335 id=335 data-nosnippet>335</a>					target: LOG_TARGET,
+<a href=#336 id=336 data-nosnippet>336</a>					<span class="string">"Not enough gas to cover deposits for authorization accounts. \
+<a href=#337 id=337 data-nosnippet>337</a>					max_deposit={max_deposit:?} required={auth_cost:?}"
+<a href=#338 id=338 data-nosnippet>338</a>				</span>);
+<a href=#339 id=339 data-nosnippet>339</a>				<span class="kw">return </span><span class="prelude-val">Err</span>(InvalidTransaction::Payment);
+<a href=#340 id=340 data-nosnippet>340</a>			}
+<a href=#341 id=341 data-nosnippet>341</a>		}
+<a href=#342 id=342 data-nosnippet>342</a>
+<a href=#343 id=343 data-nosnippet>343</a>		<span class="prelude-val">Ok</span>(CallInfo {
+<a href=#344 id=344 data-nosnippet>344</a>			call,
+<a href=#345 id=345 data-nosnippet>345</a>			weight_limit,
+<a href=#346 id=346 data-nosnippet>346</a>			encoded_len,
+<a href=#347 id=347 data-nosnippet>347</a>			tx_fee,
+<a href=#348 id=348 data-nosnippet>348</a>			storage_deposit,
+<a href=#349 id=349 data-nosnippet>349</a>			eth_gas_limit: gas,
+<a href=#350 id=350 data-nosnippet>350</a>			authorization_list: <span class="self">self</span>.authorization_list,
+<a href=#351 id=351 data-nosnippet>351</a>		})
+<a href=#352 id=352 data-nosnippet>352</a>	}
+<a href=#353 id=353 data-nosnippet>353</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

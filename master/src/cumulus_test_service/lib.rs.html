@@ -1143,7 +1143,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#993 id=993 data-nosnippet>993</a>
 <a href=#994 id=994 data-nosnippet>994</a>	<span class="doccomment">/// Register a parachain at this relay chain.
 <a href=#995 id=995 data-nosnippet>995</a>	</span><span class="kw">pub async fn </span>schedule_upgrade(<span class="kw-2">&amp;</span><span class="self">self</span>, validation: Vec&lt;u8&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), RpcTransactionError&gt; {
-<a href=#996 id=996 data-nosnippet>996</a>		<span class="kw">let </span>call = frame_system::Call::set_code { code: validation };
+<a href=#996 id=996 data-nosnippet>996</a>		<span class="kw">let </span>call = frame_system::Call::&lt;runtime::Runtime&gt;::set_code { code: validation };
 <a href=#997 id=997 data-nosnippet>997</a>
 <a href=#998 id=998 data-nosnippet>998</a>		<span class="self">self</span>.send_extrinsic(
 <a href=#999 id=999 data-nosnippet>999</a>			runtime::SudoCall::sudo_unchecked_weight {

@@ -209,7 +209,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#59 id=59 data-nosnippet>59</a><span class="kw">use </span>alloc::{boxed::Box, vec::Vec};
 <a href=#60 id=60 data-nosnippet>60</a><span class="kw">use </span>codec::{Decode, Encode};
 <a href=#61 id=61 data-nosnippet>61</a><span class="kw">use </span>frame_support::{
-<a href=#62 id=62 data-nosnippet>62</a>	dispatch::{DispatchResult, GetDispatchInfo},
+<a href=#62 id=62 data-nosnippet>62</a>	dispatch::{CachedCall, DispatchResult, GetDispatchInfo},
 <a href=#63 id=63 data-nosnippet>63</a>	ensure,
 <a href=#64 id=64 data-nosnippet>64</a>	pallet_prelude::MaxEncodedLen,
 <a href=#65 id=65 data-nosnippet>65</a>	storage::bounded_vec::BoundedVec,
@@ -453,7 +453,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#303 id=303 data-nosnippet>303</a>		)]
 <a href=#304 id=304 data-nosnippet>304</a>		</span><span class="kw">pub fn </span>buy_ticket(
 <a href=#305 id=305 data-nosnippet>305</a>			origin: OriginFor&lt;T&gt;,
-<a href=#306 id=306 data-nosnippet>306</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#306 id=306 data-nosnippet>306</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#307 id=307 data-nosnippet>307</a>		) -&gt; DispatchResult {
 <a href=#308 id=308 data-nosnippet>308</a>			<span class="kw">let </span>caller = ensure_signed(origin.clone())<span class="question-mark">?</span>;
 <a href=#309 id=309 data-nosnippet>309</a>			call.clone().dispatch(origin).map_err(|e| e.error)<span class="question-mark">?</span>;
@@ -472,7 +472,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#322 id=322 data-nosnippet>322</a>		#[pallet::weight(T::WeightInfo::set_calls(calls.len() <span class="kw">as </span>u32))]
 <a href=#323 id=323 data-nosnippet>323</a>		</span><span class="kw">pub fn </span>set_calls(
 <a href=#324 id=324 data-nosnippet>324</a>			origin: OriginFor&lt;T&gt;,
-<a href=#325 id=325 data-nosnippet>325</a>			calls: Vec&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#325 id=325 data-nosnippet>325</a>			calls: Vec&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#326 id=326 data-nosnippet>326</a>		) -&gt; DispatchResult {
 <a href=#327 id=327 data-nosnippet>327</a>			T::ManagerOrigin::ensure_origin(origin)<span class="question-mark">?</span>;
 <a href=#328 id=328 data-nosnippet>328</a>			<span class="macro">ensure!</span>(calls.len() &lt;= T::MaxCalls::get() <span class="kw">as </span>usize, Error::&lt;T&gt;::TooManyCalls);
@@ -565,7 +565,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#415 id=415 data-nosnippet>415</a>
 <a href=#416 id=416 data-nosnippet>416</a>	<span class="doccomment">/// Converts a vector of calls into a vector of call indices.
 <a href=#417 id=417 data-nosnippet>417</a>	</span><span class="kw">fn </span>calls_to_indices(
-<a href=#418 id=418 data-nosnippet>418</a>		calls: <span class="kw-2">&amp;</span>[&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall],
+<a href=#418 id=418 data-nosnippet>418</a>		calls: <span class="kw-2">&amp;</span>[CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;],
 <a href=#419 id=419 data-nosnippet>419</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;BoundedVec&lt;CallIndex, T::MaxCalls&gt;, DispatchError&gt; {
 <a href=#420 id=420 data-nosnippet>420</a>		<span class="kw">let </span><span class="kw-2">mut </span>indices = BoundedVec::&lt;CallIndex, T::MaxCalls&gt;::with_bounded_capacity(calls.len());
 <a href=#421 id=421 data-nosnippet>421</a>		<span class="kw">for </span>c <span class="kw">in </span>calls.iter() {

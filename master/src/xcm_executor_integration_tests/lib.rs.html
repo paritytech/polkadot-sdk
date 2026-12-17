@@ -510,52 +510,53 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#360 id=360 data-nosnippet>360</a>		construct_extrinsic(
 <a href=#361 id=361 data-nosnippet>361</a>			<span class="kw-2">&amp;</span>client,
 <a href=#362 id=362 data-nosnippet>362</a>			polkadot_test_runtime::RuntimeCall::Sudo(pallet_sudo::Call::sudo {
-<a href=#363 id=363 data-nosnippet>363</a>				call: Box::new(polkadot_test_runtime::RuntimeCall::System(
-<a href=#364 id=364 data-nosnippet>364</a>					frame_system::Call::set_storage {
+<a href=#363 id=363 data-nosnippet>363</a>				call: Box::new(
+<a href=#364 id=364 data-nosnippet>364</a>					polkadot_test_runtime::RuntimeCall::System(frame_system::Call::set_storage {
 <a href=#365 id=365 data-nosnippet>365</a>						items: <span class="macro">vec!</span>[(
 <a href=#366 id=366 data-nosnippet>366</a>							polkadot_runtime_parachains::paras::Heads::&lt;
 <a href=#367 id=367 data-nosnippet>367</a>								polkadot_test_runtime::Runtime,
 <a href=#368 id=368 data-nosnippet>368</a>							&gt;::hashed_key_for(<span class="number">2000u32</span>),
 <a href=#369 id=369 data-nosnippet>369</a>							<span class="macro">vec!</span>[<span class="number">1</span>, <span class="number">2</span>, <span class="number">3</span>],
 <a href=#370 id=370 data-nosnippet>370</a>						)],
-<a href=#371 id=371 data-nosnippet>371</a>					},
-<a href=#372 id=372 data-nosnippet>372</a>				)),
-<a href=#373 id=373 data-nosnippet>373</a>			}),
-<a href=#374 id=374 data-nosnippet>374</a>			sp_keyring::Sr25519Keyring::Alice,
-<a href=#375 id=375 data-nosnippet>375</a>			<span class="number">0</span>,
-<a href=#376 id=376 data-nosnippet>376</a>		);
-<a href=#377 id=377 data-nosnippet>377</a>
-<a href=#378 id=378 data-nosnippet>378</a>	<span class="comment">// Simulate execution of an incoming XCM message at the reserve chain
-<a href=#379 id=379 data-nosnippet>379</a>	</span><span class="kw">let </span>execute = construct_extrinsic(
-<a href=#380 id=380 data-nosnippet>380</a>		<span class="kw-2">&amp;</span>client,
-<a href=#381 id=381 data-nosnippet>381</a>		polkadot_test_runtime::RuntimeCall::Xcm(pallet_xcm::Call::execute {
-<a href=#382 id=382 data-nosnippet>382</a>			message: Box::new(VersionedXcm::from(msg)),
-<a href=#383 id=383 data-nosnippet>383</a>			max_weight: Weight::from_parts(<span class="number">1_000_000_000</span>, <span class="number">1024 </span>* <span class="number">1024</span>),
-<a href=#384 id=384 data-nosnippet>384</a>		}),
-<a href=#385 id=385 data-nosnippet>385</a>		sp_keyring::Sr25519Keyring::Alice,
-<a href=#386 id=386 data-nosnippet>386</a>		<span class="number">1</span>,
-<a href=#387 id=387 data-nosnippet>387</a>	);
-<a href=#388 id=388 data-nosnippet>388</a>
-<a href=#389 id=389 data-nosnippet>389</a>	block_builder
-<a href=#390 id=390 data-nosnippet>390</a>		.push_polkadot_extrinsic(make_para_available)
-<a href=#391 id=391 data-nosnippet>391</a>		.expect(<span class="string">"pushes extrinsic"</span>);
-<a href=#392 id=392 data-nosnippet>392</a>	block_builder.push_polkadot_extrinsic(execute).expect(<span class="string">"pushes extrinsic"</span>);
-<a href=#393 id=393 data-nosnippet>393</a>
-<a href=#394 id=394 data-nosnippet>394</a>	<span class="kw">let </span>block = block_builder.build().expect(<span class="string">"Finalizes the block"</span>).block;
-<a href=#395 id=395 data-nosnippet>395</a>	<span class="kw">let </span>block_hash = block.hash();
-<a href=#396 id=396 data-nosnippet>396</a>
-<a href=#397 id=397 data-nosnippet>397</a>	futures::executor::block_on(client.import(sp_consensus::BlockOrigin::Own, block))
-<a href=#398 id=398 data-nosnippet>398</a>		.expect(<span class="string">"imports the block"</span>);
-<a href=#399 id=399 data-nosnippet>399</a>
-<a href=#400 id=400 data-nosnippet>400</a>	client.state_at(block_hash).expect(<span class="string">"state should exist"</span>).inspect_state(|| {
-<a href=#401 id=401 data-nosnippet>401</a>		<span class="macro">assert!</span>(polkadot_test_runtime::System::events().iter().any(|r| <span class="macro">matches!</span>(
-<a href=#402 id=402 data-nosnippet>402</a>			r.event,
-<a href=#403 id=403 data-nosnippet>403</a>			polkadot_test_runtime::RuntimeEvent::Xcm(pallet_xcm::Event::Attempted {
-<a href=#404 id=404 data-nosnippet>404</a>				outcome: Outcome::Complete { .. }
-<a href=#405 id=405 data-nosnippet>405</a>			}),
-<a href=#406 id=406 data-nosnippet>406</a>		)));
-<a href=#407 id=407 data-nosnippet>407</a>	});
-<a href=#408 id=408 data-nosnippet>408</a>}
+<a href=#371 id=371 data-nosnippet>371</a>					})
+<a href=#372 id=372 data-nosnippet>372</a>					.into(),
+<a href=#373 id=373 data-nosnippet>373</a>				),
+<a href=#374 id=374 data-nosnippet>374</a>			}),
+<a href=#375 id=375 data-nosnippet>375</a>			sp_keyring::Sr25519Keyring::Alice,
+<a href=#376 id=376 data-nosnippet>376</a>			<span class="number">0</span>,
+<a href=#377 id=377 data-nosnippet>377</a>		);
+<a href=#378 id=378 data-nosnippet>378</a>
+<a href=#379 id=379 data-nosnippet>379</a>	<span class="comment">// Simulate execution of an incoming XCM message at the reserve chain
+<a href=#380 id=380 data-nosnippet>380</a>	</span><span class="kw">let </span>execute = construct_extrinsic(
+<a href=#381 id=381 data-nosnippet>381</a>		<span class="kw-2">&amp;</span>client,
+<a href=#382 id=382 data-nosnippet>382</a>		polkadot_test_runtime::RuntimeCall::Xcm(pallet_xcm::Call::execute {
+<a href=#383 id=383 data-nosnippet>383</a>			message: Box::new(VersionedXcm::from(msg)),
+<a href=#384 id=384 data-nosnippet>384</a>			max_weight: Weight::from_parts(<span class="number">1_000_000_000</span>, <span class="number">1024 </span>* <span class="number">1024</span>),
+<a href=#385 id=385 data-nosnippet>385</a>		}),
+<a href=#386 id=386 data-nosnippet>386</a>		sp_keyring::Sr25519Keyring::Alice,
+<a href=#387 id=387 data-nosnippet>387</a>		<span class="number">1</span>,
+<a href=#388 id=388 data-nosnippet>388</a>	);
+<a href=#389 id=389 data-nosnippet>389</a>
+<a href=#390 id=390 data-nosnippet>390</a>	block_builder
+<a href=#391 id=391 data-nosnippet>391</a>		.push_polkadot_extrinsic(make_para_available)
+<a href=#392 id=392 data-nosnippet>392</a>		.expect(<span class="string">"pushes extrinsic"</span>);
+<a href=#393 id=393 data-nosnippet>393</a>	block_builder.push_polkadot_extrinsic(execute).expect(<span class="string">"pushes extrinsic"</span>);
+<a href=#394 id=394 data-nosnippet>394</a>
+<a href=#395 id=395 data-nosnippet>395</a>	<span class="kw">let </span>block = block_builder.build().expect(<span class="string">"Finalizes the block"</span>).block;
+<a href=#396 id=396 data-nosnippet>396</a>	<span class="kw">let </span>block_hash = block.hash();
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a>	futures::executor::block_on(client.import(sp_consensus::BlockOrigin::Own, block))
+<a href=#399 id=399 data-nosnippet>399</a>		.expect(<span class="string">"imports the block"</span>);
+<a href=#400 id=400 data-nosnippet>400</a>
+<a href=#401 id=401 data-nosnippet>401</a>	client.state_at(block_hash).expect(<span class="string">"state should exist"</span>).inspect_state(|| {
+<a href=#402 id=402 data-nosnippet>402</a>		<span class="macro">assert!</span>(polkadot_test_runtime::System::events().iter().any(|r| <span class="macro">matches!</span>(
+<a href=#403 id=403 data-nosnippet>403</a>			r.event,
+<a href=#404 id=404 data-nosnippet>404</a>			polkadot_test_runtime::RuntimeEvent::Xcm(pallet_xcm::Event::Attempted {
+<a href=#405 id=405 data-nosnippet>405</a>				outcome: Outcome::Complete { .. }
+<a href=#406 id=406 data-nosnippet>406</a>			}),
+<a href=#407 id=407 data-nosnippet>407</a>		)));
+<a href=#408 id=408 data-nosnippet>408</a>	});
+<a href=#409 id=409 data-nosnippet>409</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

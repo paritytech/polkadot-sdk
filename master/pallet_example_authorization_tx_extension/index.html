@@ -281,8 +281,11 @@ origins (a single account) or coowner origins, authorized through the
 			frame_system::CheckEra::&lt;Runtime&gt;::from(sp_runtime::generic::Era::immortal()),
 		);
 		<span class="comment">// Create the payload Alice and Bob need to sign.
-		</span><span class="kw">let </span>inner_payload =
-			(<span class="kw-2">&amp;</span>(ext_version, <span class="kw-2">&amp;</span>create_asset_call), <span class="kw-2">&amp;</span>inner_ext, inner_ext.implicit().unwrap());
+		</span><span class="kw">let </span>inner_payload = (
+			<span class="kw-2">&amp;</span>(ext_version, <span class="kw-2">&amp;</span>create_asset_call),
+			<span class="kw-2">&amp;</span>inner_ext,
+			TransactionExtension::&lt;RuntimeCall&gt;::implicit(<span class="kw-2">&amp;</span>inner_ext).unwrap(),
+		);
 		<span class="comment">// Create Alice's signature.
 		</span><span class="kw">let </span>alice_inner_sig = MultiSignature::Sr25519(
 			inner_payload.using_encoded(|e| alice_keyring.sign(<span class="kw-2">&amp;</span>sp_io::hashing::blake2_256(e))),

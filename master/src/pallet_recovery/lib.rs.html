@@ -722,7 +722,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#572 id=572 data-nosnippet>572</a>		</span><span class="kw">pub fn </span>control_inherited_account(
 <a href=#573 id=573 data-nosnippet>573</a>			origin: OriginFor&lt;T&gt;,
 <a href=#574 id=574 data-nosnippet>574</a>			recovered: AccountIdLookupOf&lt;T&gt;,
-<a href=#575 id=575 data-nosnippet>575</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#575 id=575 data-nosnippet>575</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#576 id=576 data-nosnippet>576</a>		) -&gt; DispatchResult {
 <a href=#577 id=577 data-nosnippet>577</a>			<span class="kw">let </span>maybe_inheritor = ensure_signed(origin)<span class="question-mark">?</span>;
 <a href=#578 id=578 data-nosnippet>578</a>			<span class="kw">let </span>recovered = T::Lookup::lookup(recovered)<span class="question-mark">?</span>;
@@ -1121,7 +1121,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#971 id=971 data-nosnippet>971</a>
 <a href=#972 id=972 data-nosnippet>972</a><span class="kw">impl</span>&lt;T: Config&gt; Pallet&lt;T&gt; {
 <a href=#973 id=973 data-nosnippet>973</a>	<span class="doccomment">/// The hash of `call`.
-<a href=#974 id=974 data-nosnippet>974</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hash_call(call: <span class="kw-2">&amp;</span>&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall) -&gt; HashOf&lt;T&gt; {
+<a href=#974 id=974 data-nosnippet>974</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hash_call(call: <span class="kw-2">&amp;</span><span class="kw">impl </span>Encode) -&gt; HashOf&lt;T&gt; {
 <a href=#975 id=975 data-nosnippet>975</a>		call.using_encoded(T::Hashing::hash)
 <a href=#976 id=976 data-nosnippet>976</a>	}
 <a href=#977 id=977 data-nosnippet>977</a>

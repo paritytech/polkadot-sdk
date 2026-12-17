@@ -346,7 +346,7 @@ is used for building the Ethereum transaction root.</li>
 the call succeeds.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.eth_substrate_call" class="method"><a class="src rightside" href="../../src/pallet_revive/lib.rs.html#174">Source</a><h4 class="code-header">pub fn <a href="#method.eth_substrate_call" class="fn">eth_substrate_call</a>(
     origin: OriginFor&lt;T&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_revive::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_revive::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_revive::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_revive::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
     transaction_encoded: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.93.0/std/primitive.u8.html">u8</a>&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Executes a Substrate runtime call from an Ethereum transaction.</p>
 <p>This dispatchable is intended to be called <strong>only</strong> through the EVM compatibility
@@ -406,7 +406,7 @@ This is only useful when the account should no longer be used.</p>
 on kill via <a href="../struct.AutoMapper.html" title="struct pallet_revive::AutoMapper"><code>AutoMapper</code></a>.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.dispatch_as_fallback_account" class="method"><a class="src rightside" href="../../src/pallet_revive/lib.rs.html#174">Source</a><h4 class="code-header">pub fn <a href="#method.dispatch_as_fallback_account" class="fn">dispatch_as_fallback_account</a>(
     origin: OriginFor&lt;T&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_revive::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_revive::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_revive::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_revive::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section></summary><div class="docblock"><p>Dispatch an <code>call</code> with the origin set to the callers fallback address.</p>
 <p>Every <code>AccountId32</code> can control its corresponding fallback account. The fallback account
 is the <code>AccountId20</code> with the last 12 bytes set to <code>0xEE</code>. This is essentially a

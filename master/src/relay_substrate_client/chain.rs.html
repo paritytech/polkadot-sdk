@@ -174,7 +174,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#24 id=24 data-nosnippet>24</a>	TransactionEraOf, UnderlyingChainProvider,
 <a href=#25 id=25 data-nosnippet>25</a>};
 <a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>codec::{Codec, Decode, Encode, MaxEncodedLen};
-<a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span>frame_support::Parameter;
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span>frame_support::{dispatch::CachedCall, Parameter};
 <a href=#28 id=28 data-nosnippet>28</a><span class="kw">use </span>jsonrpsee::core::{DeserializeOwned, Serialize};
 <a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span>num_traits::Zero;
 <a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span>sc_transaction_pool_api::TransactionStatus;
@@ -429,30 +429,31 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#279 id=279 data-nosnippet>279</a>	&lt;R <span class="kw">as </span>pallet_utility::Config&gt;::RuntimeCall: From&lt;pallet_utility::Call&lt;R&gt;&gt;,
 <a href=#280 id=280 data-nosnippet>280</a>{
 <a href=#281 id=281 data-nosnippet>281</a>	<span class="kw">fn </span>build_batch_call(calls: Vec&lt;C::Call&gt;) -&gt; C::Call {
-<a href=#282 id=282 data-nosnippet>282</a>		pallet_utility::Call::batch_all { calls }.into()
-<a href=#283 id=283 data-nosnippet>283</a>	}
-<a href=#284 id=284 data-nosnippet>284</a>}
-<a href=#285 id=285 data-nosnippet>285</a>
-<a href=#286 id=286 data-nosnippet>286</a><span class="doccomment">/// Structure that implements `UtilityPalletProvider` based on a call conversion.
-<a href=#287 id=287 data-nosnippet>287</a></span><span class="kw">pub struct </span>MockedRuntimeUtilityPallet&lt;Call&gt; {
-<a href=#288 id=288 data-nosnippet>288</a>	_phantom: std::marker::PhantomData&lt;Call&gt;,
-<a href=#289 id=289 data-nosnippet>289</a>}
-<a href=#290 id=290 data-nosnippet>290</a>
-<a href=#291 id=291 data-nosnippet>291</a><span class="kw">impl</span>&lt;C, Call&gt; UtilityPallet&lt;C&gt; <span class="kw">for </span>MockedRuntimeUtilityPallet&lt;Call&gt;
-<a href=#292 id=292 data-nosnippet>292</a><span class="kw">where
-<a href=#293 id=293 data-nosnippet>293</a>	</span>C: Chain,
-<a href=#294 id=294 data-nosnippet>294</a>	C::Call: From&lt;UtilityCall&lt;C::Call&gt;&gt;,
-<a href=#295 id=295 data-nosnippet>295</a>{
-<a href=#296 id=296 data-nosnippet>296</a>	<span class="kw">fn </span>build_batch_call(calls: Vec&lt;C::Call&gt;) -&gt; C::Call {
-<a href=#297 id=297 data-nosnippet>297</a>		UtilityCall::batch_all(calls).into()
-<a href=#298 id=298 data-nosnippet>298</a>	}
-<a href=#299 id=299 data-nosnippet>299</a>}
-<a href=#300 id=300 data-nosnippet>300</a>
-<a href=#301 id=301 data-nosnippet>301</a><span class="doccomment">/// Substrate-based chain that uses `pallet-utility`.
-<a href=#302 id=302 data-nosnippet>302</a></span><span class="kw">pub trait </span>ChainWithUtilityPallet: Chain {
-<a href=#303 id=303 data-nosnippet>303</a>	<span class="doccomment">/// The utility pallet provider.
-<a href=#304 id=304 data-nosnippet>304</a>	</span><span class="kw">type </span>UtilityPallet: UtilityPallet&lt;<span class="self">Self</span>&gt;;
-<a href=#305 id=305 data-nosnippet>305</a>}
+<a href=#282 id=282 data-nosnippet>282</a>		pallet_utility::Call::batch_all { calls: calls.into_iter().map(CachedCall::new).collect() }
+<a href=#283 id=283 data-nosnippet>283</a>			.into()
+<a href=#284 id=284 data-nosnippet>284</a>	}
+<a href=#285 id=285 data-nosnippet>285</a>}
+<a href=#286 id=286 data-nosnippet>286</a>
+<a href=#287 id=287 data-nosnippet>287</a><span class="doccomment">/// Structure that implements `UtilityPalletProvider` based on a call conversion.
+<a href=#288 id=288 data-nosnippet>288</a></span><span class="kw">pub struct </span>MockedRuntimeUtilityPallet&lt;Call&gt; {
+<a href=#289 id=289 data-nosnippet>289</a>	_phantom: std::marker::PhantomData&lt;Call&gt;,
+<a href=#290 id=290 data-nosnippet>290</a>}
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a><span class="kw">impl</span>&lt;C, Call&gt; UtilityPallet&lt;C&gt; <span class="kw">for </span>MockedRuntimeUtilityPallet&lt;Call&gt;
+<a href=#293 id=293 data-nosnippet>293</a><span class="kw">where
+<a href=#294 id=294 data-nosnippet>294</a>	</span>C: Chain,
+<a href=#295 id=295 data-nosnippet>295</a>	C::Call: From&lt;UtilityCall&lt;C::Call&gt;&gt;,
+<a href=#296 id=296 data-nosnippet>296</a>{
+<a href=#297 id=297 data-nosnippet>297</a>	<span class="kw">fn </span>build_batch_call(calls: Vec&lt;C::Call&gt;) -&gt; C::Call {
+<a href=#298 id=298 data-nosnippet>298</a>		UtilityCall::batch_all(calls).into()
+<a href=#299 id=299 data-nosnippet>299</a>	}
+<a href=#300 id=300 data-nosnippet>300</a>}
+<a href=#301 id=301 data-nosnippet>301</a>
+<a href=#302 id=302 data-nosnippet>302</a><span class="doccomment">/// Substrate-based chain that uses `pallet-utility`.
+<a href=#303 id=303 data-nosnippet>303</a></span><span class="kw">pub trait </span>ChainWithUtilityPallet: Chain {
+<a href=#304 id=304 data-nosnippet>304</a>	<span class="doccomment">/// The utility pallet provider.
+<a href=#305 id=305 data-nosnippet>305</a>	</span><span class="kw">type </span>UtilityPallet: UtilityPallet&lt;<span class="self">Self</span>&gt;;
+<a href=#306 id=306 data-nosnippet>306</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

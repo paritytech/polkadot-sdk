@@ -212,7 +212,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#62 id=62 data-nosnippet>62</a><span class="kw">use </span>codec::{Decode, Encode};
 <a href=#63 id=63 data-nosnippet>63</a><span class="kw">use </span>frame_support::{
 <a href=#64 id=64 data-nosnippet>64</a>	dispatch::{
-<a href=#65 id=65 data-nosnippet>65</a>		extract_actual_weight,
+<a href=#65 id=65 data-nosnippet>65</a>		extract_actual_weight, CachedCall,
 <a href=#66 id=66 data-nosnippet>66</a>		DispatchClass::{Normal, Operational},
 <a href=#67 id=67 data-nosnippet>67</a>		GetDispatchInfo, PostDispatchInfo,
 <a href=#68 id=68 data-nosnippet>68</a>	},
@@ -292,7 +292,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#142 id=142 data-nosnippet>142</a>		<span class="doccomment">/// The limit on the number of batched calls.
 <a href=#143 id=143 data-nosnippet>143</a>		</span><span class="kw">fn </span>batched_calls_limit() -&gt; u32 {
 <a href=#144 id=144 data-nosnippet>144</a>			<span class="kw">let </span>allocator_limit = sp_core::MAX_POSSIBLE_ALLOCATION;
-<a href=#145 id=145 data-nosnippet>145</a>			<span class="kw">let </span>call_size = (core::mem::size_of::&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;() <span class="kw">as </span>u32)
+<a href=#145 id=145 data-nosnippet>145</a>			<span class="kw">let </span>call_size = (core::mem::size_of::&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;() <span class="kw">as </span>u32)
 <a href=#146 id=146 data-nosnippet>146</a>				.div_ceil(CALL_ALIGN) *
 <a href=#147 id=147 data-nosnippet>147</a>				CALL_ALIGN;
 <a href=#148 id=148 data-nosnippet>148</a>			<span class="comment">// The margin to take into account vec doubling capacity.
@@ -348,7 +348,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#198 id=198 data-nosnippet>198</a>		})]
 <a href=#199 id=199 data-nosnippet>199</a>		</span><span class="kw">pub fn </span>batch(
 <a href=#200 id=200 data-nosnippet>200</a>			origin: OriginFor&lt;T&gt;,
-<a href=#201 id=201 data-nosnippet>201</a>			calls: Vec&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#201 id=201 data-nosnippet>201</a>			calls: Vec&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#202 id=202 data-nosnippet>202</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#203 id=203 data-nosnippet>203</a>			<span class="comment">// Do not allow the `None` origin.
 <a href=#204 id=204 data-nosnippet>204</a>			</span><span class="kw">if </span>ensure_none(origin.clone()).is_ok() {
@@ -415,7 +415,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#265 id=265 data-nosnippet>265</a>		</span><span class="kw">pub fn </span>as_derivative(
 <a href=#266 id=266 data-nosnippet>266</a>			origin: OriginFor&lt;T&gt;,
 <a href=#267 id=267 data-nosnippet>267</a>			index: u16,
-<a href=#268 id=268 data-nosnippet>268</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#268 id=268 data-nosnippet>268</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#269 id=269 data-nosnippet>269</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#270 id=270 data-nosnippet>270</a>			<span class="kw">let </span><span class="kw-2">mut </span>origin = origin;
 <a href=#271 id=271 data-nosnippet>271</a>			<span class="kw">let </span>who = ensure_signed(origin.clone())<span class="question-mark">?</span>;
@@ -457,7 +457,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#307 id=307 data-nosnippet>307</a>		})]
 <a href=#308 id=308 data-nosnippet>308</a>		</span><span class="kw">pub fn </span>batch_all(
 <a href=#309 id=309 data-nosnippet>309</a>			origin: OriginFor&lt;T&gt;,
-<a href=#310 id=310 data-nosnippet>310</a>			calls: Vec&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#310 id=310 data-nosnippet>310</a>			calls: Vec&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#311 id=311 data-nosnippet>311</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#312 id=312 data-nosnippet>312</a>			<span class="comment">// Do not allow the `None` origin.
 <a href=#313 id=313 data-nosnippet>313</a>			</span><span class="kw">if </span>ensure_none(origin.clone()).is_ok() {
@@ -520,7 +520,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#370 id=370 data-nosnippet>370</a>		</span><span class="kw">pub fn </span>dispatch_as(
 <a href=#371 id=371 data-nosnippet>371</a>			origin: OriginFor&lt;T&gt;,
 <a href=#372 id=372 data-nosnippet>372</a>			as_origin: Box&lt;T::PalletsOrigin&gt;,
-<a href=#373 id=373 data-nosnippet>373</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#373 id=373 data-nosnippet>373</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#374 id=374 data-nosnippet>374</a>		) -&gt; DispatchResult {
 <a href=#375 id=375 data-nosnippet>375</a>			ensure_root(origin)<span class="question-mark">?</span>;
 <a href=#376 id=376 data-nosnippet>376</a>
@@ -553,7 +553,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#403 id=403 data-nosnippet>403</a>		})]
 <a href=#404 id=404 data-nosnippet>404</a>		</span><span class="kw">pub fn </span>force_batch(
 <a href=#405 id=405 data-nosnippet>405</a>			origin: OriginFor&lt;T&gt;,
-<a href=#406 id=406 data-nosnippet>406</a>			calls: Vec&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#406 id=406 data-nosnippet>406</a>			calls: Vec&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#407 id=407 data-nosnippet>407</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#408 id=408 data-nosnippet>408</a>			<span class="comment">// Do not allow the `None` origin.
 <a href=#409 id=409 data-nosnippet>409</a>			</span><span class="kw">if </span>ensure_none(origin.clone()).is_ok() {
@@ -604,7 +604,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#454 id=454 data-nosnippet>454</a>		#[pallet::weight((<span class="kw-2">*</span>weight, call.get_dispatch_info().class))]
 <a href=#455 id=455 data-nosnippet>455</a>		</span><span class="kw">pub fn </span>with_weight(
 <a href=#456 id=456 data-nosnippet>456</a>			origin: OriginFor&lt;T&gt;,
-<a href=#457 id=457 data-nosnippet>457</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#457 id=457 data-nosnippet>457</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#458 id=458 data-nosnippet>458</a>			weight: Weight,
 <a href=#459 id=459 data-nosnippet>459</a>		) -&gt; DispatchResult {
 <a href=#460 id=460 data-nosnippet>460</a>			ensure_root(origin)<span class="question-mark">?</span>;
@@ -650,8 +650,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#500 id=500 data-nosnippet>500</a>		})]
 <a href=#501 id=501 data-nosnippet>501</a>		</span><span class="kw">pub fn </span>if_else(
 <a href=#502 id=502 data-nosnippet>502</a>			origin: OriginFor&lt;T&gt;,
-<a href=#503 id=503 data-nosnippet>503</a>			main: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
-<a href=#504 id=504 data-nosnippet>504</a>			fallback: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#503 id=503 data-nosnippet>503</a>			main: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
+<a href=#504 id=504 data-nosnippet>504</a>			fallback: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#505 id=505 data-nosnippet>505</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#506 id=506 data-nosnippet>506</a>			<span class="comment">// Do not allow the `None` origin.
 <a href=#507 id=507 data-nosnippet>507</a>			</span><span class="kw">if </span>ensure_none(origin.clone()).is_ok() {
@@ -723,7 +723,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#573 id=573 data-nosnippet>573</a>		</span><span class="kw">pub fn </span>dispatch_as_fallible(
 <a href=#574 id=574 data-nosnippet>574</a>			origin: OriginFor&lt;T&gt;,
 <a href=#575 id=575 data-nosnippet>575</a>			as_origin: Box&lt;T::PalletsOrigin&gt;,
-<a href=#576 id=576 data-nosnippet>576</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#576 id=576 data-nosnippet>576</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#577 id=577 data-nosnippet>577</a>		) -&gt; DispatchResult {
 <a href=#578 id=578 data-nosnippet>578</a>			ensure_root(origin)<span class="question-mark">?</span>;
 <a href=#579 id=579 data-nosnippet>579</a>
@@ -738,7 +738,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#588 id=588 data-nosnippet>588</a>	<span class="kw">impl</span>&lt;T: Config&gt; Pallet&lt;T&gt; {
 <a href=#589 id=589 data-nosnippet>589</a>		<span class="doccomment">/// Get the accumulated `weight` and the dispatch class for the given `calls`.
 <a href=#590 id=590 data-nosnippet>590</a>		</span><span class="kw">fn </span>weight_and_dispatch_class(
-<a href=#591 id=591 data-nosnippet>591</a>			calls: <span class="kw-2">&amp;</span>[&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall],
+<a href=#591 id=591 data-nosnippet>591</a>			calls: <span class="kw-2">&amp;</span>[CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;],
 <a href=#592 id=592 data-nosnippet>592</a>		) -&gt; (Weight, DispatchClass) {
 <a href=#593 id=593 data-nosnippet>593</a>			<span class="kw">if </span>calls.is_empty() {
 <a href=#594 id=594 data-nosnippet>594</a>				<span class="kw">return </span>(Weight::zero(), DispatchClass::Normal);

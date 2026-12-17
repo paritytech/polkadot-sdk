@@ -152,7 +152,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
     delegate: &lt;&lt;T as Config&gt;::Lookup as StaticLookup&gt;::Source,
     real: &lt;&lt;T as Config&gt;::Lookup as StaticLookup&gt;::Source,
     force_proxy_type: <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;T::<a class="associatedtype" href="../trait.Config.html#associatedtype.ProxyType" title="type pallet_proxy::pallet::Config::ProxyType">ProxyType</a>&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="../trait.Config.html" title="trait pallet_proxy::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="../trait.Config.html#associatedtype.RuntimeCall" title="type pallet_proxy::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="../trait.Config.html" title="trait pallet_proxy::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="../trait.Config.html#associatedtype.RuntimeCall" title="type pallet_proxy::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 )</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Dispatch the given <code>call</code> from an account that the sender is authorized for through
 <code>add_proxy</code>.</p>
 <p>Removes any corresponding announcement(s).</p>

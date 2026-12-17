@@ -289,7 +289,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#139 id=139 data-nosnippet>139</a>		<span class="kw">let </span>call_hash = call.using_encoded(<span class="kw-2">&amp;</span>T::Hashing::hash);
 <a href=#140 id=140 data-nosnippet>140</a>
 <a href=#141 id=141 data-nosnippet>141</a>		<span class="attr">#[extrinsic_call]
-<a href=#142 id=142 data-nosnippet>142</a>		</span><span class="kw">_</span>(RawOrigin::Signed(inheritor.clone()), recovered_lookup, Box::new(call));
+<a href=#142 id=142 data-nosnippet>142</a>		</span><span class="kw">_</span>(RawOrigin::Signed(inheritor.clone()), recovered_lookup, Box::new(CachedCall::new(call)));
 <a href=#143 id=143 data-nosnippet>143</a>
 <a href=#144 id=144 data-nosnippet>144</a>		assert_last_event::&lt;T&gt;(
 <a href=#145 id=145 data-nosnippet>145</a>			Event::&lt;T&gt;::RecoveredAccountControlled {

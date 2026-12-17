@@ -397,7 +397,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#247 id=247 data-nosnippet>247</a>			origin: OriginFor&lt;T&gt;,
 <a href=#248 id=248 data-nosnippet>248</a>			real: AccountIdLookupOf&lt;T&gt;,
 <a href=#249 id=249 data-nosnippet>249</a>			force_proxy_type: <span class="prelude-ty">Option</span>&lt;T::ProxyType&gt;,
-<a href=#250 id=250 data-nosnippet>250</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#250 id=250 data-nosnippet>250</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#251 id=251 data-nosnippet>251</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#252 id=252 data-nosnippet>252</a>			<span class="kw">let </span>who = ensure_signed(origin)<span class="question-mark">?</span>;
 <a href=#253 id=253 data-nosnippet>253</a>			<span class="kw">let </span>real = T::Lookup::lookup(real)<span class="question-mark">?</span>;
@@ -697,7 +697,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#547 id=547 data-nosnippet>547</a>			delegate: AccountIdLookupOf&lt;T&gt;,
 <a href=#548 id=548 data-nosnippet>548</a>			real: AccountIdLookupOf&lt;T&gt;,
 <a href=#549 id=549 data-nosnippet>549</a>			force_proxy_type: <span class="prelude-ty">Option</span>&lt;T::ProxyType&gt;,
-<a href=#550 id=550 data-nosnippet>550</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#550 id=550 data-nosnippet>550</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#551 id=551 data-nosnippet>551</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#552 id=552 data-nosnippet>552</a>			ensure_signed(origin)<span class="question-mark">?</span>;
 <a href=#553 id=553 data-nosnippet>553</a>			<span class="kw">let </span>delegate = T::Lookup::lookup(delegate)<span class="question-mark">?</span>;
@@ -1141,14 +1141,14 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#991 id=991 data-nosnippet>991</a>	}
 <a href=#992 id=992 data-nosnippet>992</a>
 <a href=#993 id=993 data-nosnippet>993</a>	<span class="doccomment">/// The encoded length of `call` and its hash.
-<a href=#994 id=994 data-nosnippet>994</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hash_call(call: <span class="kw-2">&amp;</span>&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall) -&gt; (u32, CallHashOf&lt;T&gt;) {
+<a href=#994 id=994 data-nosnippet>994</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hash_call(call: <span class="kw-2">&amp;</span><span class="kw">impl </span>Encode) -&gt; (u32, CallHashOf&lt;T&gt;) {
 <a href=#995 id=995 data-nosnippet>995</a>		call.using_encoded(|encoded| (encoded.len() <span class="kw">as </span>u32, T::CallHasher::hash(encoded)))
 <a href=#996 id=996 data-nosnippet>996</a>	}
 <a href=#997 id=997 data-nosnippet>997</a>
 <a href=#998 id=998 data-nosnippet>998</a>	<span class="kw">fn </span>do_proxy(
 <a href=#999 id=999 data-nosnippet>999</a>		def: ProxyDefinition&lt;T::AccountId, T::ProxyType, BlockNumberFor&lt;T&gt;&gt;,
 <a href=#1000 id=1000 data-nosnippet>1000</a>		real: T::AccountId,
-<a href=#1001 id=1001 data-nosnippet>1001</a>		call: &lt;T <span class="kw">as </span>Config&gt;::RuntimeCall,
+<a href=#1001 id=1001 data-nosnippet>1001</a>		call: CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
 <a href=#1002 id=1002 data-nosnippet>1002</a>	) -&gt; DispatchResultWithPostInfo {
 <a href=#1003 id=1003 data-nosnippet>1003</a>		<span class="kw">use </span>frame::traits::{InstanceFilter <span class="kw">as _</span>, OriginTrait <span class="kw">as _</span>};
 <a href=#1004 id=1004 data-nosnippet>1004</a>		<span class="comment">// This is a freshly authenticated new account, the origin restrictions doesn't apply.

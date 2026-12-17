@@ -172,7 +172,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>xcm_emulator::Chain;
 <a href=#23 id=23 data-nosnippet>23</a>
 <a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span><span class="kw">crate</span>::impls::{bx, Encode};
-<a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>frame_support::dispatch::{DispatchResultWithPostInfo, PostDispatchInfo};
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>frame_support::dispatch::{CachedCall, DispatchResultWithPostInfo, PostDispatchInfo};
 <a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>sp_runtime::traits::{Dispatchable, Hash};
 <a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span>xcm::{VersionedLocation, VersionedXcm};
 <a href=#28 id=28 data-nosnippet>28</a>
@@ -300,7 +300,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#150 id=150 data-nosnippet>150</a>	T::execute_with(|| {
 <a href=#151 id=151 data-nosnippet>151</a>		<span class="kw">let </span>whitelist_call: T::RuntimeCall =
 <a href=#152 id=152 data-nosnippet>152</a>			pallet_whitelist::Call::&lt;T::Runtime&gt;::dispatch_whitelisted_call_with_preimage {
-<a href=#153 id=153 data-nosnippet>153</a>				call: Box::new(call.into()),
+<a href=#153 id=153 data-nosnippet>153</a>				call: Box::new(CachedCall::new(call.into())),
 <a href=#154 id=154 data-nosnippet>154</a>			}
 <a href=#155 id=155 data-nosnippet>155</a>			.into();
 <a href=#156 id=156 data-nosnippet>156</a>		whitelist_call.dispatch(origin)

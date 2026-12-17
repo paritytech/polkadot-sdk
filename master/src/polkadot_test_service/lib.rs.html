@@ -493,7 +493,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#343 id=343 data-nosnippet>343</a>		caller: Sr25519Keyring,
 <a href=#344 id=344 data-nosnippet>344</a>		nonce: u32,
 <a href=#345 id=345 data-nosnippet>345</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), RpcTransactionError&gt; {
-<a href=#346 id=346 data-nosnippet>346</a>		<span class="kw">let </span>sudo = SudoCall::sudo { call: Box::new(call.into()) };
+<a href=#346 id=346 data-nosnippet>346</a>		<span class="kw">let </span>sudo = SudoCall::sudo { call: Box::new(call.into().into()) };
 <a href=#347 id=347 data-nosnippet>347</a>
 <a href=#348 id=348 data-nosnippet>348</a>		<span class="kw">let </span>extrinsic = construct_extrinsic(<span class="kw-2">&amp;</span><span class="self">self</span>.client, sudo, caller, nonce);
 <a href=#349 id=349 data-nosnippet>349</a>		<span class="self">self</span>.rpc_handlers.send_transaction(extrinsic.into()).<span class="kw">await</span>.map(drop)

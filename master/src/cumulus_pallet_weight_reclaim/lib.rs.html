@@ -262,197 +262,202 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#112 id=112 data-nosnippet>112</a>	}
 <a href=#113 id=113 data-nosnippet>113</a>}
 <a href=#114 id=114 data-nosnippet>114</a>
-<a href=#115 id=115 data-nosnippet>115</a><span class="kw">impl</span>&lt;T: Config + Send + Sync, S: TransactionExtension&lt;T::RuntimeCall&gt;&gt;
-<a href=#116 id=116 data-nosnippet>116</a>	TransactionExtension&lt;T::RuntimeCall&gt; <span class="kw">for </span>StorageWeightReclaim&lt;T, S&gt;
+<a href=#115 id=115 data-nosnippet>115</a><span class="kw">impl</span>&lt;Call, T: Config + Send + Sync, S: TransactionExtension&lt;Call&gt;&gt; TransactionExtension&lt;Call&gt;
+<a href=#116 id=116 data-nosnippet>116</a>	<span class="kw">for </span>StorageWeightReclaim&lt;T, S&gt;
 <a href=#117 id=117 data-nosnippet>117</a><span class="kw">where
-<a href=#118 id=118 data-nosnippet>118</a>	</span>T::RuntimeCall: Dispatchable&lt;Info = DispatchInfo, PostInfo = PostDispatchInfo&gt;,
-<a href=#119 id=119 data-nosnippet>119</a>{
-<a href=#120 id=120 data-nosnippet>120</a>	<span class="kw">const </span>IDENTIFIER: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str = <span class="string">"StorageWeightReclaim&lt;Use `metadata()`!&gt;"</span>;
-<a href=#121 id=121 data-nosnippet>121</a>
-<a href=#122 id=122 data-nosnippet>122</a>	<span class="kw">type </span>Implicit = S::Implicit;
-<a href=#123 id=123 data-nosnippet>123</a>
-<a href=#124 id=124 data-nosnippet>124</a>	<span class="comment">// Initial proof size and inner extension value.
-<a href=#125 id=125 data-nosnippet>125</a>	</span><span class="kw">type </span>Val = (<span class="prelude-ty">Option</span>&lt;u64&gt;, S::Val);
+<a href=#118 id=118 data-nosnippet>118</a>	</span>Call: Dispatchable&lt;
+<a href=#119 id=119 data-nosnippet>119</a>		RuntimeOrigin = &lt;T <span class="kw">as </span>frame_system::Config&gt;::RuntimeOrigin,
+<a href=#120 id=120 data-nosnippet>120</a>		Info = DispatchInfo,
+<a href=#121 id=121 data-nosnippet>121</a>		PostInfo = PostDispatchInfo,
+<a href=#122 id=122 data-nosnippet>122</a>	&gt;,
+<a href=#123 id=123 data-nosnippet>123</a>	T::RuntimeCall: Dispatchable&lt;Info = DispatchInfo, PostInfo = PostDispatchInfo&gt;,
+<a href=#124 id=124 data-nosnippet>124</a>{
+<a href=#125 id=125 data-nosnippet>125</a>	<span class="kw">const </span>IDENTIFIER: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str = <span class="string">"StorageWeightReclaim&lt;Use `metadata()`!&gt;"</span>;
 <a href=#126 id=126 data-nosnippet>126</a>
-<a href=#127 id=127 data-nosnippet>127</a>	<span class="comment">// Initial proof size and inner extension pre.
-<a href=#128 id=128 data-nosnippet>128</a>	</span><span class="kw">type </span>Pre = (<span class="prelude-ty">Option</span>&lt;u64&gt;, S::Pre);
-<a href=#129 id=129 data-nosnippet>129</a>
-<a href=#130 id=130 data-nosnippet>130</a>	<span class="kw">fn </span>implicit(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Implicit, TransactionValidityError&gt; {
-<a href=#131 id=131 data-nosnippet>131</a>		<span class="self">self</span>.<span class="number">0</span>.implicit()
-<a href=#132 id=132 data-nosnippet>132</a>	}
-<a href=#133 id=133 data-nosnippet>133</a>
-<a href=#134 id=134 data-nosnippet>134</a>	<span class="kw">fn </span>metadata() -&gt; Vec&lt;sp_runtime::traits::TransactionExtensionMetadata&gt; {
-<a href=#135 id=135 data-nosnippet>135</a>		<span class="kw">let </span><span class="kw-2">mut </span>inner = S::metadata();
-<a href=#136 id=136 data-nosnippet>136</a>		inner.push(sp_runtime::traits::TransactionExtensionMetadata {
-<a href=#137 id=137 data-nosnippet>137</a>			identifier: <span class="string">"StorageWeightReclaim"</span>,
-<a href=#138 id=138 data-nosnippet>138</a>			ty: scale_info::meta_type::&lt;()&gt;(),
-<a href=#139 id=139 data-nosnippet>139</a>			implicit: scale_info::meta_type::&lt;()&gt;(),
-<a href=#140 id=140 data-nosnippet>140</a>		});
-<a href=#141 id=141 data-nosnippet>141</a>		inner
-<a href=#142 id=142 data-nosnippet>142</a>	}
-<a href=#143 id=143 data-nosnippet>143</a>
-<a href=#144 id=144 data-nosnippet>144</a>	<span class="kw">fn </span>weight(<span class="kw-2">&amp;</span><span class="self">self</span>, call: <span class="kw-2">&amp;</span>T::RuntimeCall) -&gt; Weight {
-<a href=#145 id=145 data-nosnippet>145</a>		T::WeightInfo::storage_weight_reclaim().saturating_add(<span class="self">self</span>.<span class="number">0</span>.weight(call))
-<a href=#146 id=146 data-nosnippet>146</a>	}
-<a href=#147 id=147 data-nosnippet>147</a>
-<a href=#148 id=148 data-nosnippet>148</a>	<span class="kw">fn </span>validate(
-<a href=#149 id=149 data-nosnippet>149</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#150 id=150 data-nosnippet>150</a>		origin: T::RuntimeOrigin,
-<a href=#151 id=151 data-nosnippet>151</a>		call: <span class="kw-2">&amp;</span>T::RuntimeCall,
-<a href=#152 id=152 data-nosnippet>152</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#153 id=153 data-nosnippet>153</a>		len: usize,
-<a href=#154 id=154 data-nosnippet>154</a>		self_implicit: <span class="self">Self</span>::Implicit,
-<a href=#155 id=155 data-nosnippet>155</a>		inherited_implication: <span class="kw-2">&amp;</span><span class="kw">impl </span>Implication,
-<a href=#156 id=156 data-nosnippet>156</a>		source: TransactionSource,
-<a href=#157 id=157 data-nosnippet>157</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(ValidTransaction, <span class="self">Self</span>::Val, T::RuntimeOrigin), TransactionValidityError&gt; {
-<a href=#158 id=158 data-nosnippet>158</a>		<span class="kw">let </span>proof_size = get_proof_size();
-<a href=#159 id=159 data-nosnippet>159</a>
-<a href=#160 id=160 data-nosnippet>160</a>		<span class="self">self</span>.<span class="number">0
-<a href=#161 id=161 data-nosnippet>161</a>			</span>.validate(origin, call, info, len, self_implicit, inherited_implication, source)
-<a href=#162 id=162 data-nosnippet>162</a>			.map(|(validity, val, origin)| (validity, (proof_size, val), origin))
-<a href=#163 id=163 data-nosnippet>163</a>	}
+<a href=#127 id=127 data-nosnippet>127</a>	<span class="kw">type </span>Implicit = S::Implicit;
+<a href=#128 id=128 data-nosnippet>128</a>
+<a href=#129 id=129 data-nosnippet>129</a>	<span class="comment">// Initial proof size and inner extension value.
+<a href=#130 id=130 data-nosnippet>130</a>	</span><span class="kw">type </span>Val = (<span class="prelude-ty">Option</span>&lt;u64&gt;, S::Val);
+<a href=#131 id=131 data-nosnippet>131</a>
+<a href=#132 id=132 data-nosnippet>132</a>	<span class="comment">// Initial proof size and inner extension pre.
+<a href=#133 id=133 data-nosnippet>133</a>	</span><span class="kw">type </span>Pre = (<span class="prelude-ty">Option</span>&lt;u64&gt;, S::Pre);
+<a href=#134 id=134 data-nosnippet>134</a>
+<a href=#135 id=135 data-nosnippet>135</a>	<span class="kw">fn </span>implicit(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Implicit, TransactionValidityError&gt; {
+<a href=#136 id=136 data-nosnippet>136</a>		<span class="self">self</span>.<span class="number">0</span>.implicit()
+<a href=#137 id=137 data-nosnippet>137</a>	}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a>	<span class="kw">fn </span>metadata() -&gt; Vec&lt;sp_runtime::traits::TransactionExtensionMetadata&gt; {
+<a href=#140 id=140 data-nosnippet>140</a>		<span class="kw">let </span><span class="kw-2">mut </span>inner = S::metadata();
+<a href=#141 id=141 data-nosnippet>141</a>		inner.push(sp_runtime::traits::TransactionExtensionMetadata {
+<a href=#142 id=142 data-nosnippet>142</a>			identifier: <span class="string">"StorageWeightReclaim"</span>,
+<a href=#143 id=143 data-nosnippet>143</a>			ty: scale_info::meta_type::&lt;()&gt;(),
+<a href=#144 id=144 data-nosnippet>144</a>			implicit: scale_info::meta_type::&lt;()&gt;(),
+<a href=#145 id=145 data-nosnippet>145</a>		});
+<a href=#146 id=146 data-nosnippet>146</a>		inner
+<a href=#147 id=147 data-nosnippet>147</a>	}
+<a href=#148 id=148 data-nosnippet>148</a>
+<a href=#149 id=149 data-nosnippet>149</a>	<span class="kw">fn </span>weight(<span class="kw-2">&amp;</span><span class="self">self</span>, call: <span class="kw-2">&amp;</span>Call) -&gt; Weight {
+<a href=#150 id=150 data-nosnippet>150</a>		T::WeightInfo::storage_weight_reclaim().saturating_add(<span class="self">self</span>.<span class="number">0</span>.weight(call))
+<a href=#151 id=151 data-nosnippet>151</a>	}
+<a href=#152 id=152 data-nosnippet>152</a>
+<a href=#153 id=153 data-nosnippet>153</a>	<span class="kw">fn </span>validate(
+<a href=#154 id=154 data-nosnippet>154</a>		<span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#155 id=155 data-nosnippet>155</a>		origin: T::RuntimeOrigin,
+<a href=#156 id=156 data-nosnippet>156</a>		call: <span class="kw-2">&amp;</span>Call,
+<a href=#157 id=157 data-nosnippet>157</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;Call&gt;,
+<a href=#158 id=158 data-nosnippet>158</a>		len: usize,
+<a href=#159 id=159 data-nosnippet>159</a>		self_implicit: <span class="self">Self</span>::Implicit,
+<a href=#160 id=160 data-nosnippet>160</a>		inherited_implication: <span class="kw-2">&amp;</span><span class="kw">impl </span>Implication,
+<a href=#161 id=161 data-nosnippet>161</a>		source: TransactionSource,
+<a href=#162 id=162 data-nosnippet>162</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(ValidTransaction, <span class="self">Self</span>::Val, T::RuntimeOrigin), TransactionValidityError&gt; {
+<a href=#163 id=163 data-nosnippet>163</a>		<span class="kw">let </span>proof_size = get_proof_size();
 <a href=#164 id=164 data-nosnippet>164</a>
-<a href=#165 id=165 data-nosnippet>165</a>	<span class="kw">fn </span>prepare(
-<a href=#166 id=166 data-nosnippet>166</a>		<span class="self">self</span>,
-<a href=#167 id=167 data-nosnippet>167</a>		val: <span class="self">Self</span>::Val,
-<a href=#168 id=168 data-nosnippet>168</a>		origin: <span class="kw-2">&amp;</span>T::RuntimeOrigin,
-<a href=#169 id=169 data-nosnippet>169</a>		call: <span class="kw-2">&amp;</span>T::RuntimeCall,
-<a href=#170 id=170 data-nosnippet>170</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#171 id=171 data-nosnippet>171</a>		len: usize,
-<a href=#172 id=172 data-nosnippet>172</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Pre, TransactionValidityError&gt; {
-<a href=#173 id=173 data-nosnippet>173</a>		<span class="kw">let </span>(proof_size, inner_val) = val;
-<a href=#174 id=174 data-nosnippet>174</a>		<span class="self">self</span>.<span class="number">0</span>.prepare(inner_val, origin, call, info, len).map(|pre| (proof_size, pre))
-<a href=#175 id=175 data-nosnippet>175</a>	}
-<a href=#176 id=176 data-nosnippet>176</a>
-<a href=#177 id=177 data-nosnippet>177</a>	<span class="kw">fn </span>post_dispatch_details(
-<a href=#178 id=178 data-nosnippet>178</a>		pre: <span class="self">Self</span>::Pre,
-<a href=#179 id=179 data-nosnippet>179</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#180 id=180 data-nosnippet>180</a>		post_info: <span class="kw-2">&amp;</span>PostDispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#181 id=181 data-nosnippet>181</a>		len: usize,
-<a href=#182 id=182 data-nosnippet>182</a>		result: <span class="kw-2">&amp;</span>DispatchResult,
-<a href=#183 id=183 data-nosnippet>183</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;Weight, TransactionValidityError&gt; {
-<a href=#184 id=184 data-nosnippet>184</a>		<span class="kw">let </span>(proof_size_before_dispatch, inner_pre) = pre;
-<a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a>		<span class="kw">let </span><span class="kw-2">mut </span>post_info_with_inner = <span class="kw-2">*</span>post_info;
-<a href=#187 id=187 data-nosnippet>187</a>		S::post_dispatch(inner_pre, info, <span class="kw-2">&amp;mut </span>post_info_with_inner, len, result)<span class="question-mark">?</span>;
-<a href=#188 id=188 data-nosnippet>188</a>
-<a href=#189 id=189 data-nosnippet>189</a>		<span class="kw">let </span>inner_refund = <span class="kw">if let </span>(<span class="prelude-val">Some</span>(before_weight), <span class="prelude-val">Some</span>(after_weight)) =
-<a href=#190 id=190 data-nosnippet>190</a>			(post_info.actual_weight, post_info_with_inner.actual_weight)
-<a href=#191 id=191 data-nosnippet>191</a>		{
-<a href=#192 id=192 data-nosnippet>192</a>			before_weight.saturating_sub(after_weight)
-<a href=#193 id=193 data-nosnippet>193</a>		} <span class="kw">else </span>{
-<a href=#194 id=194 data-nosnippet>194</a>			Weight::zero()
-<a href=#195 id=195 data-nosnippet>195</a>		};
-<a href=#196 id=196 data-nosnippet>196</a>
-<a href=#197 id=197 data-nosnippet>197</a>		<span class="kw">let </span><span class="prelude-val">Some</span>(proof_size_before_dispatch) = proof_size_before_dispatch <span class="kw">else </span>{
-<a href=#198 id=198 data-nosnippet>198</a>			<span class="comment">// We have no proof size information, there is nothing we can do.
-<a href=#199 id=199 data-nosnippet>199</a>			</span><span class="kw">return </span><span class="prelude-val">Ok</span>(inner_refund);
+<a href=#165 id=165 data-nosnippet>165</a>		<span class="self">self</span>.<span class="number">0
+<a href=#166 id=166 data-nosnippet>166</a>			</span>.validate(origin, call, info, len, self_implicit, inherited_implication, source)
+<a href=#167 id=167 data-nosnippet>167</a>			.map(|(validity, val, origin)| (validity, (proof_size, val), origin))
+<a href=#168 id=168 data-nosnippet>168</a>	}
+<a href=#169 id=169 data-nosnippet>169</a>
+<a href=#170 id=170 data-nosnippet>170</a>	<span class="kw">fn </span>prepare(
+<a href=#171 id=171 data-nosnippet>171</a>		<span class="self">self</span>,
+<a href=#172 id=172 data-nosnippet>172</a>		val: <span class="self">Self</span>::Val,
+<a href=#173 id=173 data-nosnippet>173</a>		origin: <span class="kw-2">&amp;</span>T::RuntimeOrigin,
+<a href=#174 id=174 data-nosnippet>174</a>		call: <span class="kw-2">&amp;</span>Call,
+<a href=#175 id=175 data-nosnippet>175</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;Call&gt;,
+<a href=#176 id=176 data-nosnippet>176</a>		len: usize,
+<a href=#177 id=177 data-nosnippet>177</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Pre, TransactionValidityError&gt; {
+<a href=#178 id=178 data-nosnippet>178</a>		<span class="kw">let </span>(proof_size, inner_val) = val;
+<a href=#179 id=179 data-nosnippet>179</a>		<span class="self">self</span>.<span class="number">0</span>.prepare(inner_val, origin, call, info, len).map(|pre| (proof_size, pre))
+<a href=#180 id=180 data-nosnippet>180</a>	}
+<a href=#181 id=181 data-nosnippet>181</a>
+<a href=#182 id=182 data-nosnippet>182</a>	<span class="kw">fn </span>post_dispatch_details(
+<a href=#183 id=183 data-nosnippet>183</a>		pre: <span class="self">Self</span>::Pre,
+<a href=#184 id=184 data-nosnippet>184</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;Call&gt;,
+<a href=#185 id=185 data-nosnippet>185</a>		post_info: <span class="kw-2">&amp;</span>PostDispatchInfoOf&lt;Call&gt;,
+<a href=#186 id=186 data-nosnippet>186</a>		len: usize,
+<a href=#187 id=187 data-nosnippet>187</a>		result: <span class="kw-2">&amp;</span>DispatchResult,
+<a href=#188 id=188 data-nosnippet>188</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;Weight, TransactionValidityError&gt; {
+<a href=#189 id=189 data-nosnippet>189</a>		<span class="kw">let </span>(proof_size_before_dispatch, inner_pre) = pre;
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a>		<span class="kw">let </span><span class="kw-2">mut </span>post_info_with_inner = <span class="kw-2">*</span>post_info;
+<a href=#192 id=192 data-nosnippet>192</a>		S::post_dispatch(inner_pre, info, <span class="kw-2">&amp;mut </span>post_info_with_inner, len, result)<span class="question-mark">?</span>;
+<a href=#193 id=193 data-nosnippet>193</a>
+<a href=#194 id=194 data-nosnippet>194</a>		<span class="kw">let </span>inner_refund = <span class="kw">if let </span>(<span class="prelude-val">Some</span>(before_weight), <span class="prelude-val">Some</span>(after_weight)) =
+<a href=#195 id=195 data-nosnippet>195</a>			(post_info.actual_weight, post_info_with_inner.actual_weight)
+<a href=#196 id=196 data-nosnippet>196</a>		{
+<a href=#197 id=197 data-nosnippet>197</a>			before_weight.saturating_sub(after_weight)
+<a href=#198 id=198 data-nosnippet>198</a>		} <span class="kw">else </span>{
+<a href=#199 id=199 data-nosnippet>199</a>			Weight::zero()
 <a href=#200 id=200 data-nosnippet>200</a>		};
 <a href=#201 id=201 data-nosnippet>201</a>
-<a href=#202 id=202 data-nosnippet>202</a>		<span class="kw">let </span><span class="prelude-val">Some</span>(proof_size_after_dispatch) = get_proof_size().defensive_proof(
-<a href=#203 id=203 data-nosnippet>203</a>			<span class="string">"Proof recording enabled during prepare, now disabled. This should not happen."</span>,
-<a href=#204 id=204 data-nosnippet>204</a>		) <span class="kw">else </span>{
-<a href=#205 id=205 data-nosnippet>205</a>			<span class="kw">return </span><span class="prelude-val">Ok</span>(inner_refund);
-<a href=#206 id=206 data-nosnippet>206</a>		};
-<a href=#207 id=207 data-nosnippet>207</a>
-<a href=#208 id=208 data-nosnippet>208</a>		<span class="comment">// The consumed proof size as measured by the host.
-<a href=#209 id=209 data-nosnippet>209</a>		</span><span class="kw">let </span>measured_proof_size =
-<a href=#210 id=210 data-nosnippet>210</a>			proof_size_after_dispatch.saturating_sub(proof_size_before_dispatch);
-<a href=#211 id=211 data-nosnippet>211</a>
-<a href=#212 id=212 data-nosnippet>212</a>		<span class="comment">// The consumed weight as benchmarked. Calculated from post info and info.
-<a href=#213 id=213 data-nosnippet>213</a>		// NOTE: `calc_actual_weight` will take the minimum of `post_info` and `info` weights.
-<a href=#214 id=214 data-nosnippet>214</a>		// This means any underestimation of compute time in the pre dispatch info will not be
-<a href=#215 id=215 data-nosnippet>215</a>		// taken into account.
-<a href=#216 id=216 data-nosnippet>216</a>		</span><span class="kw">let </span>benchmarked_actual_weight = post_info_with_inner.calc_actual_weight(info);
-<a href=#217 id=217 data-nosnippet>217</a>
-<a href=#218 id=218 data-nosnippet>218</a>		<span class="kw">let </span>benchmarked_actual_proof_size = benchmarked_actual_weight.proof_size();
-<a href=#219 id=219 data-nosnippet>219</a>		<span class="kw">if </span>benchmarked_actual_proof_size &lt; measured_proof_size {
-<a href=#220 id=220 data-nosnippet>220</a>			<span class="macro">log::error!</span>(
-<a href=#221 id=221 data-nosnippet>221</a>				target: LOG_TARGET,
-<a href=#222 id=222 data-nosnippet>222</a>				<span class="string">"Benchmarked storage weight smaller than consumed storage weight. \
-<a href=#223 id=223 data-nosnippet>223</a>				benchmarked: {benchmarked_actual_proof_size} consumed: {measured_proof_size}"
-<a href=#224 id=224 data-nosnippet>224</a>			</span>);
-<a href=#225 id=225 data-nosnippet>225</a>		} <span class="kw">else </span>{
-<a href=#226 id=226 data-nosnippet>226</a>			<span class="macro">log::trace!</span>(
-<a href=#227 id=227 data-nosnippet>227</a>				target: LOG_TARGET,
-<a href=#228 id=228 data-nosnippet>228</a>				<span class="string">"Reclaiming storage weight. benchmarked: {benchmarked_actual_proof_size}, \
-<a href=#229 id=229 data-nosnippet>229</a>				consumed: {measured_proof_size}"
-<a href=#230 id=230 data-nosnippet>230</a>			</span>);
-<a href=#231 id=231 data-nosnippet>231</a>		}
-<a href=#232 id=232 data-nosnippet>232</a>
-<a href=#233 id=233 data-nosnippet>233</a>		<span class="kw">let </span>accurate_weight = benchmarked_actual_weight.set_proof_size(measured_proof_size);
-<a href=#234 id=234 data-nosnippet>234</a>
-<a href=#235 id=235 data-nosnippet>235</a>		<span class="kw">let </span>pov_size_missing_from_node = frame_system::BlockWeight::&lt;T&gt;::mutate(|current_weight| {
-<a href=#236 id=236 data-nosnippet>236</a>			<span class="kw">let </span>already_reclaimed = frame_system::ExtrinsicWeightReclaimed::&lt;T&gt;::get();
-<a href=#237 id=237 data-nosnippet>237</a>			current_weight.accrue(already_reclaimed, info.class);
-<a href=#238 id=238 data-nosnippet>238</a>			current_weight.reduce(info.total_weight(), info.class);
-<a href=#239 id=239 data-nosnippet>239</a>			current_weight.accrue(accurate_weight, info.class);
-<a href=#240 id=240 data-nosnippet>240</a>
-<a href=#241 id=241 data-nosnippet>241</a>			<span class="comment">// If we encounter a situation where the node-side proof size is already higher than
-<a href=#242 id=242 data-nosnippet>242</a>			// what we have in the runtime bookkeeping, we add the difference to the `BlockWeight`.
-<a href=#243 id=243 data-nosnippet>243</a>			// This prevents that the proof size grows faster than the runtime proof size.
-<a href=#244 id=244 data-nosnippet>244</a>			</span><span class="kw">let </span>block_size = frame_system::BlockSize::&lt;T&gt;::get().unwrap_or(<span class="number">0</span>);
-<a href=#245 id=245 data-nosnippet>245</a>			<span class="kw">let </span>node_side_pov_size = proof_size_after_dispatch.saturating_add(block_size.into());
-<a href=#246 id=246 data-nosnippet>246</a>			<span class="kw">let </span>block_weight_proof_size = current_weight.total().proof_size();
-<a href=#247 id=247 data-nosnippet>247</a>			<span class="kw">let </span>pov_size_missing_from_node =
-<a href=#248 id=248 data-nosnippet>248</a>				node_side_pov_size.saturating_sub(block_weight_proof_size);
-<a href=#249 id=249 data-nosnippet>249</a>			<span class="kw">if </span>pov_size_missing_from_node &gt; <span class="number">0 </span>{
-<a href=#250 id=250 data-nosnippet>250</a>				<span class="macro">log::warn!</span>(
-<a href=#251 id=251 data-nosnippet>251</a>					target: LOG_TARGET,
-<a href=#252 id=252 data-nosnippet>252</a>					<span class="string">"Node-side PoV size higher than runtime proof size weight. node-side: \
-<a href=#253 id=253 data-nosnippet>253</a>					{node_side_pov_size} block_size: {block_size} runtime: \
-<a href=#254 id=254 data-nosnippet>254</a>					{block_weight_proof_size}, missing: {pov_size_missing_from_node}. Setting to \
-<a href=#255 id=255 data-nosnippet>255</a>					node-side proof size."
-<a href=#256 id=256 data-nosnippet>256</a>				</span>);
-<a href=#257 id=257 data-nosnippet>257</a>				current_weight
-<a href=#258 id=258 data-nosnippet>258</a>					.accrue(Weight::from_parts(<span class="number">0</span>, pov_size_missing_from_node), info.class);
-<a href=#259 id=259 data-nosnippet>259</a>			}
-<a href=#260 id=260 data-nosnippet>260</a>
-<a href=#261 id=261 data-nosnippet>261</a>			pov_size_missing_from_node
-<a href=#262 id=262 data-nosnippet>262</a>		});
-<a href=#263 id=263 data-nosnippet>263</a>
-<a href=#264 id=264 data-nosnippet>264</a>		<span class="comment">// The saturation will happen if the pre-dispatch weight is underestimating the proof
-<a href=#265 id=265 data-nosnippet>265</a>		// size or if the node-side proof size is higher than expected.
-<a href=#266 id=266 data-nosnippet>266</a>		// In this case the extrinsic proof size weight reclaimed is 0 and not a negative reclaim.
-<a href=#267 id=267 data-nosnippet>267</a>		</span><span class="kw">let </span>accurate_unspent = info
-<a href=#268 id=268 data-nosnippet>268</a>			.total_weight()
-<a href=#269 id=269 data-nosnippet>269</a>			.saturating_sub(accurate_weight)
-<a href=#270 id=270 data-nosnippet>270</a>			.saturating_sub(Weight::from_parts(<span class="number">0</span>, pov_size_missing_from_node));
-<a href=#271 id=271 data-nosnippet>271</a>		frame_system::ExtrinsicWeightReclaimed::&lt;T&gt;::put(accurate_unspent);
-<a href=#272 id=272 data-nosnippet>272</a>
-<a href=#273 id=273 data-nosnippet>273</a>		<span class="comment">// Call have already returned their unspent amount.
-<a href=#274 id=274 data-nosnippet>274</a>		// (also transaction extension prior in the pipeline, but there shouldn't be any.)
-<a href=#275 id=275 data-nosnippet>275</a>		</span><span class="kw">let </span>already_unspent_in_tx_ext_pipeline = post_info.calc_unspent(info);
-<a href=#276 id=276 data-nosnippet>276</a>		<span class="prelude-val">Ok</span>(accurate_unspent.saturating_sub(already_unspent_in_tx_ext_pipeline))
-<a href=#277 id=277 data-nosnippet>277</a>	}
-<a href=#278 id=278 data-nosnippet>278</a>
-<a href=#279 id=279 data-nosnippet>279</a>	<span class="kw">fn </span>bare_validate(
-<a href=#280 id=280 data-nosnippet>280</a>		call: <span class="kw-2">&amp;</span>T::RuntimeCall,
-<a href=#281 id=281 data-nosnippet>281</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#282 id=282 data-nosnippet>282</a>		len: usize,
-<a href=#283 id=283 data-nosnippet>283</a>	) -&gt; frame_support::pallet_prelude::TransactionValidity {
-<a href=#284 id=284 data-nosnippet>284</a>		S::bare_validate(call, info, len)
-<a href=#285 id=285 data-nosnippet>285</a>	}
-<a href=#286 id=286 data-nosnippet>286</a>
-<a href=#287 id=287 data-nosnippet>287</a>	<span class="kw">fn </span>bare_validate_and_prepare(
-<a href=#288 id=288 data-nosnippet>288</a>		call: <span class="kw-2">&amp;</span>T::RuntimeCall,
-<a href=#289 id=289 data-nosnippet>289</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#290 id=290 data-nosnippet>290</a>		len: usize,
-<a href=#291 id=291 data-nosnippet>291</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), TransactionValidityError&gt; {
-<a href=#292 id=292 data-nosnippet>292</a>		S::bare_validate_and_prepare(call, info, len)
-<a href=#293 id=293 data-nosnippet>293</a>	}
-<a href=#294 id=294 data-nosnippet>294</a>
-<a href=#295 id=295 data-nosnippet>295</a>	<span class="kw">fn </span>bare_post_dispatch(
-<a href=#296 id=296 data-nosnippet>296</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#297 id=297 data-nosnippet>297</a>		post_info: <span class="kw-2">&amp;mut </span>PostDispatchInfoOf&lt;T::RuntimeCall&gt;,
-<a href=#298 id=298 data-nosnippet>298</a>		len: usize,
-<a href=#299 id=299 data-nosnippet>299</a>		result: <span class="kw-2">&amp;</span>DispatchResult,
-<a href=#300 id=300 data-nosnippet>300</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), TransactionValidityError&gt; {
-<a href=#301 id=301 data-nosnippet>301</a>		S::bare_post_dispatch(info, post_info, len, result)<span class="question-mark">?</span>;
-<a href=#302 id=302 data-nosnippet>302</a>
-<a href=#303 id=303 data-nosnippet>303</a>		frame_system::Pallet::&lt;T&gt;::reclaim_weight(info, post_info)
-<a href=#304 id=304 data-nosnippet>304</a>	}
-<a href=#305 id=305 data-nosnippet>305</a>}
+<a href=#202 id=202 data-nosnippet>202</a>		<span class="kw">let </span><span class="prelude-val">Some</span>(proof_size_before_dispatch) = proof_size_before_dispatch <span class="kw">else </span>{
+<a href=#203 id=203 data-nosnippet>203</a>			<span class="comment">// We have no proof size information, there is nothing we can do.
+<a href=#204 id=204 data-nosnippet>204</a>			</span><span class="kw">return </span><span class="prelude-val">Ok</span>(inner_refund);
+<a href=#205 id=205 data-nosnippet>205</a>		};
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a>		<span class="kw">let </span><span class="prelude-val">Some</span>(proof_size_after_dispatch) = get_proof_size().defensive_proof(
+<a href=#208 id=208 data-nosnippet>208</a>			<span class="string">"Proof recording enabled during prepare, now disabled. This should not happen."</span>,
+<a href=#209 id=209 data-nosnippet>209</a>		) <span class="kw">else </span>{
+<a href=#210 id=210 data-nosnippet>210</a>			<span class="kw">return </span><span class="prelude-val">Ok</span>(inner_refund);
+<a href=#211 id=211 data-nosnippet>211</a>		};
+<a href=#212 id=212 data-nosnippet>212</a>
+<a href=#213 id=213 data-nosnippet>213</a>		<span class="comment">// The consumed proof size as measured by the host.
+<a href=#214 id=214 data-nosnippet>214</a>		</span><span class="kw">let </span>measured_proof_size =
+<a href=#215 id=215 data-nosnippet>215</a>			proof_size_after_dispatch.saturating_sub(proof_size_before_dispatch);
+<a href=#216 id=216 data-nosnippet>216</a>
+<a href=#217 id=217 data-nosnippet>217</a>		<span class="comment">// The consumed weight as benchmarked. Calculated from post info and info.
+<a href=#218 id=218 data-nosnippet>218</a>		// NOTE: `calc_actual_weight` will take the minimum of `post_info` and `info` weights.
+<a href=#219 id=219 data-nosnippet>219</a>		// This means any underestimation of compute time in the pre dispatch info will not be
+<a href=#220 id=220 data-nosnippet>220</a>		// taken into account.
+<a href=#221 id=221 data-nosnippet>221</a>		</span><span class="kw">let </span>benchmarked_actual_weight = post_info_with_inner.calc_actual_weight(info);
+<a href=#222 id=222 data-nosnippet>222</a>
+<a href=#223 id=223 data-nosnippet>223</a>		<span class="kw">let </span>benchmarked_actual_proof_size = benchmarked_actual_weight.proof_size();
+<a href=#224 id=224 data-nosnippet>224</a>		<span class="kw">if </span>benchmarked_actual_proof_size &lt; measured_proof_size {
+<a href=#225 id=225 data-nosnippet>225</a>			<span class="macro">log::error!</span>(
+<a href=#226 id=226 data-nosnippet>226</a>				target: LOG_TARGET,
+<a href=#227 id=227 data-nosnippet>227</a>				<span class="string">"Benchmarked storage weight smaller than consumed storage weight. \
+<a href=#228 id=228 data-nosnippet>228</a>				benchmarked: {benchmarked_actual_proof_size} consumed: {measured_proof_size}"
+<a href=#229 id=229 data-nosnippet>229</a>			</span>);
+<a href=#230 id=230 data-nosnippet>230</a>		} <span class="kw">else </span>{
+<a href=#231 id=231 data-nosnippet>231</a>			<span class="macro">log::trace!</span>(
+<a href=#232 id=232 data-nosnippet>232</a>				target: LOG_TARGET,
+<a href=#233 id=233 data-nosnippet>233</a>				<span class="string">"Reclaiming storage weight. benchmarked: {benchmarked_actual_proof_size}, \
+<a href=#234 id=234 data-nosnippet>234</a>				consumed: {measured_proof_size}"
+<a href=#235 id=235 data-nosnippet>235</a>			</span>);
+<a href=#236 id=236 data-nosnippet>236</a>		}
+<a href=#237 id=237 data-nosnippet>237</a>
+<a href=#238 id=238 data-nosnippet>238</a>		<span class="kw">let </span>accurate_weight = benchmarked_actual_weight.set_proof_size(measured_proof_size);
+<a href=#239 id=239 data-nosnippet>239</a>
+<a href=#240 id=240 data-nosnippet>240</a>		<span class="kw">let </span>pov_size_missing_from_node = frame_system::BlockWeight::&lt;T&gt;::mutate(|current_weight| {
+<a href=#241 id=241 data-nosnippet>241</a>			<span class="kw">let </span>already_reclaimed = frame_system::ExtrinsicWeightReclaimed::&lt;T&gt;::get();
+<a href=#242 id=242 data-nosnippet>242</a>			current_weight.accrue(already_reclaimed, info.class);
+<a href=#243 id=243 data-nosnippet>243</a>			current_weight.reduce(info.total_weight(), info.class);
+<a href=#244 id=244 data-nosnippet>244</a>			current_weight.accrue(accurate_weight, info.class);
+<a href=#245 id=245 data-nosnippet>245</a>
+<a href=#246 id=246 data-nosnippet>246</a>			<span class="comment">// If we encounter a situation where the node-side proof size is already higher than
+<a href=#247 id=247 data-nosnippet>247</a>			// what we have in the runtime bookkeeping, we add the difference to the `BlockWeight`.
+<a href=#248 id=248 data-nosnippet>248</a>			// This prevents that the proof size grows faster than the runtime proof size.
+<a href=#249 id=249 data-nosnippet>249</a>			</span><span class="kw">let </span>block_size = frame_system::BlockSize::&lt;T&gt;::get().unwrap_or(<span class="number">0</span>);
+<a href=#250 id=250 data-nosnippet>250</a>			<span class="kw">let </span>node_side_pov_size = proof_size_after_dispatch.saturating_add(block_size.into());
+<a href=#251 id=251 data-nosnippet>251</a>			<span class="kw">let </span>block_weight_proof_size = current_weight.total().proof_size();
+<a href=#252 id=252 data-nosnippet>252</a>			<span class="kw">let </span>pov_size_missing_from_node =
+<a href=#253 id=253 data-nosnippet>253</a>				node_side_pov_size.saturating_sub(block_weight_proof_size);
+<a href=#254 id=254 data-nosnippet>254</a>			<span class="kw">if </span>pov_size_missing_from_node &gt; <span class="number">0 </span>{
+<a href=#255 id=255 data-nosnippet>255</a>				<span class="macro">log::warn!</span>(
+<a href=#256 id=256 data-nosnippet>256</a>					target: LOG_TARGET,
+<a href=#257 id=257 data-nosnippet>257</a>					<span class="string">"Node-side PoV size higher than runtime proof size weight. node-side: \
+<a href=#258 id=258 data-nosnippet>258</a>					{node_side_pov_size} block_size: {block_size} runtime: \
+<a href=#259 id=259 data-nosnippet>259</a>					{block_weight_proof_size}, missing: {pov_size_missing_from_node}. Setting to \
+<a href=#260 id=260 data-nosnippet>260</a>					node-side proof size."
+<a href=#261 id=261 data-nosnippet>261</a>				</span>);
+<a href=#262 id=262 data-nosnippet>262</a>				current_weight
+<a href=#263 id=263 data-nosnippet>263</a>					.accrue(Weight::from_parts(<span class="number">0</span>, pov_size_missing_from_node), info.class);
+<a href=#264 id=264 data-nosnippet>264</a>			}
+<a href=#265 id=265 data-nosnippet>265</a>
+<a href=#266 id=266 data-nosnippet>266</a>			pov_size_missing_from_node
+<a href=#267 id=267 data-nosnippet>267</a>		});
+<a href=#268 id=268 data-nosnippet>268</a>
+<a href=#269 id=269 data-nosnippet>269</a>		<span class="comment">// The saturation will happen if the pre-dispatch weight is underestimating the proof
+<a href=#270 id=270 data-nosnippet>270</a>		// size or if the node-side proof size is higher than expected.
+<a href=#271 id=271 data-nosnippet>271</a>		// In this case the extrinsic proof size weight reclaimed is 0 and not a negative reclaim.
+<a href=#272 id=272 data-nosnippet>272</a>		</span><span class="kw">let </span>accurate_unspent = info
+<a href=#273 id=273 data-nosnippet>273</a>			.total_weight()
+<a href=#274 id=274 data-nosnippet>274</a>			.saturating_sub(accurate_weight)
+<a href=#275 id=275 data-nosnippet>275</a>			.saturating_sub(Weight::from_parts(<span class="number">0</span>, pov_size_missing_from_node));
+<a href=#276 id=276 data-nosnippet>276</a>		frame_system::ExtrinsicWeightReclaimed::&lt;T&gt;::put(accurate_unspent);
+<a href=#277 id=277 data-nosnippet>277</a>
+<a href=#278 id=278 data-nosnippet>278</a>		<span class="comment">// Call have already returned their unspent amount.
+<a href=#279 id=279 data-nosnippet>279</a>		// (also transaction extension prior in the pipeline, but there shouldn't be any.)
+<a href=#280 id=280 data-nosnippet>280</a>		</span><span class="kw">let </span>already_unspent_in_tx_ext_pipeline = post_info.calc_unspent(info);
+<a href=#281 id=281 data-nosnippet>281</a>		<span class="prelude-val">Ok</span>(accurate_unspent.saturating_sub(already_unspent_in_tx_ext_pipeline))
+<a href=#282 id=282 data-nosnippet>282</a>	}
+<a href=#283 id=283 data-nosnippet>283</a>
+<a href=#284 id=284 data-nosnippet>284</a>	<span class="kw">fn </span>bare_validate(
+<a href=#285 id=285 data-nosnippet>285</a>		call: <span class="kw-2">&amp;</span>Call,
+<a href=#286 id=286 data-nosnippet>286</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;Call&gt;,
+<a href=#287 id=287 data-nosnippet>287</a>		len: usize,
+<a href=#288 id=288 data-nosnippet>288</a>	) -&gt; frame_support::pallet_prelude::TransactionValidity {
+<a href=#289 id=289 data-nosnippet>289</a>		S::bare_validate(call, info, len)
+<a href=#290 id=290 data-nosnippet>290</a>	}
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a>	<span class="kw">fn </span>bare_validate_and_prepare(
+<a href=#293 id=293 data-nosnippet>293</a>		call: <span class="kw-2">&amp;</span>Call,
+<a href=#294 id=294 data-nosnippet>294</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;Call&gt;,
+<a href=#295 id=295 data-nosnippet>295</a>		len: usize,
+<a href=#296 id=296 data-nosnippet>296</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), TransactionValidityError&gt; {
+<a href=#297 id=297 data-nosnippet>297</a>		S::bare_validate_and_prepare(call, info, len)
+<a href=#298 id=298 data-nosnippet>298</a>	}
+<a href=#299 id=299 data-nosnippet>299</a>
+<a href=#300 id=300 data-nosnippet>300</a>	<span class="kw">fn </span>bare_post_dispatch(
+<a href=#301 id=301 data-nosnippet>301</a>		info: <span class="kw-2">&amp;</span>DispatchInfoOf&lt;Call&gt;,
+<a href=#302 id=302 data-nosnippet>302</a>		post_info: <span class="kw-2">&amp;mut </span>PostDispatchInfoOf&lt;Call&gt;,
+<a href=#303 id=303 data-nosnippet>303</a>		len: usize,
+<a href=#304 id=304 data-nosnippet>304</a>		result: <span class="kw-2">&amp;</span>DispatchResult,
+<a href=#305 id=305 data-nosnippet>305</a>	) -&gt; <span class="prelude-ty">Result</span>&lt;(), TransactionValidityError&gt; {
+<a href=#306 id=306 data-nosnippet>306</a>		S::bare_post_dispatch(info, post_info, len, result)<span class="question-mark">?</span>;
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a>		frame_system::Pallet::&lt;T&gt;::reclaim_weight(info, post_info)
+<a href=#309 id=309 data-nosnippet>309</a>	}
+<a href=#310 id=310 data-nosnippet>310</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

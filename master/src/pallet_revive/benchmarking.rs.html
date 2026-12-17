@@ -1832,7 +1832,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1682 id=1682 data-nosnippet>1682</a>		<span class="kw">let </span>caller = whitelisted_caller();
 <a href=#1683 id=1683 data-nosnippet>1683</a>		T::Currency::set_balance(<span class="kw-2">&amp;</span>caller, caller_funding::&lt;T&gt;());
 <a href=#1684 id=1684 data-nosnippet>1684</a>		<span class="kw">let </span>origin = Origin::EthTransaction(caller);
-<a href=#1685 id=1685 data-nosnippet>1685</a>		<span class="kw">let </span>dispatchable = frame_system::Call::remark { remark: <span class="macro">vec!</span>[] }.into();
+<a href=#1685 id=1685 data-nosnippet>1685</a>		<span class="kw">let </span>dispatchable = CachedCall::new(frame_system::Call::remark { remark: <span class="macro">vec!</span>[] }.into());
 <a href=#1686 id=1686 data-nosnippet>1686</a>		<span class="attr">#[extrinsic_call]
 <a href=#1687 id=1687 data-nosnippet>1687</a>		</span><span class="kw">_</span>(origin, Box::new(dispatchable), <span class="macro">vec!</span>[<span class="number">42u8</span>; c <span class="kw">as </span>usize]);
 <a href=#1688 id=1688 data-nosnippet>1688</a>		<span class="prelude-val">Ok</span>(())
@@ -1968,7 +1968,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#1818 id=1818 data-nosnippet>1818</a>		<span class="kw">let </span>caller = whitelisted_caller();
 <a href=#1819 id=1819 data-nosnippet>1819</a>		T::Currency::set_balance(<span class="kw-2">&amp;</span>caller, caller_funding::&lt;T&gt;());
 <a href=#1820 id=1820 data-nosnippet>1820</a>		<span class="kw">let </span>origin = RawOrigin::Signed(caller.clone());
-<a href=#1821 id=1821 data-nosnippet>1821</a>		<span class="kw">let </span>dispatchable = frame_system::Call::remark { remark: <span class="macro">vec!</span>[] }.into();
+<a href=#1821 id=1821 data-nosnippet>1821</a>		<span class="kw">let </span>dispatchable = CachedCall::new(frame_system::Call::remark { remark: <span class="macro">vec!</span>[] }.into());
 <a href=#1822 id=1822 data-nosnippet>1822</a>		<span class="attr">#[extrinsic_call]
 <a href=#1823 id=1823 data-nosnippet>1823</a>		</span><span class="kw">_</span>(origin, Box::new(dispatchable));
 <a href=#1824 id=1824 data-nosnippet>1824</a>	}

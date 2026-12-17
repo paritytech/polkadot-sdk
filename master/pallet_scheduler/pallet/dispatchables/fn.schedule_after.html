@@ -152,7 +152,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
     after: <a class="type" href="../../type.BlockNumberFor.html" title="type pallet_scheduler::BlockNumberFor">BlockNumberFor</a>&lt;T&gt;,
     maybe_periodic: <a class="enum" href="https://doc.rust-lang.org/1.93.0/core/option/enum.Option.html" title="enum core::option::Option">Option</a>&lt;Period&lt;<a class="type" href="../../type.BlockNumberFor.html" title="type pallet_scheduler::BlockNumberFor">BlockNumberFor</a>&lt;T&gt;&gt;&gt;,
     priority: Priority,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="../trait.Config.html" title="trait pallet_scheduler::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="../trait.Config.html#associatedtype.RuntimeCall" title="type pallet_scheduler::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="../trait.Config.html" title="trait pallet_scheduler::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="../trait.Config.html#associatedtype.RuntimeCall" title="type pallet_scheduler::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 )</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Anonymously schedule a task after a delay.</p>
 <h2 id="warning-doc-only"><a class="doc-anchor" href="#warning-doc-only">§</a>Warning: Doc-Only</h2>
 <p>This function is an automatically generated, and is doc-only, uncallable

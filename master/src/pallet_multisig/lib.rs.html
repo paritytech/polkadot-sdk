@@ -284,7 +284,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#134 id=134 data-nosnippet>134</a><span class="kw">type </span>CallHash = [u8; <span class="number">32</span>];
 <a href=#135 id=135 data-nosnippet>135</a>
 <a href=#136 id=136 data-nosnippet>136</a><span class="kw">enum </span>CallOrHash&lt;T: Config&gt; {
-<a href=#137 id=137 data-nosnippet>137</a>	Call(&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall),
+<a href=#137 id=137 data-nosnippet>137</a>	Call(CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;),
 <a href=#138 id=138 data-nosnippet>138</a>	Hash([u8; <span class="number">32</span>]),
 <a href=#139 id=139 data-nosnippet>139</a>}
 <a href=#140 id=140 data-nosnippet>140</a>
@@ -472,7 +472,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#322 id=322 data-nosnippet>322</a>		</span><span class="kw">pub fn </span>as_multi_threshold_1(
 <a href=#323 id=323 data-nosnippet>323</a>			origin: OriginFor&lt;T&gt;,
 <a href=#324 id=324 data-nosnippet>324</a>			other_signatories: Vec&lt;T::AccountId&gt;,
-<a href=#325 id=325 data-nosnippet>325</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#325 id=325 data-nosnippet>325</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#326 id=326 data-nosnippet>326</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#327 id=327 data-nosnippet>327</a>			<span class="kw">let </span>who = ensure_signed(origin)<span class="question-mark">?</span>;
 <a href=#328 id=328 data-nosnippet>328</a>			<span class="kw">let </span>max_sigs = T::MaxSignatories::get() <span class="kw">as </span>usize;
@@ -572,7 +572,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#422 id=422 data-nosnippet>422</a>			threshold: u16,
 <a href=#423 id=423 data-nosnippet>423</a>			other_signatories: Vec&lt;T::AccountId&gt;,
 <a href=#424 id=424 data-nosnippet>424</a>			maybe_timepoint: <span class="prelude-ty">Option</span>&lt;Timepoint&lt;BlockNumberFor&lt;T&gt;&gt;&gt;,
-<a href=#425 id=425 data-nosnippet>425</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#425 id=425 data-nosnippet>425</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#426 id=426 data-nosnippet>426</a>			max_weight: Weight,
 <a href=#427 id=427 data-nosnippet>427</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#428 id=428 data-nosnippet>428</a>			<span class="kw">let </span>who = ensure_signed(origin)<span class="question-mark">?</span>;

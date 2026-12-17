@@ -218,7 +218,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#68 id=68 data-nosnippet>68</a>
 <a href=#69 id=69 data-nosnippet>69</a><span class="kw">use </span>alloc::boxed::Box;
 <a href=#70 id=70 data-nosnippet>70</a><span class="kw">use </span>frame_support::{
-<a href=#71 id=71 data-nosnippet>71</a>	dispatch::{DispatchInfo, GetDispatchInfo, PostDispatchInfo},
+<a href=#71 id=71 data-nosnippet>71</a>	dispatch::{CachedCall, DispatchInfo, GetDispatchInfo, PostDispatchInfo},
 <a href=#72 id=72 data-nosnippet>72</a>	pallet_prelude::<span class="kw-2">*</span>,
 <a href=#73 id=73 data-nosnippet>73</a>};
 <a href=#74 id=74 data-nosnippet>74</a><span class="kw">use </span>frame_system::{pallet_prelude::<span class="kw-2">*</span>, RawOrigin <span class="kw">as </span>SystemOrigin};
@@ -235,7 +235,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#85 id=85 data-nosnippet>85</a></span><span class="attr">#[derive(Encode, Decode, PartialEq, Eq, TypeInfo, Clone, Debug, DecodeWithMemTracking)]
 <a href=#86 id=86 data-nosnippet>86</a></span><span class="kw">pub struct </span>MetaTx&lt;Call, Extension&gt; {
 <a href=#87 id=87 data-nosnippet>87</a>	<span class="doccomment">/// The target call to be executed on behalf of the signer.
-<a href=#88 id=88 data-nosnippet>88</a>	</span>call: Call,
+<a href=#88 id=88 data-nosnippet>88</a>	</span>call: CachedCall&lt;Call&gt;,
 <a href=#89 id=89 data-nosnippet>89</a>	<span class="doccomment">/// The extension version.
 <a href=#90 id=90 data-nosnippet>90</a>	</span>extension_version: ExtensionVersion,
 <a href=#91 id=91 data-nosnippet>91</a>	<span class="doccomment">/// The extension/s for the meta transaction.
@@ -245,7 +245,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#95 id=95 data-nosnippet>95</a><span class="kw">impl</span>&lt;Call, Extension&gt; MetaTx&lt;Call, Extension&gt; {
 <a href=#96 id=96 data-nosnippet>96</a>	<span class="doccomment">/// Create a new meta transaction.
 <a href=#97 id=97 data-nosnippet>97</a>	</span><span class="kw">pub fn </span>new(call: Call, extension_version: ExtensionVersion, extension: Extension) -&gt; <span class="self">Self </span>{
-<a href=#98 id=98 data-nosnippet>98</a>		<span class="self">Self </span>{ call, extension_version, extension }
+<a href=#98 id=98 data-nosnippet>98</a>		<span class="self">Self </span>{ call: CachedCall::new(call), extension_version, extension }
 <a href=#99 id=99 data-nosnippet>99</a>	}
 <a href=#100 id=100 data-nosnippet>100</a>}
 <a href=#101 id=101 data-nosnippet>101</a>
@@ -359,7 +359,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#209 id=209 data-nosnippet>209</a>				.extension
 <a href=#210 id=210 data-nosnippet>210</a>				.dispatch_transaction(
 <a href=#211 id=211 data-nosnippet>211</a>					origin.into(),
-<a href=#212 id=212 data-nosnippet>212</a>					meta_tx.call,
+<a href=#212 id=212 data-nosnippet>212</a>					meta_tx.call.into_inner(),
 <a href=#213 id=213 data-nosnippet>213</a>					<span class="kw-2">&amp;</span>info,
 <a href=#214 id=214 data-nosnippet>214</a>					meta_tx_size,
 <a href=#215 id=215 data-nosnippet>215</a>					meta_tx.extension_version,

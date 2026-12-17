@@ -446,7 +446,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#296 id=296 data-nosnippet>296</a>		})]
 <a href=#297 id=297 data-nosnippet>297</a>		</span><span class="kw">pub fn </span>dispatch_whitelisted_call_with_preimage(
 <a href=#298 id=298 data-nosnippet>298</a>			origin: OriginFor&lt;T&gt;,
-<a href=#299 id=299 data-nosnippet>299</a>			call: Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#299 id=299 data-nosnippet>299</a>			call: Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#300 id=300 data-nosnippet>300</a>		) -&gt; DispatchResultWithPostInfo {
 <a href=#301 id=301 data-nosnippet>301</a>			<span class="kw">let </span>call_hash = T::Hashing::hash_of(<span class="kw-2">&amp;</span>call).into();
 <a href=#302 id=302 data-nosnippet>302</a>			<span class="kw">let </span>call_len = call.encoded_size() <span class="kw">as </span>u32;
@@ -465,7 +465,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#315 id=315 data-nosnippet>315</a>			<span class="comment">// Relayer isn't charged; the privileged direct path still pays.
 <a href=#316 id=316 data-nosnippet>316</a>			</span><span class="kw">let </span>pays_fee = <span class="kw">if </span>relayer.is_some() { Pays::No } <span class="kw">else </span>{ Pays::Yes };
 <a href=#317 id=317 data-nosnippet>317</a>
-<a href=#318 id=318 data-nosnippet>318</a>			<span class="kw">let </span>call_actual_weight = <span class="self">Self</span>::clean_and_dispatch(call_hash, <span class="kw-2">*</span>call);
+<a href=#318 id=318 data-nosnippet>318</a>			<span class="kw">let </span>call_actual_weight = <span class="self">Self</span>::clean_and_dispatch(call_hash, (<span class="kw-2">*</span>call).into_inner());
 <a href=#319 id=319 data-nosnippet>319</a>			<span class="kw">if let </span><span class="prelude-val">Some</span>(who) = relayer {
 <a href=#320 id=320 data-nosnippet>320</a>				<span class="self">Self</span>::deposit_event(Event::&lt;T&gt;::DeferredDispatchExecuted { call_hash, who });
 <a href=#321 id=321 data-nosnippet>321</a>			}
@@ -580,7 +580,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#430 id=430 data-nosnippet>430</a>	<span class="doccomment">/// [`pallet::authorize`] callback for [`Pallet::dispatch_whitelisted_call_with_preimage`].
 <a href=#431 id=431 data-nosnippet>431</a>	</span><span class="kw">fn </span>authorize_dispatch_whitelisted_call_with_preimage(
 <a href=#432 id=432 data-nosnippet>432</a>		_source: TransactionSource,
-<a href=#433 id=433 data-nosnippet>433</a>		call: <span class="kw-2">&amp;</span>Box&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;,
+<a href=#433 id=433 data-nosnippet>433</a>		call: <span class="kw-2">&amp;</span>Box&lt;CachedCall&lt;&lt;T <span class="kw">as </span>Config&gt;::RuntimeCall&gt;&gt;,
 <a href=#434 id=434 data-nosnippet>434</a>	) -&gt; TransactionValidityWithRefund {
 <a href=#435 id=435 data-nosnippet>435</a>		<span class="comment">// Probe before hashing: non-opted-in runtimes reject without the wasted hash.
 <a href=#436 id=436 data-nosnippet>436</a>		</span><span class="self">Self</span>::ensure_authorized_origin()<span class="question-mark">?</span>;

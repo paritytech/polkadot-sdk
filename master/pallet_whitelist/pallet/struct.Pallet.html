@@ -166,7 +166,7 @@ it expires re-enables relayed execution.</p>
     call_weight_witness: Weight,
 ) -&gt; DispatchResultWithPostInfo</h4></section><section id="method.dispatch_whitelisted_call_with_preimage" class="method"><a class="src rightside" href="../../src/pallet_whitelist/lib.rs.html#86">Source</a><h4 class="code-header">pub fn <a href="#method.dispatch_whitelisted_call_with_preimage" class="fn">dispatch_whitelisted_call_with_preimage</a>(
     origin: OriginFor&lt;T&gt;,
-    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_whitelist::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_whitelist::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;,
+    call: <a class="struct" href="https://doc.rust-lang.org/1.93.0/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;CachedCall&lt;&lt;T as <a class="trait" href="trait.Config.html" title="trait pallet_whitelist::pallet::Config">Config</a>&gt;::<a class="associatedtype" href="trait.Config.html#associatedtype.RuntimeCall" title="type pallet_whitelist::pallet::Config::RuntimeCall">RuntimeCall</a>&gt;&gt;,
 ) -&gt; DispatchResultWithPostInfo</h4></section><section id="method.remove_deferred_dispatch" class="method"><a class="src rightside" href="../../src/pallet_whitelist/lib.rs.html#86">Source</a><h4 class="code-header">pub fn <a href="#method.remove_deferred_dispatch" class="fn">remove_deferred_dispatch</a>(
     origin: OriginFor&lt;T&gt;,
     call_hash: T::Hash,
