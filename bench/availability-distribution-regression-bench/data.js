@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797509451472,
+  "lastUpdate": 1797515776107,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "c8c3e3f1d9d535e9c29f2cd505ef79266a821bed",
-          "message": "[Release|CI/CD] Publish release draft as empty when body length exceeds github requirements (#12526)\n\nThis PR fixes a following issue:\nWhen release draft body is too long and exceeds GitHub requirements of\n125000 chars, Create Release Draft job fails and draft is not published.\nWhich leads to manual creation of the draft and manual attachment of all\nthe artefacts that we publish.\n\nWith this fix, job should not fail, but publish a draft with some\nwarning message and all the artefacts attached to the draft.\n\ncloses: https://github.com/paritytech/release-engineering/issues/297",
-          "timestamp": "2026-07-01T12:25:32Z",
-          "tree_id": "f8b2dc4d03a25857f115a283dc96d74c21c322b7",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/c8c3e3f1d9d535e9c29f2cd505ef79266a821bed"
-        },
-        "date": 1782915315298,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14989822333999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010146165979999977,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023897354066666675,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007661836193333332,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "bitfield-distribution",
             "value": 0.024177772586666667,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marios@parity.io",
+            "name": "Marios",
+            "username": "mchristou"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d06d7b6909ed0b1614a61478091c0aad4c915538",
+          "message": "cumulus: don't crash the slot-based collator when the PoV parent is pruned (#14313)\n\nIf the validation code hash could not be fetched at the PoV parent, the\nslot-based block builder returned\nan error. The builder task is essential, so that error shut down the\nwhole node.\n\n  We hit this on Westend para 1111 (Asset Hub Next) on 2026-12-14:\n\n  1. A collator restarted with its relay chain about 90 blocks behind.\n2. Before it caught up, it built two blocks on its outdated head. Those\nblocks were on a fork the rest of\n  the network never used.\n3. A second later it caught up, finality moved past that fork, and the\nfork was pruned.\n4. The next core in the same slot tried to build on top of the pruned\nblock, the code-hash lookup failed,\n  and the node shut down.\n\nThe builder now logs a warning and skips the core instead. The remaining\ncores in that slot only resubmit,\nand the next slot builds from the new best block. That lookup was the\nonly error exit in\n`build_collation_parts_for_core`, so the function now returns `Option`\nand the core loop no longer has an\n  exit path for it.",
+          "timestamp": "2026-12-17T12:13:30Z",
+          "tree_id": "b50bf70eed461cc20bbee4f374424924fbef2442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d06d7b6909ed0b1614a61478091c0aad4c915538"
+        },
+        "date": 1797515733701,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024176665666666663,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007367025320000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1495399810066667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009910223679999977,
             "unit": "seconds"
           }
         ]
