@@ -14,7 +14,7 @@ doc:
     - Manifests: `version = "0.1.0"`, excluded from the umbrella crate as chain-specific, no inherited `readme`, formatted with taplo. `indiv-pallet-members-notifier` enables the `serde` `alloc` and `derive` features itself. `indiv-precompile-fixtures` is `publish = false`.
     - Root `Cargo.toml`: registers the 31 crates and adds `getrandom` and `spin`. `verifiable` moves from 0.1 to 0.4.1. `cumulus-zombienet-sdk-tests` stays on 0.1 through `verifiable-legacy`, because its chain spec embeds a runtime built against 0.1.
     - `Cargo.lock`: adds the 31 crates and `verifiable` 0.4.1. No existing version changes.
-    - `.github/CODEOWNERS`: `@paritytech/pop` owns `substrate/frame/individuality/`. The rule takes effect once the team has write access to this repository.
+    - `.github/CODEOWNERS` and `.github/review-bot.yml`: changes to `substrate/frame/individuality/` request a review from `@paritytech/pop` and need one approval from it. The CODEOWNERS rule takes effect once the team has write access to this repository.
     - Licensing, from #14346, which merges into this branch before the merge queue: the files name Substrate in their header and the crates are Apache-2.0.
 
     ## Review
