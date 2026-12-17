@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797508752914,
+  "lastUpdate": 1797514612056,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -162971,6 +162971,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 3022540007,
             "range": "± 26985442",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marios@parity.io",
+            "name": "Marios",
+            "username": "mchristou"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "d06d7b6909ed0b1614a61478091c0aad4c915538",
+          "message": "cumulus: don't crash the slot-based collator when the PoV parent is pruned (#14313)\n\nIf the validation code hash could not be fetched at the PoV parent, the\nslot-based block builder returned\nan error. The builder task is essential, so that error shut down the\nwhole node.\n\n  We hit this on Westend para 1111 (Asset Hub Next) on 2026-12-14:\n\n  1. A collator restarted with its relay chain about 90 blocks behind.\n2. Before it caught up, it built two blocks on its outdated head. Those\nblocks were on a fork the rest of\n  the network never used.\n3. A second later it caught up, finality moved past that fork, and the\nfork was pruned.\n4. The next core in the same slot tried to build on top of the pruned\nblock, the code-hash lookup failed,\n  and the node shut down.\n\nThe builder now logs a warning and skips the core instead. The remaining\ncores in that slot only resubmit,\nand the next slot builds from the new best block. That lookup was the\nonly error exit in\n`build_collation_parts_for_core`, so the function now returns `Option`\nand the core loop no longer has an\n  exit path for it.",
+          "timestamp": "2026-12-17T12:13:30Z",
+          "tree_id": "b50bf70eed461cc20bbee4f374424924fbef2442",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/d06d7b6909ed0b1614a61478091c0aad4c915538"
+        },
+        "date": 1797514575319,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19746103,
+            "range": "± 259306",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20416164,
+            "range": "± 224833",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21758297,
+            "range": "± 197564",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25766433,
+            "range": "± 164475",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60222167,
+            "range": "± 1090051",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 393053388,
+            "range": "± 2671878",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2732351555,
+            "range": "± 136603544",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17183770,
+            "range": "± 139112",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17196602,
+            "range": "± 135141",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17698628,
+            "range": "± 204080",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22684917,
+            "range": "± 164728",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63264368,
+            "range": "± 879096",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 380865047,
+            "range": "± 7128461",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2826160111,
+            "range": "± 21695881",
             "unit": "ns/iter"
           }
         ]
