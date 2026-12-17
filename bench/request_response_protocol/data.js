@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797502448289,
+  "lastUpdate": 1797508752914,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -162863,6 +162863,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2730096470,
             "range": "± 36145622",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "b853c3ebdaafa88c99f329c78a32215b05001be8",
+          "message": "Disable flaky `async-backing-6-seconds-rate` zombienet test (#14342)\n\nDisables `zombienet-polkadot-functional-async-backing-6-seconds-rate`\nand its\n`-legacy-collator-protocol` variant until #14341 is fixed. Since 14 Dec\n2026, 17 of 50\nmerge-queue runs lost at least one of the two.\n\nAlso excludes `web.archive.org` from the link checker. The one such\nlink, in\n`substrate/frame/asset-rewards/src/lib.rs`, refused or timed out in two\nmerge-queue runs on\n16 Dec 2026.\n\nCo-authored-by: Javier Viola <363911+pepoviola@users.noreply.github.com>",
+          "timestamp": "2026-12-17T10:35:34Z",
+          "tree_id": "5b84688fa58677f84d1d4a137413b0b45375ed31",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b853c3ebdaafa88c99f329c78a32215b05001be8"
+        },
+        "date": 1797508706488,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21100421,
+            "range": "± 113442",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21548441,
+            "range": "± 172705",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23041110,
+            "range": "± 513429",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 28380622,
+            "range": "± 814573",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 64834104,
+            "range": "± 1174722",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 391735582,
+            "range": "± 10691488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3192301954,
+            "range": "± 122699269",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18749383,
+            "range": "± 113305",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18642663,
+            "range": "± 122690",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 19401353,
+            "range": "± 110327",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 24664369,
+            "range": "± 151520",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 66696734,
+            "range": "± 1717773",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 390530248,
+            "range": "± 8312793",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 3022540007,
+            "range": "± 26985442",
             "unit": "ns/iter"
           }
         ]
