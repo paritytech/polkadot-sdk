@@ -105,13 +105,6 @@ fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u
 		.unwrap_or(0)
 }
 
-/// Queue one send on `stream` directly.
-fn queue_send<T: Config>(stream: StreamId) {
-	let payload = vec![0u8];
-	OutboundMessages::<T>::set(stream, vec![payload]);
-	SendsThisBlock::<T>::mutate(|sends| *sends = sends.saturating_add(1));
-}
-
 /// An inbound channel that is open and consuming, with a wide frontier.
 fn open_inbound<T: Config>(channel: InChannelId) {
 	let peak = sp_io::hashing::blake2_256(&channel.ack_stream().to_bytes()).into();
@@ -322,7 +315,7 @@ mod benchmarks {
 		let stream = channel.data_stream();
 		set_outbound_frontier::<T>(stream);
 		mark_rolled_over::<T>();
-		queue_send::<T>(stream);
+		Pallet::<T>::append_to_stream(stream, vec![0]).expect("one send fits; qed");
 		let sent = MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count() + 1);
 
 		#[extrinsic_call]
@@ -496,8 +489,9 @@ mod benchmarks {
 	#[benchmark(pov_mode = Measured)]
 	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
 		for i in 0..d {
-			queue_send::<T>(deep_stream(i));
+			OutboundMessages::<T>::set(deep_stream(i), vec![vec![0u8]]);
 		}
+		SendsThisBlock::<T>::put(d);
 		mark_rolled_over::<T>();
 
 		// The sends were the previous block's.
@@ -518,11 +512,11 @@ mod benchmarks {
 	fn commit_sends(k: Linear<0, 16>) {
 		let sends: Vec<StreamId> = (0..k).map(deep_stream).collect();
 		build_deep_tree::<T>(&sends);
+		mark_rolled_over::<T>();
 		for stream in &sends {
 			set_outbound_frontier::<T>(*stream);
-			queue_send::<T>(*stream);
+			Pallet::<T>::append_to_stream(*stream, vec![0]).expect("the batch fits; qed");
 		}
-		mark_rolled_over::<T>();
 
 		#[block]
 		{
