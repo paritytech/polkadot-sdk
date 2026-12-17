@@ -847,6 +847,8 @@ pub type UncheckedExtrinsic =
 /// All migrations executed on runtime upgrade as a nested tuple of types implementing
 /// `OnRuntimeUpgrade`. Included migrations must be idempotent.
 type Migrations = (
+	// unreleased
+	pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 	// permanent
 	pallet_xcm::migration::MigrateToLatestXcmVersion<Runtime>,
 	// unreleased
@@ -1333,7 +1335,9 @@ impl_runtime_apis! {
 					}
 				}
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
 

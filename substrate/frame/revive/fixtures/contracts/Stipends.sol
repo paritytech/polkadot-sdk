@@ -643,6 +643,23 @@ contract TerminatingReceiver {
 }
 
 /**
+ * @title BurningReceiver
+ * @dev Burns `amount` through the system precompile on receiving a call.
+ */
+contract BurningReceiver {
+    uint256 immutable amount;
+
+    constructor(uint256 _amount) payable {
+        amount = _amount;
+    }
+
+    receive() external payable {
+        (bool success, ) = SYSTEM_ADDR.call(abi.encodeCall(ISystem.burn, (amount)));
+        require(success, "burn failed");
+    }
+}
+
+/**
  * @title TransientWritingReceiver
  * @dev Writes transient storage on receiving value, failing unless the write is visible.
  */

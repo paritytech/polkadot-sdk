@@ -29,15 +29,14 @@ jobs:
           rustup default $RUST_VERSION
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: install parity-publish
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev pkg-config
-          # parity-publish master: 0.10.18 and paritytech/parity-publish#96, which is not released.
-          cargo install --git https://github.com/paritytech/parity-publish --rev 2992ea32bae9194ae786702c62fd613b310cb4b0 --locked -q parity-publish
+          cargo install parity-publish@0.10.19 --locked -q
 
       - name: parity-publish check
         run: parity-publish --color always check --allow-unpublished

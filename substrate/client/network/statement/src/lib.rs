@@ -175,7 +175,8 @@ use sp_runtime::{
 	BoundedVec,
 };
 use sp_statement_store::{
-	AdmittedBatch, FilterDecision, Hash, Statement, StatementSource, StatementStore, SubmitResult,
+	AdmittedBatch, FilterDecision, Hash, ShortHash, Statement, StatementSource, StatementStore,
+	SubmitResult,
 };
 use std::{
 	collections::{hash_map::Entry, HashMap, HashSet, VecDeque},
@@ -198,6 +199,11 @@ mod test_helpers;
 pub type Statements = Vec<Statement>;
 
 type StatementBatch = BoundedVec<Statement, ConstU32<{ MAX_STATEMENTS_PER_NOTIFICATION as u32 }>>;
+
+type AnnouncedHashes = BoundedVec<ShortHash, ConstU32<{ MAX_ANNOUNCED_HASHES as u32 }>>;
+
+/// One bit per announced hash, the lowest bit of a byte first.
+type WantedBitmap = BoundedVec<u8, ConstU32<{ MAX_ANNOUNCED_HASHES.div_ceil(8) as u32 }>>;
 
 /// The protocol version that was negotiated with a peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,6 +252,18 @@ enum StatementMessage {
 	/// Bloom filter bytes representing the topics this peer is interested in.
 	#[codec(index = 1)]
 	ExplicitTopicAffinity(AffinityFilter),
+	/// Asks the peer to announce the statements it holds for this node. The id grows within a
+	/// connection.
+	#[codec(index = 2)]
+	AnnounceRequest { id: u64 },
+	/// Short hashes of statements the sender holds for this peer, sent ahead of their bodies in
+	/// answer to the request `request_id`. An announce without hashes is the last one.
+	#[codec(index = 3)]
+	Announce { id: u64, request_id: u64, hashes: AnnouncedHashes },
+	/// The answer to the announce `announce_id`: a set bit asks for the body of the hash at that
+	/// position.
+	#[codec(index = 4)]
+	Want { announce_id: u64, wanted: WantedBitmap },
 }
 
 /// Codec variant index for `StatementMessage::Statements`, kept in sync with `#[codec(index)]`.
@@ -263,6 +281,19 @@ impl StatementMessage {
 		STATEMENTS_VARIANT_INDEX.encode_to(&mut out);
 		statements.encode_to(&mut out);
 		out
+	}
+
+	/// Decode a notification from a peer that negotiated `version`. Only a staging peer may send
+	/// the messages of set reconciliation.
+	fn decode_from(version: PeerProtocolVersion, mut notification: &[u8]) -> Option<Self> {
+		match Self::decode(&mut notification).ok()? {
+			Self::AnnounceRequest { .. } | Self::Announce { .. } | Self::Want { .. }
+				if version != PeerProtocolVersion::VStaging =>
+			{
+				None
+			},
+			message => Some(message),
+		}
 	}
 }
 
@@ -303,6 +334,9 @@ const STATEMENT_PROTOCOL_V2: &str = "statement/2";
 /// V1 statement protocol suffix: flood gossip without affinity filters. No breaking changes will
 /// be made to it.
 const STATEMENT_PROTOCOL_V1: &str = "statement/1";
+/// Kademlia protocol suffix. It repeats the private `kademlia_protocol_name` of `sc-network`, and
+/// the two must stay equal, or identify indexes no peer.
+const KAD_PROTOCOL: &str = "kad";
 /// Maximum time we wait for sending a notification to a peer.
 const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Consecutive failed sends that disconnect the peer.
@@ -323,6 +357,8 @@ const INITIAL_SYNC_BURST_INTERVAL: std::time::Duration = std::time::Duration::fr
 /// Maximum admission-journal entries one initial-sync fetch visits, so that a peer whose
 /// affinity matches nothing cannot make one burst walk the whole journal in the event loop.
 const INITIAL_SYNC_SCAN_LIMIT: usize = 4096;
+/// Most hashes one announce carries.
+const MAX_ANNOUNCED_HASHES: usize = 4096;
 /// Interval for processing pending topic affinity changes from peers.
 const PENDING_AFFINITIES_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// Interval between sweeps that evict statement-store peers unseen for the staleness TTL, so the
@@ -664,6 +700,9 @@ pub struct StatementHandlerPrototype {
 	protocol_name: ProtocolName,
 	/// Names that mark a peer on the DHT path: `statement/3` and `statement/staging`.
 	dht_protocols: Vec<ProtocolName>,
+	/// The Kademlia protocol of the chain, listed in identify by a full node of any release and by
+	/// no light client.
+	kad_protocol: ProtocolName,
 	notification_service: Box<dyn NotificationService>,
 	/// Inbound slots for full peers, [`DhtConfig::in_peers`].
 	in_peers_full: u32,
@@ -692,6 +731,7 @@ impl StatementHandlerPrototype {
 		let dht_protocols = [STATEMENT_PROTOCOL_V3, STATEMENT_PROTOCOL_STAGING]
 			.map(|version| versioned_protocol_name(&hex, fork_id, version).into())
 			.into();
+		let kad_protocol = versioned_protocol_name(&hex, fork_id, KAD_PROTOCOL).into();
 		// The default set holds `--in-peers-light` only as part of its inbound total, so the
 		// light allowance is recovered the way the sync engine recovers it.
 		let default_set = &network_config.default_peers_set;
@@ -747,6 +787,7 @@ impl StatementHandlerPrototype {
 			Self {
 				protocol_name: protocol_name.into(),
 				dht_protocols,
+				kad_protocol,
 				notification_service,
 				in_peers_full,
 				in_peers_light,
@@ -875,6 +916,7 @@ impl StatementHandlerPrototype {
 		let handler = StatementHandler {
 			protocol_name: self.protocol_name,
 			dht_protocols: self.dht_protocols,
+			kad_protocol: self.kad_protocol,
 			notification_service: self.notification_service,
 			propagate_timeout: (Box::pin(interval(PROPAGATE_TIMEOUT))
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -933,6 +975,9 @@ pub struct StatementHandler<
 	protocol_name: ProtocolName,
 	/// Names that mark a peer on the DHT path: `statement/3` and `statement/staging`.
 	dht_protocols: Vec<ProtocolName>,
+	/// The Kademlia protocol of the chain, listed in identify by a full node of any release and by
+	/// no light client.
+	kad_protocol: ProtocolName,
 	/// Interval at which we call `propagate_statements`.
 	propagate_timeout: stream::Fuse<Pin<Box<dyn Stream<Item = ()> + Send>>>,
 	/// Pending statements verification tasks.
@@ -1449,9 +1494,11 @@ where
 		let dht_protocols = [STATEMENT_PROTOCOL_V3, STATEMENT_PROTOCOL_STAGING]
 			.map(|version| format!("{prefix}{version}").into())
 			.into();
+		let kad_protocol = format!("{prefix}{KAD_PROTOCOL}").into();
 		Self {
 			protocol_name,
 			dht_protocols,
+			kad_protocol,
 			notification_service,
 			propagate_timeout,
 			pending_statements: FuturesUnordered::new(),
@@ -1607,7 +1654,10 @@ where
 		match event {
 			Event::PeersDiscovered(peers) => self.dht.on_peers_discovered(peers),
 			Event::PeerIdentified { peer, supported_protocols } => {
-				let supported = self.dht_protocols.iter().any(|p| supported_protocols.contains(p));
+				// A light client lists the statement protocol too, and only its substream reveals
+				// the role. Kademlia tells it from a full node before any substream opens.
+				let supported = supported_protocols.contains(&self.kad_protocol) &&
+					self.dht_protocols.iter().any(|p| supported_protocols.contains(p));
 				self.dht.on_peer_identified(peer, supported)
 			},
 			// The stream is filtered to `PeersDiscovered` and `PeerIdentified`, so no other
@@ -2115,7 +2165,10 @@ where
 					PeerProtocolVersion::V3 |
 					PeerProtocolVersion::VStaging => {
 						// V2 and later peers send StatementMessage enum.
-						if let Ok(message) = StatementMessage::decode(&mut notification.as_ref()) {
+						if let Some(message) = StatementMessage::decode_from(
+							peer_data.protocol_version,
+							notification.as_ref(),
+						) {
 							match message {
 								StatementMessage::Statements(statements) => {
 									self.on_statements(peer, statements.into_inner());
@@ -2161,11 +2214,30 @@ where
 										peer_data.pending_topic_affinity = Some(filter);
 									}
 								},
+								StatementMessage::AnnounceRequest { id } => {
+									log::trace!(
+										target: LOG_TARGET,
+										"Dropping announce request {id} from {peer}",
+									);
+								},
+								StatementMessage::Announce { id, hashes, .. } => {
+									log::trace!(
+										target: LOG_TARGET,
+										"Dropping announce {id} of {} hashes from {peer}",
+										hashes.len(),
+									);
+								},
+								StatementMessage::Want { announce_id, .. } => {
+									log::trace!(
+										target: LOG_TARGET,
+										"Dropping want for announce {announce_id} from {peer}",
+									);
+								},
 							}
 						} else {
 							log::debug!(
 								target: LOG_TARGET,
-								"Failed to decode v2 statement message from {peer}"
+								"Failed to decode a statement message of the negotiated protocol from {peer}"
 							);
 							self.network.report_peer(peer, rep::BAD_MESSAGE);
 							if dht_enabled() {
@@ -3279,7 +3351,7 @@ mod tests {
 	use super::*;
 	use crate::test_helpers::{filter_over, topic, topology_config};
 	use governor::clock::FakeRelativeClock;
-	use sp_statement_store::Topic;
+	use sp_statement_store::{HashWalkCursor, HashesBatch, Topic};
 	use std::{
 		sync::{
 			atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -3905,6 +3977,49 @@ mod tests {
 		fn remove_by(&self, _who: [u8; 32]) -> sp_statement_store::Result<()> {
 			unimplemented!()
 		}
+
+		fn hashes_by_topic(
+			&self,
+			from: &sp_statement_store::HashWalkCursor,
+			scan_limit: usize,
+			wanted: &mut dyn FnMut(&Topic) -> bool,
+		) -> sp_statement_store::Result<sp_statement_store::HashesBatch> {
+			let mut rows: Vec<Vec<u8>> = self
+				.statements
+				.lock()
+				.unwrap()
+				.iter()
+				.flat_map(|(hash, statement)| {
+					statement.topics().iter().map(move |topic| [&topic.0[..], &hash[..]].concat())
+				})
+				.filter(|row| row.as_slice() >= from.as_bytes())
+				.collect();
+			rows.sort_unstable();
+			let mut hashes = Vec::new();
+			let mut verdict = None;
+			for (scanned, row) in rows.into_iter().enumerate() {
+				if scanned == scan_limit {
+					return Ok(HashesBatch { hashes, next: Some(HashWalkCursor::new(row)) });
+				}
+				let topic = Topic(row[..32].try_into().unwrap());
+				let hash: Hash = row[32..].try_into().unwrap();
+				if verdict.map(|(asked, _)| asked) != Some(topic) {
+					verdict = Some((topic, wanted(&topic)));
+				}
+				if verdict.is_some_and(|(_, wanted)| wanted) && !hashes.contains(&hash) {
+					hashes.push(hash);
+				}
+			}
+			Ok(HashesBatch { hashes, next: None })
+		}
+
+		fn known_short_hashes(&self, short_hashes: &[ShortHash]) -> Vec<bool> {
+			let statements = self.statements.lock().unwrap();
+			short_hashes
+				.iter()
+				.map(|short| statements.keys().any(|hash| hash.starts_with(short)))
+				.collect()
+		}
 	}
 
 	fn build_handler(
@@ -3948,6 +4063,7 @@ mod tests {
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -5172,6 +5288,7 @@ mod tests {
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -5242,6 +5359,7 @@ mod tests {
 		let handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -7149,7 +7267,9 @@ mod tests {
 		let staging: ProtocolName = format!("/aa/{STATEMENT_PROTOCOL_STAGING}").into();
 		let (mut handler, _statement_store, _network, _notification_service) =
 			build_handler_no_peers();
+		let kad: ProtocolName = format!("/aa/{KAD_PROTOCOL}").into();
 		handler.dht_protocols = vec![v3.clone(), staging.clone()];
+		handler.kad_protocol = kad.clone();
 		// A lone node is the replica of the topic at a peer's key until it indexes that peer.
 		let remote = PeerId::random();
 		handler.dht = DhtOrchestrator::new(
@@ -7162,19 +7282,26 @@ mod tests {
 			None,
 		);
 		let topic = Topic(sp_crypto_hashing::blake2_256(&remote.to_bytes()));
-		let mut identify = |protocol: &ProtocolName| {
+		let mut identify = |protocols: &[&ProtocolName]| {
 			handler.handle_network_event(Event::PeerIdentified {
 				peer: remote,
-				supported_protocols: HashSet::from([protocol.clone()]),
+				supported_protocols: protocols.iter().map(|&p| p.clone()).collect(),
 			});
 			!handler.dht.is_replica_for(&[topic])
 		};
 
-		assert!(!identify(&v2), "a statement/2 peer is not indexed");
-		assert!(identify(&v3));
-		assert!(!identify(&v2));
-		assert!(identify(&staging), "a staging peer is indexed");
-		assert!(!identify(&"/bb/statement/3".into()), "another chain's peer is not indexed");
+		assert!(!identify(&[&v2, &kad]), "a statement/2 peer is not indexed");
+		assert!(identify(&[&v3, &kad]));
+		assert!(!identify(&[&v2, &kad]));
+		assert!(identify(&[&staging, &kad]), "a staging peer is indexed");
+		assert!(
+			!identify(&[&v3]),
+			"a peer outside Kademlia, such as a light client, is not indexed"
+		);
+		assert!(
+			!identify(&[&"/bb/statement/3".into(), &kad]),
+			"another chain's peer is not indexed"
+		);
 	}
 
 	#[test]
@@ -7206,6 +7333,89 @@ mod tests {
 		let (main, fallbacks) = protocol_names("aa", Some("fork"), true, false);
 		assert_eq!(main, "/aa/fork/statement/3");
 		assert_eq!(fallbacks, vec!["/aa/fork/statement/2", "/aa/fork/statement/1"]);
+	}
+
+	#[test]
+	fn reconciliation_messages_encoding_snapshot() {
+		let request = StatementMessage::AnnounceRequest { id: 1 };
+		assert_eq!(request.encode(), vec![2, 1, 0, 0, 0, 0, 0, 0, 0]);
+
+		let announce = StatementMessage::Announce {
+			id: 2,
+			request_id: 1,
+			hashes: vec![[0xAA; 12]].try_into().unwrap(),
+		};
+		let mut expected = vec![3, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4];
+		expected.extend([0xAA; 12]);
+		assert_eq!(announce.encode(), expected);
+
+		let want =
+			StatementMessage::Want { announce_id: 2, wanted: vec![0b101].try_into().unwrap() };
+		assert_eq!(want.encode(), vec![4, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0b101]);
+	}
+
+	#[tokio::test]
+	async fn only_a_staging_peer_sends_the_reconciliation_messages_without_a_report() {
+		let (mut handler, _statement_store, network, notification_service) =
+			build_handler_no_peers();
+		let peer_id = PeerId::random();
+		handler
+			.handle_notification_event(NotificationEvent::NotificationStreamOpened {
+				peer: peer_id,
+				direction: sc_network::service::traits::Direction::Inbound,
+				handshake: vec![],
+				negotiated_fallback: None,
+			})
+			.await;
+
+		let request = StatementMessage::AnnounceRequest { id: 1 };
+		let announce = StatementMessage::Announce {
+			id: 1,
+			request_id: 1,
+			hashes: vec![[1; 12]].try_into().unwrap(),
+		};
+		let want = StatementMessage::Want { announce_id: 1, wanted: vec![1].try_into().unwrap() };
+		let messages = [request.encode(), announce.encode(), want.encode()];
+
+		for version in
+			[PeerProtocolVersion::VStaging, PeerProtocolVersion::V2, PeerProtocolVersion::V3]
+		{
+			handler.peers.get_mut(&peer_id).unwrap().protocol_version = version;
+			for message in messages.clone() {
+				handler
+					.handle_notification_event(NotificationEvent::NotificationReceived {
+						peer: peer_id,
+						notification: message.into(),
+					})
+					.await;
+			}
+			if version == PeerProtocolVersion::VStaging {
+				assert!(network.get_reports().is_empty());
+				assert!(notification_service.get_sent_notifications().is_empty());
+			}
+		}
+		assert_eq!(network.get_reports().len(), 6);
+	}
+
+	#[test]
+	fn reconciliation_messages_over_the_hash_limit_fail_to_decode() {
+		let message = |index: u8, ids: usize, items: usize, item_len: usize| {
+			let mut bytes = vec![index];
+			bytes.extend(vec![0; ids * 8]);
+			Compact(items as u32).encode_to(&mut bytes);
+			bytes.extend(vec![0; items * item_len]);
+			bytes
+		};
+		let announce = |hashes| message(3, 2, hashes, 12);
+		let want = |bytes| message(4, 1, bytes, 1);
+		let decode =
+			|bytes: Vec<u8>| StatementMessage::decode_from(PeerProtocolVersion::VStaging, &bytes);
+
+		assert!(decode(announce(0)).is_some(), "the last announce carries no hashes");
+		assert!(decode(announce(MAX_ANNOUNCED_HASHES)).is_some());
+		assert!(decode(announce(MAX_ANNOUNCED_HASHES + 1)).is_none());
+		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8)).is_some());
+		assert!(decode(want(MAX_ANNOUNCED_HASHES / 8 + 1)).is_none());
 	}
 
 	#[test]
@@ -7949,6 +8159,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service.clone()),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8459,6 +8670,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: "/statement/1".into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8620,6 +8832,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: "/statement/1".into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8722,6 +8935,7 @@ mod tests {
 		let mut handler = StatementHandler {
 			protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 			dht_protocols: Vec::new(),
+			kad_protocol: "/kad".into(),
 			notification_service: Box::new(notification_service),
 			propagate_timeout: (Box::pin(futures::stream::pending())
 				as Pin<Box<dyn Stream<Item = ()> + Send>>)
@@ -8848,6 +9062,7 @@ mod tests {
 				StatementHandler {
 					protocol_name: format!("/{STATEMENT_PROTOCOL_V1}").into(),
 					dht_protocols: Vec::new(),
+					kad_protocol: "/kad".into(),
 					notification_service: Box::new(TestNotificationService::new()),
 					propagate_timeout: (Box::pin(futures::stream::pending())
 						as Pin<Box<dyn Stream<Item = ()> + Send>>)

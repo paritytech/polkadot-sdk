@@ -734,34 +734,16 @@ where
 			})
 			.collect::<Vec<_>>();
 
+		let resubmittable_headers =
+			bucket_by_selector::<Block>(&cx.resubmittable_headers, cores.total_cores());
+		cores.visit_least_queued_first::<Block>(&resubmittable_headers);
+
 		tracing::debug!(
 			target: LOG_TARGET,
 			?blocks_per_cores,
-			core_indices = ?cores.core_indices(),
+			visiting_order = ?cores.visiting_order(),
 			"Core configuration",
 		);
-
-		// Core affinity serves two purposes: spread resubmission work over the assigned cores
-		// instead of piling it on one, and keep each resubmittable block on a single core so it is
-		// not refetched by another. The second holds only while the assigned cores keep their
-		// order across slots; when it shifts, a duplicate refetch is possible if the block is
-		// re-advertised within ~4s.
-		let total_cores = cores.total_cores();
-		let mut resubmittable_headers: PerSelectorResubmittableHeaders<Block> = HashMap::new();
-		if total_cores > 0 {
-			for header in &cx.resubmittable_headers {
-				let Some(core_info) = CumulusDigestItem::find_core_info(header.digest()) else {
-					tracing::warn!(
-						target: LOG_TARGET,
-						block_hash = ?header.hash(),
-						"Skipping resubmittable entry without CoreInfo digest.",
-					);
-					continue;
-				};
-				let target = (core_info.selector.0 as u32) % total_cores;
-				resubmittable_headers.entry(target).or_default().push(header.clone());
-			}
-		}
 
 		Ok(Some(CorePlan {
 			block_time: self.relay_chain_slot_duration / number_of_blocks,
@@ -771,6 +753,37 @@ where
 			resubmittable_headers,
 		}))
 	}
+}
+
+/// Group resubmittable headers by build selector, keyed `selector % total_cores`.
+///
+/// Core affinity serves two purposes: spread resubmission work over the assigned cores instead of
+/// piling it on one, and keep each resubmittable block on a single core so it is not refetched by
+/// another. The second holds only while the assigned cores keep their order across slots; when it
+/// shifts, a duplicate refetch is possible if the block is re-advertised within ~4s.
+pub(super) fn bucket_by_selector<Block: BlockT>(
+	headers: &[Block::Header],
+	total_cores: u32,
+) -> PerSelectorResubmittableHeaders<Block> {
+	let mut buckets: PerSelectorResubmittableHeaders<Block> = HashMap::new();
+	if total_cores == 0 {
+		return buckets;
+	}
+	for header in headers {
+		let Some(core_info) = CumulusDigestItem::find_core_info(header.digest()) else {
+			tracing::warn!(
+				target: LOG_TARGET,
+				block_hash = ?header.hash(),
+				"Skipping resubmittable entry without CoreInfo digest.",
+			);
+			continue;
+		};
+		buckets
+			.entry((core_info.selector.0 as u32) % total_cores)
+			.or_default()
+			.push(header.clone());
+	}
+	buckets
 }
 
 /// Run block-builder.
@@ -924,7 +937,7 @@ where
 				let maybe_parts = if scheduling_changed {
 					None
 				} else {
-					match build_collation_parts_for_core(BuildCollationParams {
+					build_collation_parts_for_core(BuildCollationParams {
 						pov_parent_header: pov_parent_header.clone(),
 						relay_parent_header: cx.relay_parent(),
 						max_pov_size: cx.max_pov_size,
@@ -951,10 +964,6 @@ where
 						para_client: &*env.para_client,
 					})
 					.await
-					{
-						Ok(maybe_parts) => maybe_parts,
-						Err(()) => return,
-					}
 				};
 
 				let has_fresh = maybe_parts.is_some();
@@ -1154,7 +1163,8 @@ where
 /// Build one core's collation (possibly multiple blocks) and return its [`CollationParts`].
 ///
 /// The caller submits the message and chains the next core's PoV parent off
-/// [`tip_header`](CollationParts::tip_header).
+/// [`tip_header`](CollationParts::tip_header). `None` skips the core (nothing built, or the PoV
+/// parent state is unavailable).
 async fn build_collation_parts_for_core<
 	Block: BlockT,
 	P,
@@ -1190,7 +1200,7 @@ async fn build_collation_parts_for_core<
 		para_slot,
 		para_client,
 	}: BuildCollationParams<'_, Block, P, RelayClient, BI, CIDP, Proposer, CS, CHP, Client>,
-) -> Result<Option<CollationParts<Block>>, ()>
+) -> Option<CollationParts<Block>>
 where
 	RelayClient: RelayChainInterface + 'static,
 	P: Pair,
@@ -1219,14 +1229,17 @@ where
 		max_pov_size,
 	};
 
+	// The PoV parent can be pruned mid-slot when finality overtakes a fork we built on. Later cores
+	// in this slot only resubmit; the next slot re-runs the parent search.
 	let Some(validation_code_hash) = code_hash_provider.code_hash_at(pov_parent_hash) else {
-		tracing::error!(
+		tracing::warn!(
 			target: LOG_TARGET,
+			?core_index,
 			?pov_parent_hash,
-			"Could not fetch validation code hash",
+			"Could not fetch validation code hash; skipping the core.",
 		);
 
-		return Err(());
+		return None;
 	};
 
 	check_validation_code_or_log(&validation_code_hash, para_id, relay_client, relay_parent_hash)
@@ -1269,7 +1282,7 @@ where
 				"Cannot build next block due to unincluded segment constraints, skipping entire bundle. Will continue at the next slot."
 			);
 
-			return Ok(None);
+			return None;
 		}
 
 		// Create schedule for this block to determine timing decisions
@@ -1309,7 +1322,7 @@ where
 		{
 			Err(err) => {
 				tracing::error!(target: LOG_TARGET, ?err, "Failed to create inherent data.");
-				return Ok(None);
+				return None;
 			},
 			Ok(x) => x,
 		};
@@ -1367,7 +1380,7 @@ where
 			.await
 		else {
 			tracing::error!(target: LOG_TARGET, "Unable to build block at slot.");
-			return Ok(None);
+			return None;
 		};
 
 		parent_hash = built_block.block.header().hash();
@@ -1404,7 +1417,7 @@ where
 
 		if let Err(error) = collator.import_block(import_block).await {
 			tracing::error!(target: LOG_TARGET, ?error, "Failed to import built block.");
-			return Ok(None);
+			return None;
 		}
 
 		// Announce the newly built block to our peers.
@@ -1453,7 +1466,7 @@ where
 			"Did not build any blocks, returning"
 		);
 
-		return Ok(None);
+		return None;
 	}
 
 	let proof = StorageProof::merge(proofs);
@@ -1470,11 +1483,11 @@ where
 	// collation task does not re-query. Without it the entry can't be resubmitted anyway, so skip
 	// the fresh collation for this slot.
 	let Some(relay_parent_session) = session else {
-		return Ok(None);
+		return None;
 	};
 
 	// Return the parts; the caller submits and paces the core.
-	Ok(Some(CollationParts {
+	Some(CollationParts {
 		relay_parent: relay_parent_hash,
 		parent_header: pov_parent_header.clone(),
 		blocks,
@@ -1482,7 +1495,7 @@ where
 		validation_code_hash,
 		validation_data,
 		relay_parent_session,
-	}))
+	})
 }
 
 /// Translate the slot of the relay parent to the slot of the parachain.
@@ -1580,37 +1593,70 @@ where
 
 /// Return value of [`determine_cores`].
 pub struct Cores {
-	selector: CoreSelector,
+	order: Vec<u8>,
+	position: usize,
 	claim_queue_offset: ClaimQueueOffset,
 	core_indices: Vec<CoreIndex>,
 }
 
 impl Cores {
+	/// Visit `core_indices` in selector order.
+	pub(super) fn new(core_indices: Vec<CoreIndex>, claim_queue_offset: ClaimQueueOffset) -> Self {
+		let order = (0..core_indices.len()).map(|s| s as u8).collect();
+		Self { order, position: 0, claim_queue_offset, core_indices }
+	}
+
+	/// Visit the cores with the fewest queued candidates first, ties by selector.
+	///
+	/// Cores get room in the unincluded segment in visiting order. Always starting at selector 0
+	/// lets the first core keep extra queued candidates, which delay every later block for good.
+	/// Counting candidates (one per bundle) keeps the selector order while queues are level.
+	pub(super) fn visit_least_queued_first<Block: BlockT>(
+		&mut self,
+		queued: &PerSelectorResubmittableHeaders<Block>,
+	) {
+		let candidates = |selector: u8| {
+			queued.get(&(selector as u32)).map_or(0, |headers| {
+				headers
+					.iter()
+					.filter(|h| {
+						CumulusDigestItem::is_last_block_in_core(h.digest()).unwrap_or(true)
+					})
+					.count()
+			})
+		};
+		self.order.sort_by_key(|s| (candidates(*s), *s));
+	}
+
+	fn selector(&self) -> CoreSelector {
+		CoreSelector(self.order[self.position])
+	}
+
 	/// Returns the current [`CoreInfo`].
 	pub fn core_info(&self) -> CoreInfo {
 		CoreInfo {
-			selector: self.selector,
+			selector: self.selector(),
 			claim_queue_offset: self.claim_queue_offset,
 			number_of_cores: (self.core_indices.len() as u16).into(),
 		}
 	}
 
-	/// Returns the core indices.
-	fn core_indices(&self) -> &[CoreIndex] {
-		&self.core_indices
+	/// Core indices in visiting order.
+	fn visiting_order(&self) -> Vec<CoreIndex> {
+		self.order.iter().map(|s| self.core_indices[*s as usize]).collect()
 	}
 
 	/// Returns the current [`CoreIndex`].
 	pub fn core_index(&self) -> CoreIndex {
-		self.core_indices[self.selector.0 as usize]
+		self.core_indices[self.selector().0 as usize]
 	}
 
 	/// Advance to the next available core.
 	///
 	/// Returns `false` if there is no core left.
-	fn advance(&mut self) -> bool {
-		if self.selector.0 as usize + 1 < self.core_indices.len() {
-			self.selector.0 += 1;
+	pub(super) fn advance(&mut self) -> bool {
+		if self.position + 1 < self.order.len() {
+			self.position += 1;
 			true
 		} else {
 			false
@@ -1625,15 +1671,16 @@ impl Cores {
 	/// Truncate `cores` to `max_cores`.
 	pub fn truncate_cores(&mut self, max_cores: u32) {
 		self.core_indices.truncate(max_cores as usize);
+		self.order.retain(|s| (*s as usize) < self.core_indices.len());
 	}
 
 	/// Returns the number of cores left.
 	fn cores_left(&self) -> u32 {
-		self.total_cores() - self.selector.0 as u32
+		(self.order.len() - self.position) as u32
 	}
 
 	/// Returns if the current core is the last core.
-	fn is_last_core(&self) -> bool {
+	pub(super) fn is_last_core(&self) -> bool {
 		self.cores_left() == 1
 	}
 }
@@ -1786,15 +1833,8 @@ pub async fn determine_cores<RI: RelayChainInterface + 'static>(
 		.iter_claims_at_depth_for_para(relay_parent_offset as _, para_id)
 		.collect::<Vec<_>>();
 
-	Ok(if core_indices.is_empty() {
-		None
-	} else {
-		Some(Cores {
-			selector: CoreSelector(0),
-			claim_queue_offset: ClaimQueueOffset(relay_parent_offset as u8),
-			core_indices,
-		})
-	})
+	Ok((!core_indices.is_empty())
+		.then(|| Cores::new(core_indices, ClaimQueueOffset(relay_parent_offset as u8))))
 }
 
 #[cfg(test)]

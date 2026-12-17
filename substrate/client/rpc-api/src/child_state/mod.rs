@@ -87,7 +87,7 @@ pub trait ChildStateApi<Hash> {
 	) -> Result<Option<u64>, Error>;
 
 	/// Returns proof of storage for child key entries at a specific block's state.
-	#[method(name = "state_getChildReadProof", blocking)]
+	#[method(name = "state_getChildReadProof", blocking, with_extensions)]
 	fn read_child_proof(
 		&self,
 		child_storage_key: PrefixedStorageKey,

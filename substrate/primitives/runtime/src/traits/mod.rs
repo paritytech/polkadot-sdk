@@ -1593,6 +1593,8 @@ impl ExtensionPostDispatchWeightHandler<()> for () {
 /// A lazy call (module function and argument values) that can be executed via its `dispatch`
 /// method.
 pub trait Dispatchable {
+	/// Whether the call encodes the exact bytes it was decoded from.
+	const PRESERVES_ENCODED_BYTES: bool = false;
 	/// Every function call from your runtime has an origin, which specifies where the extrinsic was
 	/// generated from. In the case of a signed extrinsic (transaction), the origin contains an
 	/// identifier for the caller. The origin can be empty in the case of an inherent extrinsic.
@@ -2012,6 +2014,18 @@ impl<'a, T: codec::Input> codec::Input for AppendZerosInput<'a, T> {
 			*i = 0;
 		}
 		Ok(())
+	}
+
+	fn descend_ref(&mut self) -> Result<(), codec::Error> {
+		self.0.descend_ref()
+	}
+
+	fn ascend_ref(&mut self) {
+		self.0.ascend_ref()
+	}
+
+	fn on_before_alloc_mem(&mut self, size: usize) -> Result<(), codec::Error> {
+		self.0.on_before_alloc_mem(size)
 	}
 }
 
@@ -2536,6 +2550,30 @@ mod tests {
 		sr25519,
 	};
 	use std::sync::Arc;
+
+	#[test]
+	fn append_zeros_input_respects_resource_limits() {
+		use codec::{DecodeLimit, MemTrackingInput};
+
+		let encoded = vec![1u8; 100].encode();
+
+		let mut input = &encoded[..];
+		let mut input = MemTrackingInput::new(&mut input, 50);
+		assert!(Vec::<u8>::decode(&mut AppendZerosInput::new(&mut input)).is_err());
+		let mut input = &encoded[..];
+		let mut input = MemTrackingInput::new(&mut input, 101);
+		assert_eq!(Vec::<u8>::decode(&mut AppendZerosInput::new(&mut input)), Ok(vec![1u8; 100]));
+
+		let encoded = 7u8.encode();
+		struct ViaAppendZeros(Box<Box<u8>>);
+		impl Decode for ViaAppendZeros {
+			fn decode<I: Input>(input: &mut I) -> Result<Self, codec::Error> {
+				Decode::decode(&mut AppendZerosInput::new(input)).map(Self)
+			}
+		}
+		assert!(ViaAppendZeros::decode_with_depth_limit(1, &mut &encoded[..]).is_err());
+		assert_eq!(**ViaAppendZeros::decode_with_depth_limit(2, &mut &encoded[..]).unwrap().0, 7);
+	}
 
 	macro_rules! signature_verify_test {
 		($algorithm:ident) => {

@@ -1368,7 +1368,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			},
 			ProxyType::SudoBalances => match c {
 				RuntimeCall::Sudo(pallet_sudo::Call::sudo { call: ref x }) => {
-					matches!(x.as_ref(), &RuntimeCall::Balances(..))
+					matches!(x.as_ref().as_ref(), &RuntimeCall::Balances(..))
 				},
 				RuntimeCall::Utility(..) => true,
 				_ => false,
@@ -2017,8 +2017,9 @@ parameter_types! {
 	pub const MaxAgentsToMigrate: u32 = 300;
 }
 
-/// No migrations needed for test runtime (always starts from fresh genesis).
-pub type Migrations = ();
+/// Only the `pallet_xcm` trap account migration, a no-op on this test runtime (it always
+/// starts from a fresh genesis).
+pub type Migrations = (pallet_xcm::migration::v2::MigrateToV2<Runtime>,);
 
 /// Unchecked extrinsic type as expected by this runtime.
 pub type UncheckedExtrinsic =
@@ -2858,7 +2859,9 @@ sp_api::impl_runtime_apis! {
 					}
 				}
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
 			impl frame_system_benchmarking::Config for Runtime {}
