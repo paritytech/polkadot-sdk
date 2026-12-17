@@ -129,6 +129,7 @@ pub type TxExtension = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 			(
 				pallet_bulletin_transaction_storage::extension::StorageLeaves<Runtime>,
 				pallet_bulletin_data_renewal::extension::RenewalLeaves<Runtime>,
+				pallet_bulletin_hop_promotion::PromotionLeaves<Runtime>,
 			),
 		>,
 		pallet_bulletin_transaction_storage::extension::AllowanceBasedPriority<
@@ -418,7 +419,7 @@ impl pallet_migrations::Config for Runtime {
 	type MigrationStatusHandler = ();
 	type FailedMigrationHandler = frame_support::migrations::FreezeChainOnFailedMigration;
 	type MaxServiceWeight = MbmServiceWeight;
-	type WeightInfo = pallet_migrations::weights::SubstrateWeight<Runtime>;
+	type WeightInfo = weights::pallet_migrations::WeightInfo<Runtime>;
 }
 
 parameter_types! {
@@ -705,6 +706,7 @@ where
 				(
 					pallet_bulletin_transaction_storage::extension::StorageLeaves<Runtime>,
 					pallet_bulletin_data_renewal::extension::RenewalLeaves<Runtime>,
+					pallet_bulletin_hop_promotion::PromotionLeaves<Runtime>,
 				),
 			>::default(),
 			pallet_bulletin_transaction_storage::extension::AllowanceBasedPriority::<
@@ -807,6 +809,7 @@ mod benches {
 		[cumulus_pallet_parachain_system, ParachainSystem]
 		[pallet_timestamp, Timestamp]
 		[pallet_balances, Balances]
+		[pallet_transaction_payment, TransactionPayment]
 		[pallet_collator_selection, CollatorSelection]
 		[pallet_validator_collators, ValidatorCollators]
 		[pallet_session, SessionBench::<Runtime>]
@@ -821,6 +824,7 @@ mod benches {
 		[pallet_xcm_benchmarks::generic, XcmGeneric]
 		[cumulus_pallet_weight_reclaim, WeightReclaim]
 		[pallet_utility, Utility]
+		[pallet_migrations, MultiBlockMigrations]
 	);
 }
 
@@ -1204,6 +1208,12 @@ impl_runtime_apis! {
 				Pallet as SystemBench, extensions::Pallet as SystemExtensionsBench,
 			};
 			impl frame_system_benchmarking::Config for Runtime {
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
+				}
+
 				fn setup_set_code_requirements(code: &alloc::vec::Vec<u8>) -> Result<(), BenchmarkError> {
 					ParachainSystem::initialize_for_set_code_benchmark(code.len() as u32);
 					Ok(())
@@ -1221,6 +1231,8 @@ impl_runtime_apis! {
 					(keys.keys, keys.proof.encode())
 				}
 			}
+
+			impl pallet_transaction_payment::BenchmarkConfig for Runtime {}
 
 			use alloc::boxed::Box;
 			use xcm::latest::prelude::*;
@@ -1272,7 +1284,9 @@ impl_runtime_apis! {
 
 				/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
 
