@@ -49,8 +49,8 @@ use frame_support::{
 	dispatch::{DispatchResultWithPostInfo, PostDispatchInfo},
 	ensure, impl_ensure_origin_with_arg_ignoring_arg,
 	traits::{
-		EnsureOrigin, EnsureOriginWithArg, OriginTrait, PollStatus, Polling,
-		RankedMembers, RankedMembersSwapHandler, VoteTally,
+		EnsureOrigin, EnsureOriginWithArg, OriginTrait, PollStatus, Polling, RankedMembers,
+		RankedMembersSwapHandler, VoteTally,
 	},
 	CloneNoBound, DebugNoBound, EqNoBound, PartialEqNoBound,
 };
