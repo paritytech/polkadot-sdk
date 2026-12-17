@@ -450,9 +450,6 @@ pub mod pallet {
 		/// Root origin to specify the weight of the call.
 		///
 		/// The dispatch origin for this call must be _Root_.
-		///
-		/// The call is always of the `Operational` class and its weight is the given `weight`,
-		/// whatever the class and the weight of the inner `call`.
 		#[pallet::call_index(5)]
 		#[pallet::weight((*weight, DispatchClass::Operational))]
 		pub fn with_weight(
