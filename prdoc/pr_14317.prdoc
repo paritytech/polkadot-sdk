@@ -1,0 +1,15 @@
+title: 'pallet-nfts: improve benchmarks'
+
+doc:
+  - audience: Runtime Dev
+    description: |-
+      The benchmark of `destroy` now covers the worst case, where the deposit of every item
+      metadata and of every attribute left in the collection is refunded to a distinct account.
+
+      Runtimes should regenerate the weights of `pallet_nfts` to get the new weight of `pay_tips`.
+
+crates:
+  - name: pallet-nfts
+    bump: patch
+  - name: asset-hub-westend-runtime
+    bump: patch
