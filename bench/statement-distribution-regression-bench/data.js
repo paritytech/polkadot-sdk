@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797522969416,
+  "lastUpdate": 1797534235476,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "41779041+alvicsam@users.noreply.github.com",
-            "name": "Alexander Samusev",
-            "username": "alvicsam"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "81c6db69432b41622d1054b4d3b53068f60bccde",
-          "message": "ci: add parity-default-persistent runners for mq (#12507)\n\ncc https://github.com/paritytech/devops/issues/5413",
-          "timestamp": "2026-06-29T16:07:05Z",
-          "tree_id": "bf6c4c1b01ca5ff85fbb8bd9cb2059da6fc86600",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/81c6db69432b41622d1054b4d3b53068f60bccde"
-        },
-        "date": 1782759943372,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.1,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03830119787,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08210014590799995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "statement-distribution",
             "value": 0.03855639691800001,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "franciscoaguirreperez@gmail.com",
+            "name": "Francisco Aguirre",
+            "username": "franciscoaguirre"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "15f42dffb5f018948c11fca1a48e56a2135470bf",
+          "message": "Account for extrinsic length in CheckWeight (#14307)\n\n`CheckWeight` doesn't take the extra compute depending on the length of\nthe extrinsic into account. This PR adds it.\n\n---------\n\nCo-authored-by: Francisco Aguirre <francisco@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-17T17:26:54Z",
+          "tree_id": "48d2e31c5dfe3df1e5bbf813345c09fcb3c450d1",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/15f42dffb5f018948c11fca1a48e56a2135470bf"
+        },
+        "date": 1797534196118,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.11999999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03893013560800001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0834465230939999,
             "unit": "seconds"
           }
         ]
