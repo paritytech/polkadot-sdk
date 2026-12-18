@@ -238,9 +238,9 @@ benchmarks_instance_pallet! {
 	// Worst case: every item metadata and every attribute left in the collection has its deposit
 	// held by a distinct account, each of them is touched by the refund.
 	destroy {
-		// Burned items that leave an item metadata and an item config behind.
+		// Item metadatas left behind by burned items.
 		let m in 0 .. 1_000;
-		// Burned items that leave only an item config behind.
+		// Item configs left behind by burned items.
 		let c in 0 .. 1_000;
 		// Attributes left behind by burned items.
 		let a in 0 .. 1_000;
@@ -267,7 +267,16 @@ benchmarks_instance_pallet! {
 				false,
 			));
 			burn_item::<T, I>(i as u16);
+			// An item metadata is never left without its item config, but they are charged
+			// separately: `m` is the count of item metadatas and `c` the count of item configs.
+			// Remove the item config by hand so that `m` measures the item metadata alone.
+			ItemConfigOf::<T, I>::remove(collection, item);
+			Collection::<T, I>::mutate(collection, |details| {
+				details.as_mut().unwrap().item_configs -= 1;
+			});
 		}
+		// Not the items above: without their item config, a new mint and burn would remove the
+		// item metadata they left.
 		for i in m..m + c {
 			mint_item::<T, I>(i as u16);
 			lock_item::<T, I>(i as u16);
@@ -301,7 +310,7 @@ benchmarks_instance_pallet! {
 		let witness = Collection::<T, I>::get(collection).unwrap().destroy_witness();
 		assert_eq!(
 			witness,
-			DestroyWitness { item_metadatas: m, item_configs: m + c, attributes: a },
+			DestroyWitness { item_metadatas: m, item_configs: c, attributes: a },
 		);
 	}: _(SystemOrigin::Signed(caller), collection, witness)
 	verify {
