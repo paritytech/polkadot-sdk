@@ -20,7 +20,7 @@
 use crate::{
 	CallProtections, Config, DispatchError, ExecOrigin as Origin, U256, Weight,
 	exec::{CallResources, ErrorOrigin, ExecError},
-	precompiles::{AddressMatcher, Error, Ext, ExtWithInfo, Precompile, Token},
+	precompiles::{AddressMatcher, CallKind, Error, Ext, ExtWithInfo, Precompile, Token},
 };
 use alloc::vec::Vec;
 use alloy_core::{
@@ -59,6 +59,12 @@ impl<T: Config> Precompile for WithInfo<T> {
 	const MATCHER: AddressMatcher = AddressMatcher::Fixed(NonZero::new(0xFF_FF).unwrap());
 	const HAS_CONTRACT_INFO: bool = true;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IWithInfo::IWithInfoCalls::dummy(_) => CallKind::ReadOnly,
+		}
+	}
+
 	fn call_with_info(
 		_address: &[u8; 20],
 		_input: &Self::Interface,
@@ -75,6 +81,22 @@ impl<T: Config> Precompile for NoInfo<T> {
 	type Interface = INoInfo::INoInfoCalls;
 	const MATCHER: AddressMatcher = AddressMatcher::Fixed(NonZero::new(0xEF_FF).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
+
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		use INoInfo::INoInfoCalls;
+
+		match input {
+			INoInfoCalls::identity(_) |
+			INoInfoCalls::reverts(_) |
+			INoInfoCalls::panics(_) |
+			INoInfoCalls::errors(_) |
+			INoInfoCalls::consumeMaxGas(_) |
+			INoInfoCalls::returnData(_) => CallKind::ReadOnly,
+			// The frame they call inherits the read-only context.
+			INoInfoCalls::passData(_) | INoInfoCalls::callContract(_) => CallKind::ReadOnly,
+			INoInfoCalls::callRuntime(_) => CallKind::NonEthSemantics,
+		}
+	}
 
 	fn call(
 		_address: &[u8; 20],
