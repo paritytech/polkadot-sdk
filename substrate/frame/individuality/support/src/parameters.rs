@@ -118,7 +118,7 @@ mod tests {
 		assert_eq!(AtLeastOne::<ZeroU32>::get(), 1);
 		assert_eq!(AtLeastOne::<ZeroU8>::get(), 1);
 		assert_eq!(AtLeastOne::<ConstU32<5>>::get(), 5);
-		assert_eq!(AtLeastOne::<ConstU8<5>>::get(), 5);
+		assert_eq!(<AtLeastOne<ConstU8<5>> as Get<u8>>::get(), 5);
 	}
 
 	#[test]

@@ -39,7 +39,7 @@ extern crate alloc;
 use alloc::{boxed::Box, vec, vec::Vec};
 use codec::Encode;
 use frame_support::{
-	dispatch::{DispatchResultWithPostInfo, PostDispatchInfo},
+	dispatch::{CachedCall, DispatchResultWithPostInfo, PostDispatchInfo},
 	traits::{
 		fungible::{Inspect, Mutate},
 		tokens::Preservation,
@@ -567,7 +567,7 @@ pub mod pallet {
 		)]
 		pub fn dispatch_as_signer(
 			mut origin: OriginFor<T>,
-			call: Box<T::RuntimeCall>,
+			call: Box<CachedCall<T::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let who = match origin.clone().into_caller().try_into() {
 				Ok(Origin::LitePerson(account)) => account,

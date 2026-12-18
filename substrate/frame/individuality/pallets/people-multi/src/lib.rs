@@ -39,8 +39,8 @@ pub use weights::WeightInfo;
 use codec::{Decode, Encode, MaxEncodedLen};
 use frame_support::{
 	dispatch::{
-		extract_actual_weight, DispatchInfo, DispatchResultWithPostInfo, GetDispatchInfo,
-		PostDispatchInfo,
+		extract_actual_weight, CachedCall, DispatchInfo, DispatchResultWithPostInfo,
+		GetDispatchInfo, PostDispatchInfo,
 	},
 	traits::{EnsureOriginWithArg, IsSubType, OriginTrait, UnixTime},
 };
@@ -441,7 +441,7 @@ pub mod pallet {
 		#[pallet::weight(T::WeightInfo::under_alias().saturating_add(call.get_dispatch_info().call_weight))]
 		pub fn under_alias(
 			origin: OriginFor<T>,
-			call: Box<<T as frame_system::Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as frame_system::Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let account = ensure_signed(origin.clone())?;
 			let rev_ca = AccountToAlias::<T>::get(&account).ok_or(Error::<T>::InvalidAccount)?;
@@ -798,7 +798,7 @@ pub mod pallet {
 		fn derivative_call(
 			mut origin: OriginFor<T>,
 			local_origin: Origin,
-			call: <T as frame_system::Config>::RuntimeCall,
+			call: CachedCall<<T as frame_system::Config>::RuntimeCall>,
 			derivation_weight: Weight,
 		) -> DispatchResultWithPostInfo {
 			origin.set_caller_from(<T::RuntimeOrigin as OriginTrait>::PalletsOrigin::from(

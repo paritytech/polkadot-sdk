@@ -452,7 +452,7 @@ mod benches {
 			frame_system::Call::<T>::remark { remark: Vec::new() }.into();
 
 		#[extrinsic_call]
-		_(crate::Origin::<T>::LitePerson(lite_account.clone()), Box::new(nested));
+		_(crate::Origin::<T>::LitePerson(lite_account.clone()), Box::new(CachedCall::new(nested)));
 
 		Ok(())
 	}
