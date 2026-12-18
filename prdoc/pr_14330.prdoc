@@ -74,3 +74,5 @@ crates:
   bump: minor
 - name: frame-executive
   bump: patch
+- name: asset-hub-westend-runtime
+  bump: patch
