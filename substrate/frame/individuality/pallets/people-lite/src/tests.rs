@@ -921,7 +921,7 @@ fn as_lite_person_matches_main_behavior() {
 			remark: b"lite-ok".to_vec(),
 		});
 		let outer = RuntimeCall::PeopleLite(crate::Call::<Test>::dispatch_as_signer {
-			call: Box::new(nested),
+			call: Box::new(nested.into()),
 		});
 		assert_ok!(exec_as_lite_person_tx(lite_account, outer, 0));
 
@@ -1580,7 +1580,7 @@ fn dispatch_as_signer_succeeds_for_lite_person_origin() {
 
 		assert_ok!(PeopleLitePallet::<Test>::dispatch_as_signer(
 			crate::Origin::<Test>::LitePerson(lite_account).into(),
-			Box::new(nested),
+			Box::new(nested.into()),
 		));
 	});
 }
@@ -1594,7 +1594,7 @@ fn dispatch_as_signer_fails_for_wrong_origin() {
 
 		let err = PeopleLitePallet::<Test>::dispatch_as_signer(
 			frame_system::RawOrigin::Root.into(),
-			Box::new(nested),
+			Box::new(nested.into()),
 		)
 		.expect_err("root origin should fail");
 

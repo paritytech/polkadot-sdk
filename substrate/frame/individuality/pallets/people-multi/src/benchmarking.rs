@@ -180,7 +180,7 @@ mod benches {
 			frame_system::Call::<T>::remark { remark: vec![] }.into();
 
 		#[extrinsic_call]
-		_(SystemOrigin::Signed(caller.clone()), Box::new(inner_call));
+		_(SystemOrigin::Signed(caller.clone()), Box::new(CachedCall::new(inner_call)));
 
 		frame_system::Pallet::<T>::assert_last_event(
 			crate::Event::<T>::AliasDispatched { alias: alias.ca, account: caller }.into(),
