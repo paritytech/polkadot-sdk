@@ -16,8 +16,9 @@
 
 //! Metered weight tests, see [`TransactAsset::metered_weight_limit`](crate::traits::TransactAsset).
 //!
-//! Every message weighs `(2, 2)`, costing `4` of `Here` (`ref_time + proof_size`). Each move of
-//! [`metered_asset_id`] uses [`COST`], costing `6`, and may use up to [`LIMIT`], costing `8`.
+//! Weight costs `ref_time + proof_size` of `Here`, see [`price`]. Every message weighs
+//! [`INSTRUCTIONS`]. Each move of [`metered_asset_id`] uses [`COST`] and may use up to [`LIMIT`].
+//! Each purchase of metered weight from the fees register uses [`PURCHASE`] on top.
 
 use xcm::prelude::*;
 
@@ -33,8 +34,16 @@ const INSTRUCTIONS: Weight = Weight::from_parts(2, 2);
 const COST: Weight = Weight::from_parts(3, 3);
 /// Max metered weight of one withdrawal or deposit of the metered asset.
 const LIMIT: Weight = Weight::from_parts(4, 4);
+/// Metered weight of the trader's work for one purchase of metered weight: the weight
+/// `TestWeigher` gives `PayFees` plus the one it gives `RefundSurplus`.
+const PURCHASE: Weight = Weight::from_parts(4, 4);
 /// Metered weight reserve of every message.
-const RESERVE: Weight = Weight::from_parts(10, 10);
+const RESERVE: Weight = Weight::from_parts(20, 20);
+
+/// What `weight` costs in `Here`, see `set_linear_weight_price`.
+fn price(weight: Weight) -> u128 {
+	(weight.ref_time() + weight.proof_size()).into()
+}
 
 fn metered_asset(amount: u128) -> Asset {
 	(metered_asset_id(), amount).into()
@@ -122,34 +131,70 @@ fn pay_fees_message_pays_for_the_metered_weight_it_uses() {
 
 	let outcome = execute(paying_transfer(500));
 
-	// Used: the instruction weight and two moves of the metered asset.
-	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST + COST });
+	// Used: the instruction weight, and a purchase and a move for each of the two instructions
+	// that move the metered asset.
+	let metered = (PURCHASE + COST) * 2;
+	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + metered });
 	assert_eq!(metered_balance(RECIPIENT), 10);
 	assert_eq!(here_balance(RECIPIENT), 500);
-	// `PayFees` paid `4`. Each move bought `LIMIT` and got the unused part back, paying `6`.
-	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - 4 - 6 - 6);
+	// `PayFees` paid for the instructions. Each move bought its limit and got the unused part
+	// back.
+	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - price(INSTRUCTIONS) - price(metered));
+}
+
+#[test]
+fn purchase_weight_has_to_fit_in_the_reserve() {
+	// Enough for the withdrawal and its purchase. Less than `PURCHASE` is left for the deposit.
+	let reserve = PURCHASE + COST + PURCHASE - Weight::from_parts(1, 1);
+	setup(reserve);
+
+	let outcome = execute(paying_transfer(500));
+
+	// Nothing is bought for the deposit, so it has no metered weight.
+	assert_eq!(
+		outcome,
+		Outcome::Incomplete {
+			used: INSTRUCTIONS + PURCHASE + COST,
+			error: InstructionError {
+				index: 3,
+				error: XcmError::FailedToTransactAsset("out of metered weight"),
+			},
+		}
+	);
+	assert_eq!(metered_balance(RECIPIENT), 0);
+	let paid = price(INSTRUCTIONS) + price(PURCHASE + COST);
+	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - paid);
 }
 
 #[test]
 fn metered_weight_is_limited_by_what_the_fees_register_can_pay() {
 	setup(RESERVE);
 
-	// `5` is left after `PayFees`: 5/8 of the `LIMIT` price, rounded down to `(2, 2)` for `4`.
-	// Less than `COST`.
+	// The withdrawal wants `PURCHASE + LIMIT`. The fees left after `PayFees` pay for the purchase
+	// and for a budget just below `COST`.
+	let budget = COST - Weight::from_parts(1, 1);
+	let affordable = PURCHASE + budget;
 	let xcm = Xcm::<TestCall>::builder()
 		.withdraw_asset((Here, 1000u128))
-		.pay_fees((Here, 4u128 + 5))
+		.pay_fees((Here, price(INSTRUCTIONS) + price(affordable)))
 		.withdraw_asset(metered_asset(10))
 		.build();
 	let outcome = execute(xcm);
 
-	assert!(matches!(
+	// The withdrawal used its whole budget and failed.
+	assert_eq!(
 		outcome,
-		Outcome::Incomplete { error: InstructionError { index: 2, .. }, .. }
-	));
-	// Failed and rolled back, but paid: `4` for instructions, `4` for metered weight.
+		Outcome::Incomplete {
+			used: INSTRUCTIONS + affordable,
+			error: InstructionError {
+				index: 2,
+				error: XcmError::FailedToTransactAsset("out of metered weight"),
+			},
+		}
+	);
+	// Failed and rolled back, but paid.
 	assert_eq!(metered_balance(SENDER), 10);
-	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - 4 - 4);
+	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - price(INSTRUCTIONS) - price(affordable));
 }
 
 #[test]
@@ -165,10 +210,11 @@ fn metered_weight_is_paid_for_before_it_is_used() {
 
 	let outcome = execute(xcm);
 
-	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST });
+	let metered = PURCHASE + COST;
+	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + metered });
 	assert_eq!(metered_balance(TRAPPED_ASSETS), 10);
-	// The withdrawal bought its `LIMIT` first, so its `COST` is paid and the rest refunded.
-	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - 4 - 6);
+	// The withdrawal bought its limit first, so what it used is paid and the rest refunded.
+	assert_eq!(here_balance(TRAPPED_ASSETS), 1000 - price(INSTRUCTIONS) - price(metered));
 }
 
 #[test]
@@ -226,12 +272,13 @@ fn claiming_uses_metered_weight_that_the_message_pays_for() {
 
 	let outcome = execute(xcm);
 
-	// The claim and the deposit each used `COST`.
-	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + COST + COST });
+	// The claim and the deposit each used a purchase and `COST`.
+	let metered = (PURCHASE + COST) * 2;
+	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS + metered });
 	assert_eq!(metered_balance(RECIPIENT), 10);
 	assert_eq!(metered_balance(TRAPPED_ASSETS), 0);
 	// What is left of the fees is trapped.
-	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - 4 - 6 - 6);
+	assert_eq!(here_balance(TRAPPED_ASSETS), 500 - price(INSTRUCTIONS) - price(metered));
 }
 
 #[test]
@@ -338,5 +385,5 @@ fn unused_reserve_is_not_refunded_as_surplus() {
 
 	assert_eq!(outcome, Outcome::Complete { used: INSTRUCTIONS });
 	// Only the instruction price is gone: the reserve was never bought, so nothing to refund.
-	assert_eq!(here_balance(RECIPIENT), 1000 - 4);
+	assert_eq!(here_balance(RECIPIENT), 1000 - price(INSTRUCTIONS));
 }

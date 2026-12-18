@@ -1042,24 +1042,55 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		if wanted == Weight::zero() {
 			return self.process_instruction(instr, &mut WeightMeter::with_limit(Weight::zero()));
 		}
-		let (budget, bought) = match self.metered_funding {
-			MeteredFunding::Prepaid => (wanted, false),
+		// The budget of the instruction, the weight of the purchase itself, and the weight bought.
+		let (budget, purchase, bought) = match self.metered_funding {
+			MeteredFunding::Prepaid => (wanted, Weight::zero(), None),
 			MeteredFunding::FeesRegister if self.already_paid_fees => {
-				(self.buy_metered_weight(wanted), true)
+				let purchase = self.metered_purchase_weight();
+				match self.metered_weight_left.checked_sub(&purchase) {
+					Some(room) => {
+						let bought =
+							self.buy_metered_weight(wanted.min(room).saturating_add(purchase));
+						(bought.saturating_sub(purchase), purchase, Some(bought))
+					},
+					// No room left for the purchase: nothing is bought.
+					None => (Weight::zero(), Weight::zero(), None),
+				}
 			},
-			MeteredFunding::FeesRegister | MeteredFunding::Unavailable => (Weight::zero(), false),
+			MeteredFunding::FeesRegister | MeteredFunding::Unavailable => {
+				(Weight::zero(), Weight::zero(), None)
+			},
 		};
 		let mut meter = WeightMeter::with_limit(budget);
 		let result = self.process_instruction(instr, &mut meter);
-		let used = meter.consumed();
+		let used = purchase.saturating_add(meter.consumed());
 		self.metered_weight_left.saturating_reduce(used);
-		if bought {
-			let unused = budget.saturating_sub(used);
+		if let Some(bought) = bought {
+			let unused = bought.saturating_sub(used);
 			if let Some(refund) = self.trader.refund_weight(unused, &self.context) {
 				self.fees.subsume_assets(refund);
 			}
 		}
 		result
+	}
+
+	/// Weight of the trader's work to buy metered weight for one instruction and refund the
+	/// unused part. No instruction weight covers it, so it is metered weight too.
+	///
+	/// It is the weight of `PayFees` plus `RefundSurplus`: they do the same trader work.
+	fn metered_purchase_weight(&self) -> Weight {
+		let Some(asset) = self.fees.fungible_assets_iter().next() else {
+			// No fees, so the purchase fails before the trader does any work.
+			return Weight::zero();
+		};
+		[PayFees { asset }, RefundSurplus]
+			.into_iter()
+			.fold(Weight::zero(), |total, mut instr| {
+				// The weigher weighed the `PayFees` of this message. Without a weight, nothing is
+				// bought.
+				let weight = Config::Weigher::instr_weight(&mut instr).unwrap_or(Weight::MAX);
+				total.saturating_add(weight)
+			})
 	}
 
 	/// Max metered weight the asset transactor may use for `instr`, given the holding register.
