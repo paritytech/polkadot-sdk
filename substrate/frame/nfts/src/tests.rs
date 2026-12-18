@@ -819,6 +819,33 @@ fn destroy_rejects_more_attributes_than_counted() {
 }
 
 #[test]
+fn destroy_rejects_more_item_metadatas_than_counted() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+		// An item metadata that the counter of the collection misses.
+		ItemMetadataOf::<Test>::insert(
+			0,
+			42,
+			ItemMetadata {
+				deposit: ItemMetadataDeposit { account: None, amount: 0 },
+				data: bvec![0],
+			},
+		);
+		assert_eq!(Collection::<Test>::get(0).unwrap().item_metadatas, 0);
+
+		let witness = Collection::<Test>::get(0).unwrap().destroy_witness();
+		assert_noop!(
+			Nfts::destroy(RuntimeOrigin::signed(account(1)), 0, witness),
+			Error::<Test>::BadWitness
+		);
+	});
+}
+
+#[test]
 fn transfer_should_work() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(Nfts::force_create(

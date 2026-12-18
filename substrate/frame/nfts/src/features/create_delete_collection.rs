@@ -122,7 +122,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				Error::<T, I>::BadWitness
 			);
 
+			let mut item_metadatas: u32 = 0;
 			for (_, metadata) in ItemMetadataOf::<T, I>::drain_prefix(&collection) {
+				item_metadatas.saturating_inc();
+				ensure!(item_metadatas <= witness.item_metadatas, Error::<T, I>::BadWitness);
 				if let Some(depositor) = metadata.deposit.account {
 					T::Currency::unreserve(&depositor, metadata.deposit.amount);
 				}
