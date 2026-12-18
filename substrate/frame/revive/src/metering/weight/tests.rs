@@ -359,6 +359,30 @@ fn negative_executor_gas_consumes_all_gas() {
 	assert!(weight_meter.weight_left().ref_time() < ref_time_per_fuel);
 }
 
+/// A meter above its effective weight limit runs out of gas and keeps the weight it consumed.
+///
+/// A nested meter that fails is absorbed with all the weight it consumed. In an Ethereum
+/// transaction that can be more than the weight the meter has left.
+#[test]
+fn weight_consumed_above_the_limit_is_not_lowered() {
+	use crate::metering::math::eip_150::Rule;
+
+	let mut weight_meter = WeightMeter::<Test>::new(Weight::from_parts(3_000_000, 3_000), None);
+	weight_meter.set_effective_weight_limit(Weight::from_parts(1_000_000, 1_000));
+	let mut nested = WeightMeter::<Test>::new(Weight::from_parts(2_000_000, 2_000), None);
+	nested.charge(SimpleToken(2_000_000)).unwrap();
+	weight_meter.absorb_nested(nested, Rule::Apply);
+
+	// The ref_time stays above the limit and the proof size is used up.
+	let consumed = Weight::from_parts(2_000_000, 1_000);
+	assert_eq!(weight_meter.sync_to_executor(), 0);
+	assert_err!(weight_meter.sync_from_executor(0), Error::<Test>::OutOfGas);
+	assert_eq!(weight_meter.weight_consumed(), consumed);
+
+	weight_meter.consume_all();
+	assert_eq!(weight_meter.weight_consumed(), consumed);
+}
+
 /// The compilation cost is converted to gas and thousandths of gas, rounding up and saturating.
 #[test]
 fn compilation_cost_rounds_up() {
