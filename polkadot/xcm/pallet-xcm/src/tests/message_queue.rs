@@ -146,7 +146,7 @@ fn recursion_limit_makes_overweight_message_temporarily_unprocessable() {
 			pallet_message_queue::Error::<Test>::TemporarilyUnprocessable.into();
 		let innermost =
 			execute_transact(execute_overweight_call(), Some(expected_error.encode().into()));
-		dispatch_as_alice(nest_in_execute(innermost, xcm::RECURSION_LIMIT as u32 - 1));
+		dispatch_as_alice(nest_in_execute(innermost, xcm_executor::RECURSION_LIMIT as u32 - 1));
 
 		// The failed `execute_overweight` dispatch also rolled back its own `ProcessingFailed`
 		// event.
