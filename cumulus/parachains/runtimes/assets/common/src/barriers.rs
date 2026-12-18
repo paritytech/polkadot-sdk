@@ -20,15 +20,21 @@ use frame_support::traits::{Contains, ProcessMessageError};
 use xcm::prelude::*;
 use xcm_executor::traits::{DenyExecution, Properties};
 
-/// Denies messages whose leading, not-yet-paid-for `WithdrawAsset` touches an asset whose id is
-/// matched by `Ids`.
+/// Denies messages whose leading, not-yet-paid-for `WithdrawAsset` or `ClaimAsset` touches an asset
+/// whose id is matched by `Ids`.
 ///
 /// `AllowTopLevelPaidExecutionFrom` lets one asset-loading instruction run *before*
-/// `BuyExecution`/`PayFees`. If that `WithdrawAsset` is expensive (e.g. an ERC20 withdrawal, which
-/// calls into an arbitrary smart contract) and fee payment then fails, the work is never paid for.
+/// `BuyExecution`/`PayFees`. If that instruction is expensive (e.g. it takes an ERC20, which calls
+/// into an arbitrary smart contract) and fee payment then fails, the work is never paid for.
 /// Use this as a `DenyThenTry` deny rule with `Ids` matching such assets (e.g.
 /// [`IsLocalAccountKey20`](crate::IsLocalAccountKey20) for ERC20s): senders must then pay fees
 /// with another asset first, i.e. `[WithdrawAsset(fee), PayFees, WithdrawAsset(erc20), ..]`.
+///
+/// `ClaimAsset` is denied too: `pallet_xcm` claims an asset by withdrawing it from the trap
+/// account, which is the same work as a `WithdrawAsset`. The other two instructions that may lead
+/// a paid message, `ReceiveTeleportedAsset` and `ReserveAssetDeposited`, are not inspected: they
+/// mint and never withdraw. `ERC20Transactor` cannot mint, so for an ERC20 they fail without a
+/// contract call.
 ///
 /// Only the first instruction after any `WithComputedOrigin` prefixes (`UniversalOrigin`,
 /// `DescendOrigin`) is inspected: it is the only one that may run before fees are paid, and if fee
@@ -51,13 +57,13 @@ impl<Ids: Contains<Location>> DenyExecution for DenyPreFeeWithdrawOf<Ids> {
 			.iter()
 			.find(|inst| !matches!(inst, UniversalOrigin(_) | DescendOrigin(_)));
 		match first {
-			Some(WithdrawAsset(assets))
+			Some(inst @ (WithdrawAsset(assets) | ClaimAsset { assets, .. }))
 				if assets.inner().iter().any(|a| Ids::contains(&a.id.0)) =>
 			{
 				tracing::debug!(
 					target: "xcm::barriers",
-					?origin, ?assets,
-					"DenyPreFeeWithdrawOf: denied withdrawal of matched asset before paying fees",
+					?origin, ?inst,
+					"DenyPreFeeWithdrawOf: denied taking a matched asset before paying fees",
 				);
 				Err(ProcessMessageError::Unsupported)
 			},
@@ -111,6 +117,19 @@ mod tests {
 	}
 
 	#[test]
+	fn denies_matched_asset_in_leading_claim() {
+		for assets in [vec![erc20(1)], vec![native(1), erc20(1)]] {
+			let claim = ClaimAsset { assets: assets.into(), ticket: Here.into() };
+			let msg = vec![claim.clone(), ClearOrigin, buy_execution()];
+			assert_eq!(check(msg, Weight::zero()), Err(ProcessMessageError::Unsupported));
+
+			let prefix = DescendOrigin([Parachain(1000)].into());
+			let msg = vec![prefix, claim, PayFees { asset: native(1) }];
+			assert_eq!(check(msg, Weight::zero()), Err(ProcessMessageError::Unsupported));
+		}
+	}
+
+	#[test]
 	fn denies_matched_asset_after_computed_origin_prefixes() {
 		let msg = vec![
 			UniversalOrigin(GlobalConsensus(NetworkId::Kusama)),
@@ -128,6 +147,14 @@ mod tests {
 			WithdrawAsset(native(1).into()),
 			PayFees { asset: native(1) },
 			WithdrawAsset(erc20(1).into()),
+			DepositAsset { assets: AllCounted(1).into(), beneficiary: Here.into() },
+		];
+		assert_eq!(check(msg, Weight::zero()), Ok(()));
+
+		let msg = vec![
+			ClaimAsset { assets: native(1).into(), ticket: Here.into() },
+			PayFees { asset: native(1) },
+			ClaimAsset { assets: erc20(1).into(), ticket: Here.into() },
 			DepositAsset { assets: AllCounted(1).into(), beneficiary: Here.into() },
 		];
 		assert_eq!(check(msg, Weight::zero()), Ok(()));

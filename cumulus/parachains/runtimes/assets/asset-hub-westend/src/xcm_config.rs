@@ -330,8 +330,8 @@ pub type Barrier = TrailingSetTopicAsId<
 	DenyThenTry<
 		(
 			DenyRecursively<DenyReserveTransferToRelayChain>,
-			// ERC20 withdrawals call into arbitrary smart contracts, so they must not run before
-			// execution is paid for.
+			// ERC20 withdrawals and claims call into arbitrary smart contracts, so they must not
+			// run before execution is paid for.
 			assets_common::DenyPreFeeWithdrawOf<assets_common::IsLocalAccountKey20>,
 		),
 		(

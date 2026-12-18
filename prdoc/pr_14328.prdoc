@@ -1,23 +1,26 @@
-title: 'asset-hub-westend: deny ERC20 withdrawals before paying execution fees'
+title: 'asset-hub-westend: deny ERC20 withdrawals and claims before paying execution fees'
 doc:
 - audience: Runtime Dev
   description: |-
     Adds `assets_common::DenyPreFeeWithdrawOf<Ids>`, a `DenyExecution` rule for `DenyThenTry`
     barriers. It rejects a message whose first instruction after any `UniversalOrigin` or
-    `DescendOrigin` prefix is a `WithdrawAsset` holding an asset whose id is matched by `Ids`.
+    `DescendOrigin` prefix is a `WithdrawAsset` or a `ClaimAsset` holding an asset whose id is
+    matched by `Ids`.
     `AllowTopLevelPaidExecutionFrom` lets that one instruction run before `BuyExecution` or
-    `PayFees`, so assets that are expensive to withdraw would otherwise be withdrawn without
-    the work being paid for if fee payment then fails. Messages whose weight is fully covered by
+    `PayFees`, so assets that are expensive to take would otherwise be taken without the work
+    being paid for if fee payment then fails. A claim counts because `pallet_xcm` claims an
+    asset by withdrawing it from the trap account. Messages whose weight is fully covered by
     weight credit, such as local `pallet_xcm::execute`, are not denied.
 
     Asset Hub Westend adds `DenyPreFeeWithdrawOf<IsLocalAccountKey20>` to the deny rules of its
-    barrier: an ERC20 withdrawal calls into an arbitrary smart contract through
+    barrier: an ERC20 withdrawal or claim calls into an arbitrary smart contract through
     `ERC20Transactor`. Runtimes that wire `ERC20Transactor` should do the same.
 - audience: Runtime User
   description: |-
-    Asset Hub Westend rejects incoming XCM programs whose leading `WithdrawAsset` contains an
-    ERC20 token (`AccountKey20` asset id). Pay execution fees with another asset first, then
-    withdraw the ERC20: `[WithdrawAsset(fee), PayFees, WithdrawAsset(erc20), ..]`.
+    Asset Hub Westend rejects incoming XCM programs whose leading `WithdrawAsset` or `ClaimAsset`
+    contains an ERC20 token (`AccountKey20` asset id). Pay execution fees with another asset
+    first, then withdraw or claim the ERC20:
+    `[WithdrawAsset(fee), PayFees, WithdrawAsset(erc20), ..]`.
     `pallet_xcm` transfers that batch the fee asset and the ERC20 into one `WithdrawAsset` must
     pay fees separately.
 crates:

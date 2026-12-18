@@ -1915,7 +1915,7 @@ fn withdraw_and_deposit_erc20s() {
 }
 
 #[test]
-fn erc20_withdrawal_before_paying_fees_is_denied_by_barrier() {
+fn erc20_withdrawal_or_claim_before_paying_fees_is_denied_by_barrier() {
 	use xcm::latest::{prelude::Outcome, InstructionError};
 	use xcm_executor::XcmExecutor;
 
@@ -1940,9 +1940,18 @@ fn erc20_withdrawal_before_paying_fees_is_denied_by_barrier() {
 			matches!(outcome, Outcome::Incomplete { error, .. } if *error == barrier_error)
 		};
 
-		// ERC20 in the leading (unpaid) `WithdrawAsset` is denied, alone or next to a fee asset,
-		// and also behind computed-origin prefixes.
+		// ERC20 in the leading (unpaid) `WithdrawAsset` or `ClaimAsset` is denied, alone or next
+		// to a fee asset, and also behind computed-origin prefixes.
 		for message in [
+			Xcm::builder_unsafe()
+				.claim_asset(erc20.clone(), Here)
+				.buy_execution(erc20.clone(), Unlimited)
+				.build(),
+			Xcm::builder_unsafe()
+				.descend_origin(user.clone())
+				.claim_asset(vec![wnd.clone(), erc20.clone()], Here)
+				.pay_fees(wnd.clone())
+				.build(),
 			Xcm::builder_unsafe()
 				.withdraw_asset(erc20.clone())
 				.buy_execution(erc20.clone(), Unlimited)
@@ -1964,14 +1973,23 @@ fn erc20_withdrawal_before_paying_fees_is_denied_by_barrier() {
 
 		// Paying fees with another asset first passes the barrier (execution then fails later
 		// for lack of funds, which is irrelevant here).
-		let message = Xcm::builder_unsafe()
-			.descend_origin(user)
-			.withdraw_asset(wnd.clone())
-			.pay_fees(wnd)
-			.withdraw_asset(erc20)
-			.build();
-		let outcome = execute(message);
-		assert!(!is_barrier_error(&outcome), "fee-first message was denied: {outcome:?}");
+		for message in [
+			Xcm::builder_unsafe()
+				.descend_origin(user.clone())
+				.withdraw_asset(wnd.clone())
+				.pay_fees(wnd.clone())
+				.withdraw_asset(erc20.clone())
+				.build(),
+			Xcm::builder_unsafe()
+				.descend_origin(user)
+				.withdraw_asset(wnd.clone())
+				.pay_fees(wnd)
+				.claim_asset(erc20, Here)
+				.build(),
+		] {
+			let outcome = execute(message.clone());
+			assert!(!is_barrier_error(&outcome), "{message:?} was denied: {outcome:?}");
+		}
 	});
 }
 
