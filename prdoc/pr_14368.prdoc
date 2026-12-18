@@ -4,4 +4,6 @@ doc:
   description: |-
     Use `checked_add` when incrementing the outbound channel's `last_index` in `send_fragment`.
     If the `u16` would overflow, return `MessageSendError::QueueFull` instead of wrapping.
-crates: []
+crates:
+- name: cumulus-pallet-xcmp-queue
+  bump: patch
