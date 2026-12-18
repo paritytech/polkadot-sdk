@@ -206,6 +206,12 @@ pub struct Cli<Config: CliConfig> {
 	#[arg(long, hide = true)]
 	pub statement_dht: bool,
 
+	/// Offer `statement/staging`, carrying message formats still in development.
+	///
+	/// Test networks only: staging nodes from different commits may not understand each other.
+	#[arg(long, hide = true, requires = "statement_dht")]
+	pub statement_staging_protocol: bool,
+
 	/// Number of concurrent workers for statement validation from the network.
 	///
 	/// Only relevant when `--enable-statement-store` is used.

@@ -61,16 +61,22 @@ mod benchmarks {
 	// Measured through `dispatch_whitelisted_call_with_preimage`, the worst case of the two
 	// defer sites: includes the origin check, the `WhitelistedCall` read and hashing the
 	// `n`-byte call.
+	//
+	// Every byte of the call is a separate empty key: the worst case per byte for encoding a
+	// call. The call is not dispatched.
 	#[benchmark]
-	fn defer_dispatch(n: Linear<1, 10_000>) -> Result<(), BenchmarkError> {
+	fn defer_dispatch(n: Linear<1, 100_000>) -> Result<(), BenchmarkError> {
 		let origin = T::DispatchWhitelistedOrigin::try_successful_origin()
 			.map_err(|_| BenchmarkError::Weightless)?;
-		let remark = alloc::vec![1u8; n as usize];
-		let call: <T as Config>::RuntimeCall = frame_system::Call::remark { remark }.into();
+		let keys = alloc::vec![alloc::vec![]; n as usize];
+		let call: <T as Config>::RuntimeCall = frame_system::Call::kill_storage { keys }.into();
 		let call_hash = T::Hashing::hash_of(&call);
 
 		#[extrinsic_call]
-		dispatch_whitelisted_call_with_preimage(origin as T::RuntimeOrigin, Box::new(call));
+		dispatch_whitelisted_call_with_preimage(
+			origin as T::RuntimeOrigin,
+			Box::new(CachedCall::new(call)),
+		);
 
 		ensure!(DeferredDispatch::<T>::contains_key(call_hash), "dispatch not deferred");
 		Ok(())
@@ -152,7 +158,7 @@ mod benchmarks {
 			.expect("whitelisting call must be successful");
 
 		#[extrinsic_call]
-		_(frame_system::RawOrigin::Signed(caller), Box::new(call));
+		_(frame_system::RawOrigin::Signed(caller), Box::new(CachedCall::new(call)));
 
 		ensure!(!WhitelistedCall::<T>::contains_key(call_hash), "whitelist not removed");
 		ensure!(!DeferredDispatch::<T>::contains_key(call_hash), "deferred entry not removed");
@@ -233,7 +239,10 @@ mod benchmarks {
 			.expect("whitelisting call must be successful");
 
 		let call: <T as frame_system::Config>::RuntimeCall =
-			Call::<T>::dispatch_whitelisted_call_with_preimage { call: Box::new(call) }.into();
+			Call::<T>::dispatch_whitelisted_call_with_preimage {
+				call: Box::new(CachedCall::new(call)),
+			}
+			.into();
 
 		#[block]
 		{

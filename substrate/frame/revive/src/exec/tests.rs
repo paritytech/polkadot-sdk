@@ -255,8 +255,9 @@ fn transfer_works() {
 			&BOB,
 			Pallet::<Test>::convert_native_to_evm(value),
 			Preservation::Preserve,
-			&mut meter,
+			Some(&mut meter),
 			&ExecConfig::new_substrate_tx(),
+			false,
 		)
 		.unwrap();
 
@@ -298,8 +299,9 @@ fn transfer_to_nonexistent_account_works() {
 			&CHARLIE,
 			evm_value,
 			Preservation::Preserve,
-			&mut meter,
+			Some(&mut meter),
 			&ExecConfig::new_substrate_tx(),
+			false,
 		));
 		assert_eq!(get_balance(&ALICE), ed);
 		assert_eq!(get_balance(&BOB), ed);
@@ -315,8 +317,9 @@ fn transfer_to_nonexistent_account_works() {
 				&DJANGO,
 				evm_value,
 				Preservation::Preserve,
-				&mut meter,
+				Some(&mut meter),
 				&ExecConfig::new_substrate_tx(),
+				false,
 			),
 			<Error<Test>>::StorageDepositNotEnoughFunds,
 		);
@@ -331,8 +334,9 @@ fn transfer_to_nonexistent_account_works() {
 				&EVE,
 				evm_value,
 				Preservation::Preserve,
-				&mut meter,
+				Some(&mut meter),
 				&ExecConfig::new_substrate_tx(),
+				false,
 			),
 			<Error<Test>>::TransferFailed
 		);
@@ -525,8 +529,9 @@ fn balance_too_low() {
 			&dest,
 			Pallet::<Test>::convert_native_to_evm(100u128).as_u64().into(),
 			Preservation::Preserve,
-			&mut meter,
+			Some(&mut meter),
 			&ExecConfig::new_substrate_tx(),
+			false,
 		);
 
 		assert_eq!(result, Err(Error::<Test>::TransferFailed.into()));
@@ -1231,7 +1236,7 @@ fn instantiation_from_contract() {
 			place_contract(&BOB, instantiator_ch);
 			let origin = Origin::from_account_id(ALICE);
 			let mut meter =
-				TransactionMeter::<Test>::new_from_limits(WEIGHT_LIMIT, min_balance * 10).unwrap();
+				TransactionMeter::<Test>::new_from_limits(WEIGHT_LIMIT, min_balance * 100).unwrap();
 
 			assert_matches!(
 				MockStack::run_call(

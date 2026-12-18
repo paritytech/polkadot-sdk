@@ -104,6 +104,7 @@ pub fn new_full<OverseerGenerator: OverseerGen>(
 		collator_protocol_hold_off: None,
 		experimental_collator_protocol: false,
 		collator_reputation_persist_interval: None,
+		enable_pvf_logging: false,
 	};
 
 	match config.network.network_backend {
@@ -342,7 +343,7 @@ impl PolkadotTestNode {
 		caller: Sr25519Keyring,
 		nonce: u32,
 	) -> Result<(), RpcTransactionError> {
-		let sudo = SudoCall::sudo { call: Box::new(call.into()) };
+		let sudo = SudoCall::sudo { call: Box::new(call.into().into()) };
 
 		let extrinsic = construct_extrinsic(&self.client, sudo, caller, nonce);
 		self.rpc_handlers.send_transaction(extrinsic.into()).await.map(drop)
