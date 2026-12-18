@@ -442,7 +442,7 @@ pub mod pallet {
 			Self::roll_over();
 			let limit = InherentBudget::<T>::take().ok_or(Error::<T>::NoInherentBudget)?;
 			let weight = enact_weight::<T>(&data)
-				.saturating_add_proof_size(bare_extrinsic_len(data.encoded_size() as u64));
+				.saturating_add(length_weight::<T>(bare_extrinsic_len(data.encoded_size() as u64)));
 
 			let mut budget = LiftBudget::default();
 
@@ -828,6 +828,12 @@ fn bare_extrinsic_len(data_len: u64) -> u64 {
 	body + Compact(body).encoded_size() as u64
 }
 
+/// What `CheckWeight` books for an extrinsic's length on top of its call.
+fn length_weight<T: Config>(len: u64) -> Weight {
+	frame_system::Pallet::<T>::decode_extrinsic_weight(len.saturated_into())
+		.saturating_add_proof_size(len)
+}
+
 struct InherentTrim {
 	lifts: LiftBudget,
 	tally: EnactTally,
@@ -839,8 +845,12 @@ struct InherentTrim {
 impl InherentTrim {
 	fn fits<T: Config>(&self, tally: &EnactTally, proof: u64, entry: u64) -> bool {
 		let len = tally.bare_extrinsic_len(self.entry_bytes + entry);
-		let proof = self.lifts.reserved.saturating_add(proof).saturating_add(len);
-		tally.weight::<T>().saturating_add_proof_size(proof).all_lte(self.weight_left) &&
+		let proof = self.lifts.reserved.saturating_add(proof);
+		tally
+			.weight::<T>()
+			.saturating_add(length_weight::<T>(len))
+			.saturating_add_proof_size(proof)
+			.all_lte(self.weight_left) &&
 			len <= self.length_limit
 	}
 
@@ -989,6 +999,7 @@ fn max_inherent_weight<T: Config>() -> Weight {
 	}
 	worst
 		.saturating_add(inherent_overhead::<T>())
+		.saturating_add(frame_system::Pallet::<T>::decode_extrinsic_weight(length as usize))
 		.saturating_add_proof_size(reservation)
 }
 

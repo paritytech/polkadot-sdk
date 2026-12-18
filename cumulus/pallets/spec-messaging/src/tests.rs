@@ -1477,6 +1477,19 @@ fn created(data: &MessagingInherentData) -> Option<MessagingInherentData> {
 	})
 }
 
+/// What `CheckWeight` books for `data`'s bare extrinsic.
+fn booked(data: &MessagingInherentData) -> Weight {
+	use frame_support::dispatch::GetDispatchInfo;
+	let xt = frame_system::mocking::MockUncheckedExtrinsic::<Test>::new_bare(
+		Call::<Test>::enact_messages { data: data.clone() }.into(),
+	);
+	frame_system::extrinsic_pre_dispatch_weight::<Test>(
+		&MockBlockWeights::get(),
+		&xt.get_dispatch_info(),
+		xt.encoded_size(),
+	)
+}
+
 fn applied_position(ch: OutChannelId) -> MessagePosition {
 	OutChannels::<Test>::get(ch).unwrap().register.unwrap().position
 }
@@ -1515,7 +1528,7 @@ fn create_inherent_trims_to_the_remaining_ref_time() {
 			if register {
 				data.registers = offered.registers.clone();
 			}
-			(inherent_overhead::<Test>() + enact_weight::<Test>(&data)).ref_time()
+			booked(&data).ref_time()
 		};
 		let max = <Test as frame_system::Config>::BlockWeights::get().max_block.ref_time();
 		// `(payloads kept, register kept)` with `left` ref time in the block.
@@ -1547,18 +1560,7 @@ fn authoring_and_import_share_the_budget_captured_before_inherents() {
 			accept(ch);
 			let first = channel_item(ch, vec![data(b"first")]);
 			let both = channel_item(ch, vec![data(b"first"), data(b"second")]);
-			let booked = |data: &MessagingInherentData| {
-				use frame_support::dispatch::GetDispatchInfo;
-				let xt = frame_system::mocking::MockUncheckedExtrinsic::<Test>::new_bare(
-					Call::<Test>::enact_messages { data: data.clone() }.into(),
-				);
-				frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>(
-					&MockBlockWeights::get(),
-					&xt.get_dispatch_info(),
-					xt.encoded_size(),
-				)
-				.saturating_add_proof_size(first_lift_bytes())
-			};
+			let booked = |data| booked(data).saturating_add_proof_size(first_lift_bytes());
 			let max = MockBlockWeights::get().max_block;
 			let migration = booked(&both) - booked(&first);
 			MigrationWeight::set(migration);
@@ -1675,9 +1677,6 @@ fn integrity_bound_covers_encoded_channel_and_register_items() {
 
 #[test]
 fn mixed_inherent_fits_the_weight_booked_for_its_bare_extrinsic() {
-	use frame_support::dispatch::GetDispatchInfo;
-	use frame_system::mocking::MockUncheckedExtrinsic;
-
 	new_test_ext().execute_with(|| {
 		let ch = in_channel();
 		accept(ch);
@@ -1686,17 +1685,10 @@ fn mixed_inherent_fits_the_weight_booked_for_its_bare_extrinsic() {
 		offered.registers = register_read(0).registers;
 		assert_eq!(created(&offered), Some(offered.clone()));
 
-		let xt = MockUncheckedExtrinsic::<Test>::new_bare(
-			Call::<Test>::enact_messages { data: offered.clone() }.into(),
-		);
 		let weights = MockBlockWeights::get();
-		let booked = frame_system::calculate_consumed_extrinsic_weight::<RuntimeCall>(
-			&weights,
-			&xt.get_dispatch_info(),
-			xt.encoded_size(),
-		);
 		// Both streams belong to the same source.
-		let needed = booked + Weight::from_parts(0, first_lift_bytes() + lift_len() as u64);
+		let needed =
+			booked(&offered) + Weight::from_parts(0, first_lift_bytes() + lift_len() as u64);
 		let trimmed = [Weight::from_parts(1, 0), Weight::from_parts(0, 1)].map(|short| {
 			frame_system::BlockWeight::<Test>::kill();
 			System::register_extra_weight_unchecked(
@@ -1755,24 +1747,21 @@ fn a_channel_item_that_fills_the_ref_time_leaves_room_for_the_register_read() {
 		let payloads = vec![data(&[1]), data(b"a"), data(b"b"), data(b"c")];
 		let mut offered = channel_item(ch, payloads.clone());
 		offered.registers = register_read(0).registers;
-		let channel_alone = enact_weight::<Test>(&channel_item(ch, payloads)).ref_time();
-		let register_alone = enact_weight::<Test>(&register_read(0)).ref_time();
+		let channel_alone = booked(&channel_item(ch, payloads)).ref_time();
+		let register_alone = booked(&register_read(0)).ref_time();
 		let max = <Test as frame_system::Config>::BlockWeights::get().max_block.ref_time();
 		// The block has room for the whole channel item, or for the register read, not both: a
 		// backlogged channel offers that much in every block.
 		frame_system::BlockWeight::<Test>::kill();
 		System::register_extra_weight_unchecked(
-			Weight::from_parts(
-				max - inherent_overhead::<Test>().ref_time() - channel_alone.max(register_alone),
-				0,
-			),
+			Weight::from_parts(max - channel_alone.max(register_alone), 0),
 			DispatchClass::Mandatory,
 		);
 		SpecMessaging::pre_inherents();
 		let data = created(&offered).expect("something fits");
 		// The register carries our flow-control grant: the sender stalls without it.
 		assert!(!data.registers.is_empty(), "the register read is kept");
-		assert!(enact_weight::<Test>(&data).ref_time() <= channel_alone.max(register_alone));
+		assert!(booked(&data).ref_time() <= channel_alone.max(register_alone));
 	});
 }
 
@@ -1819,14 +1808,14 @@ fn a_ref_time_trim_does_not_always_cut_the_same_channels() {
 			offered.channels.insert(*ch, vec![data(&[1]), data(b"a")]);
 		}
 		// Room for one channel item per block, in every block.
-		let one = enact_weight::<Test>(&channel_item(channels[0], vec![data(&[1]), data(b"a")]));
+		let one = booked(&channel_item(channels[0], vec![data(&[1]), data(b"a")])).ref_time();
 		let max = <Test as frame_system::Config>::BlockWeights::get().max_block.ref_time();
 		let mut served = BTreeSet::new();
 		for n in 1..=8 {
 			System::set_block_number(n);
 			frame_system::BlockWeight::<Test>::kill();
 			System::register_extra_weight_unchecked(
-				Weight::from_parts(max - (inherent_overhead::<Test>() + one).ref_time(), 0),
+				Weight::from_parts(max - one, 0),
 				DispatchClass::Mandatory,
 			);
 			SpecMessaging::pre_inherents();
@@ -1849,7 +1838,7 @@ fn two_lanes_competing_for_one_slot_both_win_under_fixed_bundle_lengths() {
 			accept(*ch);
 			offered.channels.insert(*ch, vec![data(&[1]), data(b"a")]);
 		}
-		let one = enact_weight::<Test>(&channel_item(channels[0], vec![data(&[1]), data(b"a")]));
+		let one = booked(&channel_item(channels[0], vec![data(&[1]), data(b"a")])).ref_time();
 		let max = <Test as frame_system::Config>::BlockWeights::get().max_block.ref_time();
 		// Only bundle starts consume, so the trimmer sees every `len`-th block number.
 		for len in 1..=6u64 {
@@ -1858,7 +1847,7 @@ fn two_lanes_competing_for_one_slot_both_win_under_fixed_bundle_lengths() {
 				System::set_block_number(start);
 				frame_system::BlockWeight::<Test>::kill();
 				System::register_extra_weight_unchecked(
-					Weight::from_parts(max - (inherent_overhead::<Test>() + one).ref_time(), 0),
+					Weight::from_parts(max - one, 0),
 					DispatchClass::Mandatory,
 				);
 				SpecMessaging::pre_inherents();

@@ -50,9 +50,13 @@ impl frame_system::Config for Test {
 	type DbWeight = MockDbWeight;
 	type PreInherents = SpecMessaging;
 	type MultiBlockMigrator = MockMigrator;
+	type ExtensionsWeightInfo =
+		frame_system::config_preludes::TestExtensionsWeight<DecodeRefTimePerByte>;
 }
 
 parameter_types! {
+	/// Asset Hub Westend's slope, so the inherent budget must count decoding.
+	pub const DecodeRefTimePerByte: u64 = 233_365;
 	pub const MockDbWeight: RuntimeDbWeight = RuntimeDbWeight { read: 1_000, write: 2_000 };
 	// A finite proof limit.
 	pub MockBlockWeights: frame_system::limits::BlockWeights =
