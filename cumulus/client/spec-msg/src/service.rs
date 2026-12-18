@@ -51,21 +51,22 @@ use std::{
 	sync::Arc,
 };
 
-/// The consumption view at `at`, or `None` if its runtime has no `SpecMsgApi`.
-pub fn chain_view<Block, C>(client: &C, at: Block::Hash) -> Option<ChainView>
+/// The consumption view at `at`, or `None` if its runtime has no `SpecMsgApi`. `Err` if the
+/// runtime cannot be asked.
+pub fn chain_view<Block, C>(client: &C, at: Block::Hash) -> Result<Option<ChainView>, ()>
 where
 	Block: BlockT,
 	C: ProvideRuntimeApi<Block>,
 	C::Api: SpecMsgApi<Block>,
 {
 	let api = client.runtime_api();
-	if !api.has_api::<dyn SpecMsgApi<Block>>(at).ok()? {
-		return None;
+	let failed = |e| log::warn!(target: LOG_TARGET, "Consumption view at {at:?} failed: {e}");
+	if !api.has_api::<dyn SpecMsgApi<Block>>(at).map_err(failed)? {
+		return Ok(None);
 	}
 	api.consumed_streams(at)
-		.map_err(|e| log::warn!(target: LOG_TARGET, "consumed_streams at {at:?} failed: {e}"))
-		.ok()
-		.map(ChainView::new)
+		.map(|consumed| Some(ChainView::new(consumed)))
+		.map_err(failed)
 }
 
 /// The consumption record of block `at`; empty if its runtime has no `SpecMsgApi`.
@@ -114,7 +115,7 @@ where
 	C::Api: SpecMsgApi<Block>,
 {
 	fn view(&self) -> Option<ChainView> {
-		chain_view(&*self.client, self.client.info().best_hash)
+		chain_view(&*self.client, self.client.info().best_hash).ok().flatten()
 	}
 
 	async fn root(&self, head: PHash, source: ParaId) -> Result<Option<StreamsRoot>, ()> {
@@ -182,7 +183,7 @@ pub async fn run_receiver<Block, C, B, T>(
 	let finality = client.finality_notification_stream().map({
 		let client = client.clone();
 		move |finalized| {
-			let view = chain_view(&*client, finalized.hash).unwrap_or_default();
+			let view = chain_view(&*client, finalized.hash).ok().flatten().unwrap_or_default();
 			((*finalized.header.number()).saturated_into(), view)
 		}
 	});
@@ -190,8 +191,10 @@ pub async fn run_receiver<Block, C, B, T>(
 	// resubmission must lift again; resubmission can pick any fork, so every leaf is replayed.
 	let info = client.info();
 	let finalized = info.finalized_number.saturated_into();
-	receiver
-		.on_finalized(finalized, &chain_view(&*client, info.finalized_hash).unwrap_or_default());
+	receiver.on_finalized(
+		finalized,
+		&chain_view(&*client, info.finalized_hash).ok().flatten().unwrap_or_default(),
+	);
 	let leaves = backend.blockchain().leaves().unwrap_or_else(|e| {
 		log::warn!(target: LOG_TARGET, "Leaves unknown, replaying the best chain only: {e}");
 		vec![info.best_hash]
@@ -395,7 +398,7 @@ where
 				return MessagingInherentData::default();
 			},
 		}
-		let Some(view) = chain_view(&*self.chains.client, parent) else {
+		let Ok(Some(view)) = chain_view(&*self.chains.client, parent) else {
 			return MessagingInherentData::default();
 		};
 		authoring_data(&self.chains, &self.receiver, at, &view).await

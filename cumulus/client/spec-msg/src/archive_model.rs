@@ -542,8 +542,7 @@ impl Sim {
 			}
 		}
 		if let Some(oldest) = self.oldest {
-			want.insert(key(b'a', &[]));
-			want.insert(key(b'o', &[]));
+			want.insert(key(b'h', &[]));
 			for n in oldest..=self.finalized {
 				want.insert(key(b'c', &[&n.to_be_bytes()]));
 			}
@@ -564,7 +563,7 @@ impl Sim {
 			}
 		}
 		if self.finalized == 0 && !empty {
-			want.insert(key(b'i', &[]));
+			want.insert(key(b'h', &[]));
 		}
 		for n in self.finalized + 1..=tip {
 			let parent = &self.chain[n as usize - 1];

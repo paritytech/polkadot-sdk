@@ -74,6 +74,15 @@ pub(crate) struct Tip<H> {
 	pub number: u64,
 }
 
+/// The archive's single head row.
+#[derive(Encode, Decode, Clone, Copy, Debug, PartialEq, Eq)]
+enum Head<H> {
+	/// No block is finalized yet: the first import's parent and number.
+	Origin { parent: H, number: u64 },
+	/// The finalized tip and the oldest canonical block still indexed.
+	Finalized { tip: Tip<H>, oldest: u64 },
+}
+
 /// One stream's state at a block: leaf count and MMR root.
 #[derive(Encode, Decode, Clone, Debug, PartialEq, Eq)]
 struct StreamState<H> {
@@ -131,12 +140,8 @@ fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
 	key
 }
 
-fn anchor_key() -> Vec<u8> {
-	key(b'a', &[])
-}
-
-fn origin_key() -> Vec<u8> {
-	key(b'i', &[])
+fn head_key() -> Vec<u8> {
+	key(b'h', &[])
 }
 
 fn boundary_key<H: Encode>(hash: &H) -> Vec<u8> {
@@ -165,10 +170,6 @@ fn state_key<H: Encode>(hash: &H) -> Vec<u8> {
 
 fn canon_key(number: u64) -> Vec<u8> {
 	key(b'c', &[&number.to_be_bytes()])
-}
-
-fn oldest_key() -> Vec<u8> {
-	key(b'o', &[])
 }
 
 fn children_key<H: Encode>(parent: &H) -> Vec<u8> {
@@ -305,15 +306,22 @@ where
 	}
 
 	pub(crate) fn is_empty(&self) -> Result<bool, ArchiveError> {
-		Ok(self.anchor()?.is_none() && self.load::<(H, u64)>(&origin_key())?.is_none())
+		Ok(self.head()?.is_none())
+	}
+
+	fn head(&self) -> Result<Option<Head<H>>, ArchiveError> {
+		self.load(&head_key())
 	}
 
 	pub(crate) fn anchor(&self) -> Result<Option<Tip<H>>, ArchiveError> {
-		self.load(&anchor_key())
+		Ok(match self.head()? {
+			Some(Head::Finalized { tip, .. }) => Some(tip),
+			_ => None,
+		})
 	}
 
 	pub(crate) fn is_origin_parent(&self, parent: &H, number: u64) -> bool {
-		self.store.get(&origin_key()) == Some((parent, number).encode())
+		self.head().ok().flatten() == Some(Head::Origin { parent: *parent, number })
 	}
 
 	/// Whether `hash` is archived.
@@ -438,12 +446,9 @@ where
 				return Err(ArchiveError::NotChild);
 			}
 		} else {
-			let origin_key = origin_key();
-			match self.load::<(H, u64)>(&origin_key)? {
-				Some(origin) if origin == (parent, number) && anchor.is_none() => {},
-				None if anchor.is_none() => {
-					batch.insert.push((origin_key, (parent, number).encode()))
-				},
+			match self.head()? {
+				Some(Head::Origin { parent: p, number: n }) if (p, n) == (parent, number) => {},
+				None => batch.insert.push((head_key(), Head::Origin { parent, number }.encode())),
 				_ => return Err(ArchiveError::NotChild),
 			}
 		}
@@ -543,25 +548,23 @@ where
 	/// Discard the old block and fork indexes in the same write as the new finalized checkpoint.
 	fn discard_block_indexes(&self, batch: &mut Batch) -> Result<(), ArchiveError> {
 		let mut states = Vec::new();
-		let parent = if let Some(anchor) = self.anchor()? {
-			let oldest: u64 = self.load(&oldest_key())?.ok_or(ArchiveError::UnknownBlock)?;
-			for number in oldest..=anchor.number {
-				let hash: H = self.load(&canon_key(number))?.ok_or(ArchiveError::UnknownBlock)?;
-				let boundary: Boundary<H> =
-					self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
-				batch.delete.extend([canon_key(number), boundary_key(&hash)]);
-				// The oldest boundary can inherit the state of an expired block.
-				if let Some(at) = boundary.state_at.filter(|at| number == oldest || *at == hash) {
-					states.push((at, false));
+		let parent = match self.head()?.ok_or(ArchiveError::UnknownBlock)? {
+			Head::Finalized { tip: anchor, oldest } => {
+				for number in oldest..=anchor.number {
+					let hash: H =
+						self.load(&canon_key(number))?.ok_or(ArchiveError::UnknownBlock)?;
+					let boundary: Boundary<H> =
+						self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+					batch.delete.extend([canon_key(number), boundary_key(&hash)]);
+					// The oldest boundary can inherit the state of an expired block.
+					if let Some(at) = boundary.state_at.filter(|at| number == oldest || *at == hash)
+					{
+						states.push((at, false));
+					}
 				}
-			}
-			anchor.hash
-		} else {
-			let origin_key = origin_key();
-			let (parent, _): (H, u64) =
-				self.load(&origin_key)?.ok_or(ArchiveError::UnknownBlock)?;
-			batch.delete.push(origin_key);
-			parent
+				anchor.hash
+			},
+			Head::Origin { parent, .. } => parent,
 		};
 		let mut children = self.hashes(&children_key(&parent))?;
 		batch.delete.push(children_key(&parent));
@@ -677,9 +680,9 @@ where
 		batch.insert.push((state_key(&hash), state.encode()));
 		let boundary = Boundary { number, parent, state_at: Some(hash) };
 		batch.insert.push((boundary_key(&hash), boundary.encode()));
-		batch.insert.push((anchor_key(), Tip { hash, number }.encode()));
+		let head = Head::Finalized { tip: Tip { hash, number }, oldest: number };
+		batch.insert.push((head_key(), head.encode()));
 		batch.insert.push((canon_key(number), hash.encode()));
-		batch.insert.push((oldest_key(), number.encode()));
 		if replacing {
 			self.discard_block_indexes(&mut batch)?;
 			// AuxStore applies deletions last. A root can occur on both sides of the gap.
@@ -775,13 +778,13 @@ where
 			let state = self.block_state(&hash).ok_or(ArchiveError::UnknownBlock)?;
 			self.writer_rows(&mut batch, hash, &state, true)?;
 		}
-		let anchor = Tip { hash, number: boundary.number };
-		batch.insert.push((anchor_key(), anchor.encode()));
+		let tip = Tip { hash, number: boundary.number };
+		let oldest = match self.head()? {
+			Some(Head::Finalized { oldest, .. }) => oldest,
+			_ => boundary.number,
+		};
+		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
 		batch.insert.push((canon_key(boundary.number), hash.encode()));
-		if self.load::<u64>(&oldest_key())?.is_none() {
-			batch.insert.push((oldest_key(), boundary.number.encode()));
-			batch.delete.push(origin_key());
-		}
 		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 
@@ -994,7 +997,10 @@ where
 			let hash = self.canon(number).ok_or(ArchiveError::UnknownBlock)?;
 			Ok((hash, self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?))
 		};
-		let mut oldest = self.load::<u64>(&oldest_key())?.ok_or(ArchiveError::UnknownBlock)?;
+		// Read after the promotions above, which move the tip.
+		let Some(Head::Finalized { tip, mut oldest }) = self.head()? else {
+			return Err(ArchiveError::UnknownBlock);
+		};
 		let (mut hash, mut boundary) = canonical(oldest)?;
 		let mut batch = Batch::default();
 		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
@@ -1013,7 +1019,7 @@ where
 			oldest += 1;
 			(hash, boundary) = next;
 		}
-		batch.insert.push((oldest_key(), oldest.encode()));
+		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
 		self.remove_occurrences(&mut batch, removed)?;
 
 		if let Some(at) = boundary.state_at {

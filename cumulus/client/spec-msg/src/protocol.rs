@@ -346,9 +346,9 @@ mod tests {
 
 	struct Counting(MemoryStore, AtomicUsize);
 	impl ArchiveStore for Counting {
-		fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
+		fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
 			self.1.fetch_add(1, Ordering::SeqCst);
-			self.0.get(key)
+			self.0.try_get(key)
 		}
 		fn commit(&self, batch: crate::store::Batch) -> Result<(), String> {
 			self.0.commit(batch)
