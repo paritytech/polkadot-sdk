@@ -32,7 +32,7 @@ use codec::DecodeAll;
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{
 	build_requires_entry, leaf_hash, ConsumptionRecord, Interval, LiftsBySource, MessagePosition,
-	MmrExtensionProof, MmrFrontier, RequiresLift, SourceStreams, StreamId, StreamsRoot,
+	MmrFrontier, RequiresLift, SourceStreams, StreamId, StreamsRoot,
 };
 use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
@@ -238,38 +238,31 @@ where
 				if buffer_full(start - cursor, buffered_bytes) { 0 } else { FETCH_MAX_BYTES };
 			let mut result =
 				self.fetch_from_frontier(source, stream, root, &frontier, max_bytes).await;
+			// A failed fetch from held payloads: a verified divergence means they are another
+			// fork's, and an older root may end within them. Fetch again from the cursor, and
+			// replace them only once verified: a refusal alone must not drop them.
 			if start > cursor {
-				if let Err(error) = &result {
-					match self.held_against(source, stream, stored, root, error).await {
-						Held::Stale => {
-							log::debug!(
-								target: LOG_TARGET,
-								"{stream:?} of {source:?} under {root:?} is another fork's from \
-								 {cursor}: fetching it again",
-							);
-							// One statement: a guard `drop`ped by hand still makes the future
-							// `!Send`.
-							self.state
-								.lock()
-								.sources
-								.entry(source)
-								.or_default()
-								.drop_payloads_from(&stream, cursor);
-							buffered_bytes = 0;
-							result = self
-								.fetch_from_frontier(source, stream, root, stored, FETCH_MAX_BYTES)
-								.await;
-						},
-						// An older root, e.g. after a relay chain reorg: consume only what it
-						// commits, and keep the rest for a newer root.
-						Held::EndsWithin(binding) => {
-							let count = binding.extension.leaf_count;
-							let mut state = self.state.lock();
-							let pool = state.sources.entry(source).or_default();
-							pool.reach.insert(stream, cursor..count);
-							pool.insert_binding(stream, count, root, binding);
-						},
-						Held::Unknown => {},
+				let diverged = matches!(result, Err(RequestError::Diverged));
+				let beyond = matches!(&result, Err(RequestError::Unserved { refusals })
+					if refusals.iter().any(|(_, refusal)| *refusal == FetchError::BeyondHead));
+				if diverged || beyond {
+					log::debug!(
+						target: LOG_TARGET,
+						"{stream:?} of {source:?} under {root:?} does not run through the held \
+						 payloads from {cursor}: fetching it again",
+					);
+					result = self
+						.fetch_from_frontier(source, stream, root, stored, FETCH_MAX_BYTES)
+						.await;
+					if diverged || result.is_ok() {
+						// One statement: a guard `drop`ped by hand still makes the future `!Send`.
+						self.state
+							.lock()
+							.sources
+							.entry(source)
+							.or_default()
+							.drop_payloads_from(&stream, cursor);
+						buffered_bytes = 0;
 					}
 				}
 			}
@@ -375,55 +368,6 @@ where
 			Some(frontier),
 		)
 		.await
-	}
-
-	/// After a failed fetch, only a verified frontier or head can establish that buffered
-	/// payloads belong to another fork. A refusal alone leaves them in the pool.
-	async fn held_against(
-		&self,
-		source: ParaId,
-		stream: StreamId,
-		stored: &MmrFrontier,
-		root: StreamsRoot,
-		error: &RequestError,
-	) -> Held {
-		let beyond_head = match error {
-			RequestError::Diverged => return Held::Stale,
-			RequestError::Unserved { refusals } => {
-				refusals.iter().any(|(_, refusal)| *refusal == FetchError::BeyondHead)
-			},
-			RequestError::NoPeers => false,
-		};
-		if !beyond_head {
-			return Held::Unknown;
-		}
-		// The stream may end within the payloads held: compare where its head ends.
-		let Ok(head) = fetch_head(&self.transport, source, stream, root).await else {
-			return Held::Unknown;
-		};
-		let mut known = head.frontier;
-		if known.try_append(leaf_hash(&head.payload)).is_err() {
-			return Held::Unknown;
-		}
-		let Some(within) = known.leaf_count().checked_sub(stored.leaf_count()) else {
-			return Held::Unknown;
-		};
-		let Ok(within) = usize::try_from(within) else { return Held::Unknown };
-		let state = self.state.lock();
-		let Some(pool) = state.sources.get(&source) else { return Held::Unknown };
-		let held: Vec<_> =
-			pool.contiguous_from(&stream, stored.leaf_count()).take(within).collect();
-		if held.len() != within {
-			return Held::Unknown;
-		}
-		match extended(stored, held) {
-			Some(expected) if expected == known => Held::EndsWithin(Binding {
-				extension: MmrExtensionProof::identity(&known),
-				tree_proof: head.tree_proof,
-			}),
-			Some(_) => Held::Stale,
-			None => Held::Unknown,
-		}
 	}
 
 	/// The offer under exactly `eligible`, without the window fallback.
@@ -732,16 +676,6 @@ where
 			.or_default()
 			.insert_binding(stream, count, root, response.lift);
 	}
-}
-
-/// How held channel payloads relate to the stream under a root.
-enum Held {
-	/// Another fork's: drop them.
-	Stale,
-	/// The held prefix matches the stream through its verified head.
-	EndsWithin(Binding),
-	/// Nothing verified tells.
-	Unknown,
 }
 
 fn rotated<T>(items: &[T], offset: usize) -> impl Iterator<Item = &T> {
