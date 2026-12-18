@@ -17,6 +17,7 @@
 #![cfg(test)]
 
 pub(crate) mod assets_transfer;
+mod message_queue;
 
 use crate::{
 	aliasers_footprint,
