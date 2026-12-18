@@ -126,6 +126,8 @@ pub type UncheckedExtrinsic =
 /// Migrations to apply on runtime upgrade.
 pub type Migrations = (
 	pallet_broker::migration::MigrateV4ToV5<Runtime, BrokerFirstSaleRegion>,
+	// unreleased
+	pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 	// permanent
 	pallet_xcm::migration::MigrateToLatestXcmVersion<Runtime>,
 	cumulus_pallet_aura_ext::migration::MigrateV0ToV1<Runtime>,
@@ -305,6 +307,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -630,6 +633,17 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			PriceForSiblingParachainDelivery,
+			testnet_parachains_constants::westend::locations::AssetHubParaId,
+			ParachainSystem,
+		>,
+		testnet_parachains_constants::westend::locations::AssetHubLocation,
+	>;
 }
 
 /// `region_begin` of the first bulk Coretime sale on Westend, from the first
@@ -724,6 +738,7 @@ construct_runtime!(
 mod benches {
 	frame_benchmarking::define_benchmarks!(
 		[frame_system, SystemBench::<Runtime>]
+		[frame_system_extensions, SystemExtensionsBench::<Runtime>]
 		[cumulus_pallet_parachain_system, ParachainSystem]
 		[pallet_timestamp, Timestamp]
 		[pallet_balances, Balances]
@@ -1017,6 +1032,7 @@ impl_runtime_apis! {
 			use frame_benchmarking::BenchmarkList;
 			use frame_support::traits::StorageInfoTrait;
 			use frame_system_benchmarking::Pallet as SystemBench;
+			use frame_system_benchmarking::extensions::Pallet as SystemExtensionsBench;
 			use cumulus_pallet_session_benchmarking::Pallet as SessionBench;
 			use pallet_xcm::benchmarking::Pallet as PalletXcmExtrinsicsBenchmark;
 
@@ -1042,7 +1058,14 @@ impl_runtime_apis! {
 			use codec::Encode;
 
 			use frame_system_benchmarking::Pallet as SystemBench;
+			use frame_system_benchmarking::extensions::Pallet as SystemExtensionsBench;
 			impl frame_system_benchmarking::Config for Runtime {
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
+				}
+
 				fn setup_set_code_requirements(code: &alloc::vec::Vec<u8>) -> Result<(), BenchmarkError> {
 					ParachainSystem::initialize_for_set_code_benchmark(code.len() as u32);
 					Ok(())
@@ -1148,7 +1171,9 @@ impl_runtime_apis! {
 				}
 
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
 
