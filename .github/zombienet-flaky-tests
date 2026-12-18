@@ -12,3 +12,5 @@ zombienet-polkadot-scheduling-v2-and-v3-collator-with-v3-validators:12871
 zombienet-cumulus-0014-elastic_scaling_upgrade_to_3_cores:12871
 zombienet-cumulus-0021-block_bundling_runtime_upgrade:12871
 zombienet-cumulus-0027-statement_store_recovery_after_major_sync:12871
+zombienet-polkadot-functional-async-backing-6-seconds-rate:14341
+zombienet-polkadot-functional-async-backing-6-seconds-rate-legacy-collator-protocol:14341

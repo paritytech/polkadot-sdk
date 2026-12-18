@@ -4401,8 +4401,11 @@ fn recovery_works() {
 
 		// she now uses the recovery function to move all funds from the fallback
 		// account to her real account
-		<Pallet<Test>>::dispatch_as_fallback_account(RuntimeOrigin::signed(EVE), Box::new(call))
-			.unwrap();
+		<Pallet<Test>>::dispatch_as_fallback_account(
+			RuntimeOrigin::signed(EVE),
+			Box::new(call.into()),
+		)
+		.unwrap();
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE_FALLBACK), 0);
 		assert_eq!(<Test as Config>::Currency::total_balance(&EVE), initial_contract_balance + 100);
 	});
@@ -4435,7 +4438,7 @@ fn recovery_preserves_origin_call_filter() {
 			keep_alive: false,
 		});
 
-		let result = <Pallet<Test>>::dispatch_as_fallback_account(origin, Box::new(call));
+		let result = <Pallet<Test>>::dispatch_as_fallback_account(origin, Box::new(call.into()));
 		assert_err!(
 			result.map(|_| ()).map_err(|e| e.error),
 			frame_system::Error::<Test>::CallFiltered,
@@ -5290,6 +5293,101 @@ fn precompiles_work() {
 	}
 }
 
+/// A call to a precompile with `CLONE_INPUT` or `FORWARD_INPUT` pays for decoding the input it
+/// passes on, like a call that passes the same input from memory.
+///
+/// Solidity cannot set these flags, so the caller is assembled here. It calls the `NoInfo`
+/// precompile with the flags, which pass the caller's own input on, and ignores the result.
+#[test]
+fn precompile_call_charges_decoding_of_cloned_and_forwarded_input() {
+	use crate::{RuntimeCosts, WeightToken, precompiles::Precompile};
+	use alloy_core::sol_types::SolCall;
+	use pallet_revive_uapi::CallFlags;
+	use polkavm_common::{
+		abi::MemoryMapBuilder,
+		program::{Instruction, InstructionSetKind, Reg},
+		writer::ProgramBlobBuilder,
+	};
+
+	// The callee address padded to 32 bytes, the deposit limit and the value.
+	let mut ro_data = vec![0u8; 32];
+	ro_data[..20].copy_from_slice(&NoInfo::<Test>::MATCHER.base_address());
+	ro_data.extend([u8::MAX; 32]);
+	ro_data.extend([0u8; 32]);
+	let ro_data_address = u64::from(
+		MemoryMapBuilder::new(limits::PAGE_SIZE)
+			.ro_data_size(ro_data.len() as u32)
+			.build()
+			.unwrap()
+			.ro_data_address(),
+	);
+	let pack_hi_lo = |hi: u64, lo: u64| (hi << 32) | lo;
+	let caller = |flags: CallFlags| {
+		let mut blob = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+		blob.set_ro_data_size(ro_data.len() as u32);
+		blob.set_ro_data(ro_data.clone());
+		blob.add_import(b"call");
+		blob.add_export_by_basic_block(0, b"deploy");
+		blob.add_export_by_basic_block(1, b"call");
+		blob.set_code(
+			&[
+				// deploy: return
+				Instruction::jump_indirect(Reg::RA.into(), 0),
+				// call: call the precompile without input from memory and without output, then
+				// return
+				Instruction::load_imm64(
+					Reg::A0.into(),
+					pack_hi_lo(flags.bits().into(), ro_data_address),
+				),
+				Instruction::load_imm64(Reg::A1.into(), u64::MAX),
+				Instruction::load_imm64(Reg::A2.into(), u64::MAX),
+				Instruction::load_imm64(
+					Reg::A3.into(),
+					pack_hi_lo(ro_data_address + 32, ro_data_address + 64),
+				),
+				Instruction::load_imm64(Reg::A4.into(), 0),
+				Instruction::load_imm64(Reg::A5.into(), u64::MAX),
+				Instruction::ecalli(0),
+				Instruction::jump_indirect(Reg::RA.into(), 0),
+			],
+			&[],
+		);
+		blob.to_vec().unwrap()
+	};
+
+	let small_input = INoInfo::revertsCall { error: String::new() }.abi_encode();
+	let large_input =
+		INoInfo::revertsCall { error: "a".repeat(limits::CALLDATA_BYTES as usize - 100) }
+			.abi_encode();
+	let decode_weight = |input: &[u8]| {
+		<RuntimeCosts as WeightToken<Test>>::weight(&RuntimeCosts::PrecompileDecode(
+			input.len() as u32
+		))
+	};
+	let decode_difference = decode_weight(&large_input).saturating_sub(decode_weight(&small_input));
+	assert!(decode_difference.ref_time() > 0);
+
+	ExtBuilder::default().build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000_000_000_000);
+		for flags in [CallFlags::CLONE_INPUT, CallFlags::FORWARD_INPUT] {
+			let Contract { addr, .. } =
+				builder::bare_instantiate(Code::Upload(caller(flags))).build_and_unwrap_contract();
+			let weight_consumed = |input: &[u8]| {
+				let result = builder::bare_call(addr).data(input.to_vec()).build();
+				assert!(result.result.is_ok_and(|output| !output.did_revert()), "{flags:?}");
+				result.weight_consumed
+			};
+			let difference =
+				weight_consumed(&large_input).saturating_sub(weight_consumed(&small_input));
+			assert!(
+				difference.all_gte(decode_difference),
+				"{flags:?}: the larger input costs {difference:?} more, decoding it costs \
+				 {decode_difference:?} more",
+			);
+		}
+	});
+}
+
 #[test]
 fn precompiles_with_info_creates_contract() {
 	use crate::precompiles::Precompile;
@@ -5646,13 +5744,13 @@ fn eip3607_reject_tx_from_contract_or_precompile() {
 
 			let result = <Pallet<Test>>::dispatch_as_fallback_account(
 				RuntimeOrigin::signed(origin.clone()),
-				call.clone(),
+				Box::new((*call.clone()).into()),
 			);
 			assert_err!(result, DispatchError::BadOrigin);
 
 			let result = <Pallet<Test>>::eth_substrate_call(
 				Origin::EthTransaction(origin.clone()).into(),
-				call.clone(),
+				Box::new((*call.clone()).into()),
 				vec![],
 			);
 			assert_err!(result, DispatchError::BadOrigin);
@@ -5714,10 +5812,13 @@ fn eip3607_allow_tx_from_contract_or_precompile_if_debug_setting_configured() {
 
 				let result = <Pallet<Test>>::dispatch_as_fallback_account(
 					RuntimeOrigin::signed(origin.clone()),
-					Box::new(RuntimeCall::Balances(pallet_balances::Call::transfer_all {
-						dest: EVE,
-						keep_alive: false,
-					})),
+					Box::new(
+						RuntimeCall::Balances(pallet_balances::Call::transfer_all {
+							dest: EVE,
+							keep_alive: false,
+						})
+						.into(),
+					),
 				);
 				assert_ok!(result);
 
@@ -5730,7 +5831,9 @@ fn eip3607_allow_tx_from_contract_or_precompile_if_debug_setting_configured() {
 
 				let result = <Pallet<Test>>::eth_substrate_call(
 					Origin::EthTransaction(origin.clone()).into(),
-					Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+					Box::new(
+						RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into(),
+					),
 					vec![],
 				);
 				assert_ok!(result);

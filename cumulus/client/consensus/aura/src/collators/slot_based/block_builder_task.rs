@@ -937,7 +937,7 @@ where
 				let maybe_parts = if scheduling_changed {
 					None
 				} else {
-					match build_collation_parts_for_core(BuildCollationParams {
+					build_collation_parts_for_core(BuildCollationParams {
 						pov_parent_header: pov_parent_header.clone(),
 						relay_parent_header: cx.relay_parent(),
 						max_pov_size: cx.max_pov_size,
@@ -964,10 +964,6 @@ where
 						para_client: &*env.para_client,
 					})
 					.await
-					{
-						Ok(maybe_parts) => maybe_parts,
-						Err(()) => return,
-					}
 				};
 
 				let has_fresh = maybe_parts.is_some();
@@ -1167,7 +1163,8 @@ where
 /// Build one core's collation (possibly multiple blocks) and return its [`CollationParts`].
 ///
 /// The caller submits the message and chains the next core's PoV parent off
-/// [`tip_header`](CollationParts::tip_header).
+/// [`tip_header`](CollationParts::tip_header). `None` skips the core (nothing built, or the PoV
+/// parent state is unavailable).
 async fn build_collation_parts_for_core<
 	Block: BlockT,
 	P,
@@ -1203,7 +1200,7 @@ async fn build_collation_parts_for_core<
 		para_slot,
 		para_client,
 	}: BuildCollationParams<'_, Block, P, RelayClient, BI, CIDP, Proposer, CS, CHP, Client>,
-) -> Result<Option<CollationParts<Block>>, ()>
+) -> Option<CollationParts<Block>>
 where
 	RelayClient: RelayChainInterface + 'static,
 	P: Pair,
@@ -1232,14 +1229,17 @@ where
 		max_pov_size,
 	};
 
+	// The PoV parent can be pruned mid-slot when finality overtakes a fork we built on. Later cores
+	// in this slot only resubmit; the next slot re-runs the parent search.
 	let Some(validation_code_hash) = code_hash_provider.code_hash_at(pov_parent_hash) else {
-		tracing::error!(
+		tracing::warn!(
 			target: LOG_TARGET,
+			?core_index,
 			?pov_parent_hash,
-			"Could not fetch validation code hash",
+			"Could not fetch validation code hash; skipping the core.",
 		);
 
-		return Err(());
+		return None;
 	};
 
 	check_validation_code_or_log(&validation_code_hash, para_id, relay_client, relay_parent_hash)
@@ -1282,7 +1282,7 @@ where
 				"Cannot build next block due to unincluded segment constraints, skipping entire bundle. Will continue at the next slot."
 			);
 
-			return Ok(None);
+			return None;
 		}
 
 		// Create schedule for this block to determine timing decisions
@@ -1322,7 +1322,7 @@ where
 		{
 			Err(err) => {
 				tracing::error!(target: LOG_TARGET, ?err, "Failed to create inherent data.");
-				return Ok(None);
+				return None;
 			},
 			Ok(x) => x,
 		};
@@ -1380,7 +1380,7 @@ where
 			.await
 		else {
 			tracing::error!(target: LOG_TARGET, "Unable to build block at slot.");
-			return Ok(None);
+			return None;
 		};
 
 		parent_hash = built_block.block.header().hash();
@@ -1417,7 +1417,7 @@ where
 
 		if let Err(error) = collator.import_block(import_block).await {
 			tracing::error!(target: LOG_TARGET, ?error, "Failed to import built block.");
-			return Ok(None);
+			return None;
 		}
 
 		// Announce the newly built block to our peers.
@@ -1466,7 +1466,7 @@ where
 			"Did not build any blocks, returning"
 		);
 
-		return Ok(None);
+		return None;
 	}
 
 	let proof = StorageProof::merge(proofs);
@@ -1483,11 +1483,11 @@ where
 	// collation task does not re-query. Without it the entry can't be resubmitted anyway, so skip
 	// the fresh collation for this slot.
 	let Some(relay_parent_session) = session else {
-		return Ok(None);
+		return None;
 	};
 
 	// Return the parts; the caller submits and paces the core.
-	Ok(Some(CollationParts {
+	Some(CollationParts {
 		relay_parent: relay_parent_hash,
 		parent_header: pov_parent_header.clone(),
 		blocks,
@@ -1495,7 +1495,7 @@ where
 		validation_code_hash,
 		validation_data,
 		relay_parent_session,
-	}))
+	})
 }
 
 /// Translate the slot of the relay parent to the slot of the parachain.
