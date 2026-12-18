@@ -35,12 +35,15 @@ pub struct Batch {
 
 /// A key-value store with exact-key reads.
 pub trait ArchiveStore: Send + Sync {
-	/// The value at `key`. A read error counts as absent; the archive then refuses to serve.
-	fn get(&self, key: &[u8]) -> Option<Vec<u8>>;
+	/// The value at `key`, or the read error.
+	fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String>;
 
-	/// Read metadata used to update an existing fork index without losing entries on an I/O error.
-	fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
-		Ok(self.get(key))
+	/// The value at `key`. A read error counts as absent; the archive then refuses to serve.
+	fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
+		self.try_get(key)
+			.map_err(|e| log::warn!(target: crate::LOG_TARGET, "Archive read failed: {e}"))
+			.ok()
+			.flatten()
 	}
 
 	/// Apply `batch` atomically.
@@ -58,14 +61,6 @@ impl<C> AuxArchiveStore<C> {
 }
 
 impl<C: AuxStore + Send + Sync> ArchiveStore for AuxArchiveStore<C> {
-	fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
-		self.0
-			.get_aux(key)
-			.map_err(|e| log::warn!(target: crate::LOG_TARGET, "Archive read failed: {e}"))
-			.ok()
-			.flatten()
-	}
-
 	fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
 		self.0.get_aux(key).map_err(|e| e.to_string())
 	}
@@ -101,8 +96,8 @@ impl MemoryStore {
 }
 
 impl ArchiveStore for MemoryStore {
-	fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
-		self.0.lock().get(key).cloned()
+	fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+		Ok(self.0.lock().get(key).cloned())
 	}
 
 	fn commit(&self, batch: Batch) -> Result<(), String> {
@@ -118,10 +113,6 @@ impl ArchiveStore for MemoryStore {
 }
 
 impl<S: ArchiveStore + ?Sized> ArchiveStore for Arc<S> {
-	fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
-		(**self).get(key)
-	}
-
 	fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
 		(**self).try_get(key)
 	}

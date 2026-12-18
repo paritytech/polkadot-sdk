@@ -1071,10 +1071,6 @@ struct ObservedStore {
 }
 
 impl ArchiveStore for ObservedStore {
-	fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
-		self.try_get(key).ok().flatten()
-	}
-
 	fn try_get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
 		self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 		if self.unreadable_key.lock().as_deref() == Some(key) {
