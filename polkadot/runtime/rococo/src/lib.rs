@@ -41,6 +41,7 @@ use alloc::{
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use core::cmp::Ordering;
 use frame_support::{
+	dispatch::{CachedCall, CachedCallValidator},
 	dynamic_params::{dynamic_pallet_params, dynamic_params},
 	traits::FromContains,
 };
@@ -684,7 +685,7 @@ where
 			frame_system::WeightReclaim::<Runtime>::new(),
 		)
 			.into();
-		let raw_payload = SignedPayload::new(call, tx_ext)
+		let raw_payload = SignedPayload::new(CachedCall::new(call), tx_ext)
 			.map_err(|e| {
 				log::warn!("Unable to create signed payload: {:?}", e);
 			})
@@ -692,7 +693,7 @@ where
 		let signature = raw_payload.using_encoded(|payload| C::sign(payload, public))?;
 		let (call, tx_ext, _) = raw_payload.deconstruct();
 		let address = <Runtime as frame_system::Config>::Lookup::unlookup(account);
-		let transaction = UncheckedExtrinsic::new_signed(call, address, signature, tx_ext);
+		let transaction = UncheckedExtrinsic::new_signed(call.into(), address, signature, tx_ext);
 		Some(transaction)
 	}
 }
@@ -704,7 +705,7 @@ where
 	type Extension = TxExtension;
 
 	fn create_transaction(call: RuntimeCall, tx_ext: Self::Extension) -> UncheckedExtrinsic {
-		UncheckedExtrinsic::new_transaction(call, tx_ext)
+		UncheckedExtrinsic::new_transaction(call.into(), tx_ext)
 	}
 }
 
@@ -713,7 +714,7 @@ where
 	RuntimeCall: From<LocalCall>,
 {
 	fn create_bare(call: RuntimeCall) -> UncheckedExtrinsic {
-		UncheckedExtrinsic::new_bare(call)
+		UncheckedExtrinsic::new_bare(call.into())
 	}
 }
 
@@ -1659,7 +1660,7 @@ pub type TxExtension = (
 
 /// Unchecked extrinsic type as expected by this runtime.
 pub type UncheckedExtrinsic =
-	generic::UncheckedExtrinsic<Address, RuntimeCall, Signature, TxExtension>;
+	generic::UncheckedExtrinsic<Address, CachedCall<RuntimeCall>, Signature, TxExtension>;
 /// Unchecked signature payload type as expected by this runtime.
 pub type UncheckedSignaturePayload =
 	generic::UncheckedSignaturePayload<Address, Signature, TxExtension>;
@@ -1783,11 +1784,11 @@ pub type Executive = frame_executive::Executive<
 	Runtime,
 	Block,
 	frame_system::ChainContext<Runtime>,
-	Runtime,
+	CachedCallValidator<Runtime>,
 	AllPalletsWithSystem,
 >;
 /// The payload being signed in transactions.
-pub type SignedPayload = generic::SignedPayload<RuntimeCall, TxExtension>;
+pub type SignedPayload = generic::SignedPayload<CachedCall<RuntimeCall>, TxExtension>;
 
 parameter_types! {
 	// The deposit configuration for the singed migration. Specially if you want to allow any signed account to do the migration (see `SignedFilter`, these deposits should be high)

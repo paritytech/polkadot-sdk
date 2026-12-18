@@ -39,7 +39,8 @@ use frame_system::{
 use sp_runtime::{
 	generic::{Era, DEFAULT_MAX_CALL_SIZE},
 	traits::{
-		AsSystemOriginSigner, AsTransactionAuthorizedOrigin, DispatchTransaction, Dispatchable, Get,
+		AsSystemOriginSigner, AsTransactionAuthorizedOrigin, DispatchTransaction, Dispatchable,
+		ExtrinsicCall, Get,
 	},
 };
 
@@ -47,7 +48,8 @@ pub struct Pallet<T: Config>(System<T>);
 
 #[benchmarks(where
 	T: BenchmarkingConfig + Send + Sync,
-	ExtrinsicFor<T>: InherentBuilder<Call = T::RuntimeCall>,
+	ExtrinsicFor<T>: InherentBuilder,
+	<ExtrinsicFor<T> as ExtrinsicCall>::Call: From<T::RuntimeCall>,
     T::RuntimeCall: Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>
 		+ IsSubType<frame_system::Call<T>>,
 	<T::RuntimeCall as Dispatchable>::RuntimeOrigin: AsSystemOriginSigner<T::AccountId> + AsTransactionAuthorizedOrigin + Clone,
@@ -325,7 +327,7 @@ mod benchmarks {
 		let call = T::batch_call(calls).unwrap_or_else(|| {
 			frame_system::Call::kill_storage { keys: vec![vec![]; l as usize] }.into()
 		});
-		let encoded = ExtrinsicFor::<T>::new_inherent(call).encode();
+		let encoded = ExtrinsicFor::<T>::new_inherent(call.into()).encode();
 
 		let decoded;
 

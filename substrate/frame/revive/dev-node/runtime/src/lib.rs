@@ -25,9 +25,12 @@ extern crate alloc;
 
 use alloc::{vec, vec::Vec};
 use currency::*;
-use frame_support::weights::{
-	constants::{BlockExecutionWeight, ExtrinsicBaseWeight, WEIGHT_REF_TIME_PER_SECOND},
-	Weight,
+use frame_support::{
+	dispatch::{CachedCall, CachedCallValidator},
+	weights::{
+		constants::{BlockExecutionWeight, ExtrinsicBaseWeight, WEIGHT_REF_TIME_PER_SECOND},
+		Weight,
+	},
 };
 use frame_system::limits::BlockWeights;
 use pallet_revive::{
@@ -193,6 +196,7 @@ pub struct EthExtraImpl;
 
 impl EthExtra for EthExtraImpl {
 	type Config = Runtime;
+	type Call = CachedCall<RuntimeCall>;
 	type ExtensionV0 = TxExtension;
 	type ExtensionOtherVersions = sp_runtime::traits::InvalidVersion;
 
@@ -219,7 +223,7 @@ type Executive = frame_executive::Executive<
 	Runtime,
 	Block,
 	frame_system::ChainContext<Runtime>,
-	Runtime,
+	CachedCallValidator<Runtime>,
 	AllPalletsWithSystem,
 >;
 

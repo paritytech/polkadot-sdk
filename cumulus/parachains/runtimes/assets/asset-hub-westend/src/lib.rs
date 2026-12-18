@@ -57,7 +57,7 @@ use cumulus_primitives_core::{
 };
 use frame_support::{
 	construct_runtime, derive_impl,
-	dispatch::DispatchClass,
+	dispatch::{CachedCall, CachedCallValidator, DispatchClass},
 	genesis_builder_helper::{build_state, get_preset},
 	ord_parameter_types, parameter_types,
 	traits::{
@@ -1930,6 +1930,7 @@ pub struct EthExtraImpl;
 
 impl EthExtra for EthExtraImpl {
 	type Config = Runtime;
+	type Call = CachedCall<RuntimeCall>;
 	type ExtensionV0 = TxExtension;
 	type ExtensionOtherVersions = sp_runtime::traits::InvalidVersion;
 
@@ -2021,7 +2022,7 @@ pub type Executive = frame_executive::Executive<
 	Runtime,
 	Block,
 	frame_system::ChainContext<Runtime>,
-	Runtime,
+	CachedCallValidator<Runtime>,
 	AllPalletsWithSystem,
 >;
 

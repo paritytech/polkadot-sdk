@@ -25,6 +25,7 @@ use crate::{
 };
 use codec::{Decode, DecodeWithMemTracking, Encode};
 use frame_support::{
+	Parameter,
 	dispatch::{DispatchInfo, GetDispatchInfo},
 	traits::{
 		InherentBuilder, IsSubType, SignedTransactionBuilder,
@@ -39,8 +40,8 @@ use sp_runtime::{
 	Debug, OpaqueExtrinsic, Weight,
 	generic::{self, CheckedExtrinsic, ExtrinsicFormat},
 	traits::{
-		Checkable, ExtrinsicCall, ExtrinsicLike, ExtrinsicMetadata, LazyExtrinsic, Pipeline,
-		TransactionExtension,
+		Checkable, Dispatchable, ExtrinsicCall, ExtrinsicLike, ExtrinsicMetadata, LazyExtrinsic,
+		Pipeline, TransactionExtension,
 	},
 	transaction_validity::{InvalidTransaction, TransactionValidityError},
 };
@@ -59,7 +60,7 @@ pub trait SetWeightLimit {
 pub struct UncheckedExtrinsic<Address, Signature, E: EthExtra>(
 	pub  generic::UncheckedExtrinsic<
 		Address,
-		CallOf<E::Config>,
+		E::Call,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -74,7 +75,7 @@ where
 {
 	type Identity = generic::UncheckedExtrinsic<
 		Address,
-		CallOf<E::Config>,
+		E::Call,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -82,7 +83,7 @@ where
 	fn type_info() -> scale_info::Type {
 		generic::UncheckedExtrinsic::<
 			Address,
-			CallOf<E::Config>,
+			E::Call,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -94,7 +95,7 @@ impl<Address, Signature, E: EthExtra>
 	From<
 		generic::UncheckedExtrinsic<
 			Address,
-			CallOf<E::Config>,
+			E::Call,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -104,7 +105,7 @@ impl<Address, Signature, E: EthExtra>
 	fn from(
 		utx: generic::UncheckedExtrinsic<
 			Address,
-			CallOf<E::Config>,
+			E::Call,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -127,14 +128,14 @@ impl<Address, Signature, E: EthExtra> ExtrinsicMetadata
 {
 	const VERSIONS: &'static [u8] = generic::UncheckedExtrinsic::<
 		Address,
-		CallOf<E::Config>,
+		E::Call,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
 	>::VERSIONS;
 	type TransactionExtensionPipelines = <generic::UncheckedExtrinsic<
 		Address,
-		CallOf<E::Config>,
+		E::Call,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -144,7 +145,7 @@ impl<Address, Signature, E: EthExtra> ExtrinsicMetadata
 impl<Address: TypeInfo, Signature: TypeInfo, E: EthExtra> ExtrinsicCall
 	for UncheckedExtrinsic<Address, Signature, E>
 {
-	type Call = CallOf<E::Config>;
+	type Call = E::Call;
 
 	fn call(&self) -> &Self::Call {
 		self.0.call()
@@ -165,7 +166,7 @@ where
 	// required by Checkable for `generic::UncheckedExtrinsic`
 	generic::UncheckedExtrinsic<
 		LookupSource,
-		CallOf<E::Config>,
+		E::Call,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -173,7 +174,7 @@ where
 			Lookup,
 			Checked = CheckedExtrinsic<
 				AccountIdOf<E::Config>,
-				CallOf<E::Config>,
+				E::Call,
 				E::ExtensionV0,
 				E::ExtensionOtherVersions,
 			>,
@@ -181,7 +182,7 @@ where
 {
 	type Checked = CheckedExtrinsic<
 		AccountIdOf<E::Config>,
-		CallOf<E::Config>,
+		E::Call,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
 	>;
@@ -290,7 +291,7 @@ impl<Address, Signature, E: EthExtra> LazyExtrinsic for UncheckedExtrinsic<Addre
 where
 	generic::UncheckedExtrinsic<
 		Address,
-		CallOf<E::Config>,
+		E::Call,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -306,16 +307,25 @@ pub trait EthExtra {
 	/// The Runtime configuration.
 	type Config: Config + TxConfig;
 
+	/// The call of the runtime's extrinsic: the `RuntimeCall`, or a
+	/// [`CachedCall`](frame_support::dispatch::CachedCall) of it.
+	type Call: Parameter
+		+ Dispatchable<RuntimeOrigin = <Self::Config as frame_system::Config>::RuntimeOrigin>
+		+ GetDispatchInfo
+		+ From<CallOf<Self::Config>>
+		+ IsSubType<crate::Call<Self::Config>>
+		+ 'static;
+
 	/// The Runtime's transaction extension version 0.
 	/// It should include at least:
 	/// - [`frame_system::CheckNonce`] to ensure that the nonce from the Ethereum transaction is
 	///   correct.
-	type ExtensionV0: TransactionExtension<CallOf<Self::Config>>;
+	type ExtensionV0: TransactionExtension<Self::Call>;
 
 	/// The Runtime's transaction extension versions other than 0.
 	///
 	/// Use [`sp_runtime::traits::InvalidVersion`] if no other versions should be supported.
-	type ExtensionOtherVersions: Pipeline<CallOf<Self::Config>>;
+	type ExtensionOtherVersions: Pipeline<Self::Call>;
 
 	/// Get the transaction extension to apply to an unsigned [`crate::Call::eth_transact`]
 	/// extrinsic.
@@ -344,7 +354,7 @@ pub trait EthExtra {
 	) -> Result<
 		CheckedExtrinsic<
 			AccountIdOf<Self::Config>,
-			CallOf<Self::Config>,
+			Self::Call,
 			Self::ExtensionV0,
 			Self::ExtensionOtherVersions,
 		>,
@@ -434,7 +444,7 @@ pub trait EthExtra {
 				signer.into(),
 				Self::get_eth_extension(nonce, Zero::zero()),
 			),
-			function: call_info.call,
+			function: Self::Call::from(call_info.call),
 		})
 	}
 }

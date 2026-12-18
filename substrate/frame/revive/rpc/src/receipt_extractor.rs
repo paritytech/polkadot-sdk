@@ -1252,7 +1252,7 @@ mod tests {
 	fn encode_bare(call: revive_dev_runtime::RuntimeCall) -> Vec<u8> {
 		let extrinsic: revive_dev_runtime::UncheckedExtrinsic =
 			pallet_revive::evm::runtime::UncheckedExtrinsic(
-				sp_runtime::generic::UncheckedExtrinsic::new_bare(call),
+				sp_runtime::generic::UncheckedExtrinsic::new_bare(call.into()),
 			);
 		extrinsic.encode()
 	}
