@@ -23,10 +23,13 @@
 //! what these tests vary. Their caller is the Solidity fixture `Caller` on both backends.
 
 use crate::{
-	Code, CodeRejection, Config, Error, H160, PristineCode, limits,
+	Code, CodeRejection, Config, Error, H160, Pallet, PristineCode, limits,
 	limits::code::{BLOB_EXPORTS, BLOB_SECTIONS},
 	test_utils::{ALICE, deposit_limit},
-	tests::{Contracts, ExtBuilder, RuntimeOrigin, Test, builder, test_utils::get_contract},
+	tests::{
+		Contracts, ExtBuilder, RuntimeOrigin, Test, builder,
+		test_utils::{evm_value, get_balance, get_contract},
+	},
 };
 use alloy_core::sol_types::SolCall;
 use frame_support::{assert_err, assert_noop, assert_ok, traits::fungible::Mutate};
@@ -151,6 +154,13 @@ fn code_over_a_limit_cannot_be_uploaded() {
 fn stored_code_over_a_limit_is_rejected_when_it_is_run(caller_type: FixtureType) {
 	run(|| {
 		let caller = deploy(compile_module_with_type("Caller", caller_type).unwrap().0, [0; 32]);
+		// The value sent to the contracts below. `caller` owns enough to send it many times.
+		let native_value = 1_000_000;
+		let value = evm_value(native_value, 0);
+		let _ = Pallet::<Test>::set_evm_balance(&caller, value * 10);
+		// What ALICE, `caller` and `callee` own.
+		let balance = |addr: H160| Pallet::<Test>::evm_balance(&addr);
+		let balances = |callee: H160| (get_balance(&ALICE), balance(caller), balance(callee));
 		// Has `caller` make the call in `data`. The transaction succeeds and returns whether
 		// the call did.
 		let succeeds_through_caller = |data: Vec<u8>| {
@@ -159,10 +169,10 @@ fn stored_code_over_a_limit_is_rejected_when_it_is_run(caller_type: FixtureType)
 			// `normal` and `delegate` return the same types.
 			Caller::normalCall::abi_decode_returns(&output.data).unwrap().success
 		};
-		let call = |callee: H160| {
+		let call = |callee: H160, value: u64| {
 			Caller::normalCall {
 				_callee: callee.0.into(),
-				_value: 0,
+				_value: value,
 				_data: Vec::new().into(),
 				_gas: u64::MAX,
 			}
@@ -181,16 +191,50 @@ fn stored_code_over_a_limit_is_rejected_when_it_is_run(caller_type: FixtureType)
 		// limit is below.
 		let callee = deploy_unchecked(contract(BLOB_SECTIONS - 1, BLOB_EXPORTS - 1));
 		assert_ok!(builder::bare_call(callee).build().result);
-		assert!(succeeds_through_caller(call(callee)));
+		assert!(succeeds_through_caller(call(callee, 0)));
 		assert!(succeeds_through_caller(delegate_call(callee)));
+		// It receives the value that a transaction and that `caller` send to it.
+		let (_, of_caller, of_callee) = balances(callee);
+		assert_ok!(builder::bare_call(callee).native_value(native_value).build().result);
+		assert!(succeeds_through_caller(call(callee, value.as_u64())));
+		assert_eq!(balance(caller), of_caller - value);
+		assert_eq!(balance(callee), of_callee + value * 2);
 
 		for (code, _) in over_a_limit() {
 			let callee = deploy_unchecked(code);
-			// A transaction that calls the contract fails.
+			let before = balances(callee);
+			// A transaction that calls the contract fails, with and without value.
 			assert_err!(builder::bare_call(callee).build().result, Error::<Test>::CodeRejected);
+			assert_err!(
+				builder::bare_call(callee).native_value(native_value).build().result,
+				Error::<Test>::CodeRejected,
+			);
 			// A contract that calls it sees a failed call and carries on.
-			assert!(!succeeds_through_caller(call(callee)));
+			assert!(!succeeds_through_caller(call(callee, 0)));
+			assert!(!succeeds_through_caller(call(callee, value.as_u64())));
 			assert!(!succeeds_through_caller(delegate_call(callee)));
+			// No value was moved.
+			assert_eq!(balances(callee), before);
+		}
+	});
+}
+
+#[test]
+fn stored_code_over_a_limit_cannot_be_instantiated() {
+	run(|| {
+		// Instantiates the stored code of `contract` once more, at an address of its own.
+		let instantiate = |contract: H160| {
+			builder::bare_instantiate(Code::Existing(get_contract(&contract).code_hash))
+				.salt(None)
+				.build()
+				.result
+		};
+
+		assert_ok!(instantiate(deploy_unchecked(contract(BLOB_SECTIONS - 1, BLOB_EXPORTS - 1))));
+
+		for (code, _) in over_a_limit() {
+			let contract = deploy_unchecked(code);
+			assert_noop!(instantiate(contract), Error::<Test>::CodeRejected);
 		}
 	});
 }

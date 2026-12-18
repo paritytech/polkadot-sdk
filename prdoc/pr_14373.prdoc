@@ -34,4 +34,6 @@ doc:
     ## Tests
 
     New tests in `src/tests/pvm_code_limits.rs` cover code at the limits and one above each, on upload and for stored code, with a Solidity caller on both backends. The test contracts are PolkaVM programs assembled in the test, because a toolchain decides which sections and exports a blob has.
-crates: []
+crates:
+- name: pallet-revive
+  bump: minor
