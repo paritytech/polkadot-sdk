@@ -461,6 +461,59 @@ fn mint_should_work() {
 }
 
 #[test]
+fn holder_of_claim_marker_is_counted_in_attributes() {
+	new_test_ext().execute_with(|| {
+		Balances::make_free_balance_be(&account(1), 100);
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+		assert_ok!(Nfts::force_mint(
+			RuntimeOrigin::signed(account(1)),
+			0,
+			42,
+			account(1),
+			default_item_config()
+		));
+
+		// claim based on holding an item of another collection and then of the same one
+		for (collection, item) in [(1, 1), (0, 43)] {
+			assert_ok!(Nfts::update_mint_settings(
+				RuntimeOrigin::signed(account(1)),
+				collection,
+				MintSettings { mint_type: MintType::HolderOf(0), ..Default::default() }
+			));
+			assert_ok!(Nfts::mint(
+				RuntimeOrigin::signed(account(1)),
+				collection,
+				item,
+				account(1),
+				Some(MintWitness { owned_item: Some(42), ..Default::default() })
+			));
+		}
+
+		let details = Collection::<Test>::get(0).unwrap();
+		assert_eq!(details.items, 2);
+		assert_eq!(details.attributes, 2);
+		assert_eq!(attributes(0).len(), 2);
+		assert_eq!(Collection::<Test>::get(1).unwrap().attributes, 0);
+
+		assert_ok!(Nfts::burn(RuntimeOrigin::signed(account(1)), 0, 42));
+		assert_ok!(Nfts::burn(RuntimeOrigin::signed(account(1)), 0, 43));
+		let witness = Nfts::get_destroy_witness(&0).unwrap();
+		assert_eq!(witness.attributes, 2);
+		assert_ok!(Nfts::destroy(RuntimeOrigin::signed(account(1)), 0, witness));
+		assert!(attributes(0).is_empty());
+	});
+}
+
+#[test]
 fn transfer_should_work() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(Nfts::force_create(
