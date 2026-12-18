@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797558495514,
+  "lastUpdate": 1797599189672,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163403,6 +163403,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2833081694,
             "range": "± 22177444",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c45d335233346e89b2872b722f081a102464ef53",
+          "message": "EPMB: check the voter count of a submitted page (#14367)\n\nA solution page solves one page of the voter snapshot, so it holds at\nmost `VoterSnapshotPerBlock` voters.\n\n`submit_page` now checks this. A page with more voters fails with the\nnew `signed::Error::TooManyVoters`, added at the end of the error enum.",
+          "timestamp": "2026-12-18T11:43:44Z",
+          "tree_id": "37a3d3bb967529136a72cf76fba6a6b0aee782a5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c45d335233346e89b2872b722f081a102464ef53"
+        },
+        "date": 1797599149591,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21184465,
+            "range": "± 199907",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21684629,
+            "range": "± 341126",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23459075,
+            "range": "± 263075",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27434272,
+            "range": "± 194173",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 63028230,
+            "range": "± 885211",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 388243747,
+            "range": "± 7658710",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2730374625,
+            "range": "± 138889104",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18196464,
+            "range": "± 176926",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18228850,
+            "range": "± 109754",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18583268,
+            "range": "± 258654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23282252,
+            "range": "± 178055",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 65471625,
+            "range": "± 962480",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 389750884,
+            "range": "± 3053817",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2853131377,
+            "range": "± 11906225",
             "unit": "ns/iter"
           }
         ]
