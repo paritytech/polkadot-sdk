@@ -1046,6 +1046,119 @@ fn signals_page_is_sent_only_if_it_fits() {
 	});
 }
 
+/// The PoV size that a page read may use at most.
+fn worst_case_page_read_pov_size() -> u64 {
+	let max_page_size: u32 = <Test as Config>::MaxPageSize::get();
+	STORAGE_READ_POV_OVERHEAD + u64::from(max_page_size)
+}
+
+/// The PoV size accounted for reading a page of `page_len` bytes.
+fn page_read_pov_size(page_len: usize) -> u64 {
+	STORAGE_READ_POV_OVERHEAD + page_len as u64
+}
+
+/// The recipients of the pages taken with a PoV size budget of `pov_size`.
+fn take_outbound_recipients(pov_size: u64) -> Vec<ParaId> {
+	XcmpQueue::take_outbound_messages(usize::MAX, &[], pov_size)
+		.into_iter()
+		.map(|(recipient, _page)| recipient)
+		.collect()
+}
+
+#[test]
+fn messages_pages_respect_pov_size_budget() {
+	new_test_ext().execute_with(|| {
+		let peers = [ParaId::from(1000), ParaId::from(1001)];
+		ParachainSystem::open_outbound_hrmp_channels_for_benchmarks_or_tests(&peers);
+		for peer in peers {
+			let destination: Location = (Parent, Parachain(peer.into())).into();
+			assert_ok!(send_xcm::<XcmpQueue>(destination, Xcm(vec![ClearOrigin])));
+		}
+		// Otherwise the opaque notification would be sent once a channel has no page left.
+		OutboundXcmpStatus::<Test>::mutate(|statuses| {
+			for status in statuses.iter_mut() {
+				status.flags.notice_concatenated_opaque_versioned_xcm_notification_sent();
+			}
+		});
+		let page_len = OutboundXcmpMessages::<Test>::get(peers[0], 0).len();
+		assert!(page_len > 0);
+		for peer in peers {
+			assert_eq!(OutboundXcmpMessages::<Test>::get(peer, 0).len(), page_len);
+		}
+
+		// A page is only read if a worst-case page read still fits into the budget, and each
+		// page read uses the trie proof overhead plus the page itself.
+		let worst = worst_case_page_read_pov_size();
+		let read = page_read_pov_size(page_len);
+		for (pov_size, expected) in [
+			// No budget at all: nothing is read.
+			(0, &peers[..0]),
+			// One byte short of a worst-case read: nothing is read.
+			(worst - 1, &peers[..0]),
+			// Exactly one worst-case read fits: the first page is sent.
+			(worst, &peers[..1]),
+			// After the first read, one byte short of another worst-case read: still one page.
+			(read + worst - 1, &peers[..1]),
+			// After the first read, exactly another worst-case read fits: both pages.
+			(read + worst, &peers[..]),
+			// Unlimited budget: all pages are sent.
+			(u64::MAX, &peers[..]),
+		] {
+			hypothetically!({
+				assert_eq!(take_outbound_recipients(pov_size), expected, "pov_size: {pov_size}");
+			});
+		}
+
+		// The pages left out because of the budget stay queued.
+		assert_eq!(take_outbound_recipients(worst), &peers[..1]);
+		assert_eq!(take_outbound_recipients(u64::MAX), &peers[1..]);
+		assert!(take_outbound_recipients(u64::MAX).is_empty());
+	});
+}
+
+#[test]
+fn signals_pages_respect_pov_size_budget() {
+	new_test_ext().execute_with(|| {
+		let peers = [ParaId::from(1000), ParaId::from(1001)];
+		ParachainSystem::open_outbound_hrmp_channels_for_benchmarks_or_tests(&peers);
+		for peer in peers {
+			assert_ok!(XcmpQueue::send_signal(peer, ChannelSignal::Suspend));
+		}
+		let page_len = SignalMessages::<Test>::get(peers[0]).len();
+		assert!(page_len > 0);
+		assert_eq!(SignalMessages::<Test>::get(peers[1]).len(), page_len);
+
+		// Signals are not exempt from the budget.
+		let worst = worst_case_page_read_pov_size();
+		let read = page_read_pov_size(page_len);
+		for (pov_size, expected) in [
+			// No budget at all: no signal is read.
+			(0, &peers[..0]),
+			// One byte short of a worst-case read: no signal is read.
+			(worst - 1, &peers[..0]),
+			// Exactly one worst-case read fits: the first signal is sent.
+			(worst, &peers[..1]),
+			// After the first read, one byte short of another worst-case read: still one signal.
+			(read + worst - 1, &peers[..1]),
+			// After the first read, exactly another worst-case read fits: both signals.
+			(read + worst, &peers[..]),
+		] {
+			hypothetically!({
+				assert_eq!(take_outbound_recipients(pov_size), expected, "pov_size: {pov_size}");
+			});
+		}
+
+		// The signals left out because of the budget stay queued.
+		assert!(take_outbound_recipients(worst - 1).is_empty());
+		for peer in peers {
+			assert!(get_outbound_status(peer).expect("open channel remains").signals_exist);
+		}
+		assert_eq!(take_outbound_recipients(worst), &peers[..1]);
+		assert!(!get_outbound_status(peers[0]).expect("open channel remains").signals_exist);
+		assert!(get_outbound_status(peers[1]).expect("open channel remains").signals_exist);
+	});
+}
+
 #[test]
 fn maybe_double_encoded_versioned_xcm_works() {
 	// pre conditions

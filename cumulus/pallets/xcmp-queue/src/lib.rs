@@ -94,6 +94,9 @@ pub type MaxXcmpMessageLenOf<T> =
 
 const LOG_TARGET: &str = "xcmp_queue";
 const DEFAULT_POV_SIZE: u64 = 64 * 1024; // 64 KB
+/// Estimated trie proof overhead of reading one entry of an unbounded storage map, on top of
+/// the value itself.
+const STORAGE_READ_POV_OVERHEAD: u64 = 2048;
 /// The size of an XCM messages batch.
 pub const XCM_BATCH_SIZE: usize = 250;
 /// The maximum number of signals that we can have in an XCMP page.
@@ -1201,13 +1204,16 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 	fn take_outbound_messages(
 		maximum_channels: usize,
 		excluded_recipients: &[ParaId],
-		_pov_size: u64,
+		pov_size: u64,
 	) -> Vec<(ParaId, Vec<u8>)> {
 		let mut statuses = <OutboundXcmpStatus<T>>::get().into_inner();
-		let old_statuses_len = statuses.len();
 		let max_message_count = statuses.len().min(maximum_channels);
 		let mut result = Vec::with_capacity(max_message_count);
 
+		// The PoV size used by the outbound pages read so far.
+		let mut used_pov_size: u64 = 0;
+		let mut num_retained_channels = 0;
+		let mut rotate_by = 0;
 		statuses.retain_mut(|status| {
 			let OutboundChannelDetails {
 				recipient: para_id,
@@ -1231,8 +1237,14 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 					}
 					return false;
 				}
-				ChannelStatus::Full => return true,
-				ChannelStatus::Ready(max_size_now, max_size_ever) => (max_size_now, max_size_ever),
+				ChannelStatus::Full => {
+					num_retained_channels += 1;
+					return true;
+				},
+				ChannelStatus::Ready(max_size_now, max_size_ever) => {
+					num_retained_channels += 1;
+					(max_size_now, max_size_ever)
+				},
 			};
 
 			// Check if we should omit the recipient.
@@ -1247,9 +1259,22 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 				return true;
 			}
 
+			// The size of a page is only known after reading it, so stop once a worst-case page
+			// read would no longer fit into the PoV size budget.
+			if used_pov_size
+				.saturating_add(STORAGE_READ_POV_OVERHEAD)
+				.saturating_add(T::MaxPageSize::get().saturated_into()) >
+				pov_size
+			{
+				return true;
+			}
+
 			let page = 'page_fetch: {
 				if *signals_exist {
 					let page = <SignalMessages<T>>::get(*para_id);
+					used_pov_size = used_pov_size
+						.saturating_add(STORAGE_READ_POV_OVERHEAD)
+						.saturating_add(page.len().saturated_into());
 					defensive_assert!(!page.is_empty(), "Signals must exist");
 
 					if page.len() <= max_size_now {
@@ -1269,6 +1294,10 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 
 				if last_index > first_index {
 					let page = <OutboundXcmpMessages<T>>::get(*para_id, *first_index);
+					// The page is part of the proof even if it doesn't fit into the channel.
+					used_pov_size = used_pov_size
+						.saturating_add(STORAGE_READ_POV_OVERHEAD)
+						.saturating_add(page.len().saturated_into());
 					if page.len() <= max_size_now {
 						<OutboundXcmpMessages<T>>::remove(*para_id, *first_index);
 						*first_index += 1;
@@ -1299,6 +1328,8 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 
 				return true;
 			};
+			// `num_retained_channels` already counts this channel, so this rotates past it.
+			rotate_by = num_retained_channels;
 
 			if first_index == last_index {
 				*first_index = 0;
@@ -1330,20 +1361,17 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 
 			true
 		});
-		debug_assert!(!statuses.iter().any(|s| s.signals_exist), "Signals should be handled");
 		let mut statuses = BoundedVec::defensive_truncate_from(statuses);
 
 		// Sort the outbound messages by ascending recipient para id to satisfy the acceptance
 		// criteria requirement.
 		result.sort_by_key(|(recipient, _msg)| *recipient);
 
-		// old_status_len must be >= status.len() since we never add anything to status.
-		let pruned = old_statuses_len - statuses.len();
 		// Because it may so happen that we only gave attention to some channels it's important
 		// to change the order. Otherwise, the next `on_finalize` we will again give attention
 		// only to those channels that happen to be in the beginning, until they are emptied.
 		// This leads to "starvation" of the channels near to the end.
-		let _ = statuses.try_rotate_left(result.len().saturating_sub(pruned)).defensive_proof(
+		let _ = statuses.try_rotate_left(rotate_by).defensive_proof(
 			"Could not store HRMP channels config. Some HRMP channels may be broken.",
 		);
 

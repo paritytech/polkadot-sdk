@@ -519,7 +519,7 @@ pub mod pallet {
 			let outbound_messages = T::OutboundXcmpMessageSource::take_outbound_messages(
 				maximum_channels,
 				&pov_tracker.hrmp_outbound_recipients,
-				u64::MAX,
+				Self::xcmp_weight().1,
 			)
 			.into_iter()
 			.map(|(recipient, data)| OutboundHrmpMessage { recipient, data })
@@ -1454,6 +1454,21 @@ impl<T: Config> Pallet<T> {
 		Self::get_ingress_channel_or_panic(ingress_channels, msg_metadata.1);
 	}
 
+	/// Splits the reserved XCMP weight between inbound and outbound XCMP messages.
+	///
+	/// Returns a tuple made of 2 components:
+	/// - the weight allocated for enqueuing incoming messages
+	/// - the PoV size available for sending outbound messages
+	///
+	/// The proof size of the reserved XCMP weight is split equally between the two.
+	fn xcmp_weight() -> (Weight, u64) {
+		let xcmp_weight =
+			<ReservedXcmpWeightOverride<T>>::get().unwrap_or_else(T::ReservedXcmpWeight::get);
+
+		let proof_size = xcmp_weight.proof_size() / 2;
+		(xcmp_weight.set_proof_size(proof_size), proof_size)
+	}
+
 	/// Process all inbound horizontal messages relayed by the collator.
 	///
 	/// This is similar to [`enqueue_inbound_downward_messages`], but works with multiple inbound
@@ -1497,8 +1512,7 @@ impl<T: Config> Pallet<T> {
 			return T::DbWeight::get().reads_writes(1, 2);
 		}
 
-		let max_weight =
-			<ReservedXcmpWeightOverride<T>>::get().unwrap_or_else(T::ReservedXcmpWeight::get);
+		let max_weight = Self::xcmp_weight().0;
 		let (mut num_processed_pages, weight_used) = T::XcmpMessageHandler::handle_xcmp_messages(
 			horizontal_messages.flat_msgs_iter(),
 			max_weight,
@@ -1803,22 +1817,31 @@ impl<T: Config> Pallet<T> {
 	/// `target_parachain` after this call. No other assumptions are made.
 	#[cfg(any(feature = "runtime-benchmarks", feature = "std"))]
 	pub fn open_outbound_hrmp_channel_for_benchmarks_or_tests(target_parachain: ParaId) {
-		RelevantMessagingState::<T>::put(MessagingStateSnapshot {
-			dmq_mqc_head: Default::default(),
-			relay_dispatch_queue_remaining_capacity: Default::default(),
-			ingress_channels: Default::default(),
-			egress_channels: vec![(
-				target_parachain,
-				cumulus_primitives_core::AbridgedHrmpChannel {
+		Self::open_outbound_hrmp_channels_for_benchmarks_or_tests(&[target_parachain])
+	}
+
+	/// Open several HRMP channels for using them in benchmarks or tests.
+	///
+	/// Replaces all the outbound HRMP channels that were opened before. The caller assumes that
+	/// the pallet will accept regular outbound messages to each of the `target_parachains` after
+	/// this call. No other assumptions are made.
+	#[cfg(any(feature = "runtime-benchmarks", feature = "std"))]
+	pub fn open_outbound_hrmp_channels_for_benchmarks_or_tests(target_parachains: &[ParaId]) {
+		let channels = target_parachains
+			.iter()
+			.map(|target_parachain| {
+				let channel = cumulus_primitives_core::AbridgedHrmpChannel {
 					max_capacity: 10,
 					max_total_size: 10_000_000_u32,
 					max_message_size: 10_000_000_u32,
 					msg_count: 5,
 					total_size: 5_000_000_u32,
 					mqc_head: None,
-				},
-			)],
-		})
+				};
+				(*target_parachain, channel)
+			})
+			.collect();
+		Self::open_custom_outbound_hrmp_channels_for_benchmarks_or_tests(channels)
 	}
 
 	/// Open HRMP channel for using it in benchmarks or tests.
@@ -1830,11 +1853,28 @@ impl<T: Config> Pallet<T> {
 		target_parachain: ParaId,
 		channel: cumulus_primitives_core::AbridgedHrmpChannel,
 	) {
+		Self::open_custom_outbound_hrmp_channels_for_benchmarks_or_tests(vec![(
+			target_parachain,
+			channel,
+		)])
+	}
+
+	/// Open several HRMP channels for using them in benchmarks or tests.
+	///
+	/// Replaces all the outbound HRMP channels that were opened before. The caller assumes that
+	/// the pallet will accept regular outbound messages to each of the given sibling parachains
+	/// after this call. No other assumptions are made.
+	#[cfg(any(feature = "runtime-benchmarks", feature = "std"))]
+	pub fn open_custom_outbound_hrmp_channels_for_benchmarks_or_tests(
+		mut channels: Vec<(ParaId, cumulus_primitives_core::AbridgedHrmpChannel)>,
+	) {
+		// The egress channels are looked up by binary search.
+		channels.sort_by_key(|(target_parachain, _)| *target_parachain);
 		RelevantMessagingState::<T>::put(MessagingStateSnapshot {
 			dmq_mqc_head: Default::default(),
 			relay_dispatch_queue_remaining_capacity: Default::default(),
 			ingress_channels: Default::default(),
-			egress_channels: vec![(target_parachain, channel)],
+			egress_channels: channels,
 		})
 	}
 
