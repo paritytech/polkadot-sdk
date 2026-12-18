@@ -571,6 +571,44 @@ mod calls {
 			assert_eq!(balances(99), (95, 5));
 		});
 	}
+
+	#[test]
+	fn page_voters_bounded_by_snapshot_page() {
+		ExtBuilder::signed().build_and_execute(|| {
+			let page_with_voters = |voters: VoterIndex| {
+				Some(Box::new(TestNposSolution {
+					votes1: (0..voters).map(|v| (v, 0)).collect(),
+					..Default::default()
+				}))
+			};
+
+			// GIVEN a registered submitter.
+			roll_to_signed_open();
+			assert_full_snapshot();
+			assert_ok!(SignedPallet::register(RuntimeOrigin::signed(99), score_from(100)));
+
+			// WHEN it submits a page with as many voters as a snapshot page.
+			assert_ok!(SignedPallet::submit_page(
+				RuntimeOrigin::signed(99),
+				0,
+				page_with_voters(VoterSnapshotPerBlock::get())
+			));
+
+			// THEN the page is stored.
+			assert_eq!(Submissions::<Runtime>::pages_of(0, 99).count(), 1);
+
+			// WHEN it replaces the stored page with one that has one more voter.
+			// THEN it fails with `TooManyVoters`.
+			assert_noop!(
+				SignedPallet::submit_page(
+					RuntimeOrigin::signed(99),
+					0,
+					page_with_voters(VoterSnapshotPerBlock::get() + 1)
+				),
+				Error::<T>::TooManyVoters
+			);
+		});
+	}
 }
 
 mod max_fee_refund {
