@@ -41,7 +41,7 @@ use crate::{
 	},
 	storage::WriteOutcome,
 	vm::{
-		BENCH_MIN_EVM_INIT_CODE_LEN, evm,
+		BENCH_MIN_EVM_INIT_CODE_LEN, NUM_BIGINT_DIGIT_BITS, evm,
 		evm::{EvmOpcodeCosts, ExtBytecode, Halt, Interpreter, instructions},
 		pvm,
 	},
@@ -226,6 +226,15 @@ fn set_dust_so_transfer_mints<T: Config>(address: &H160, dust: u32) {
 fn evict_caches() {
 	const EVICTION_SIZE: usize = 8 * 1024 * 1024;
 	core::hint::black_box(vec![1u8; EVICTION_SIZE]);
+}
+
+/// Pushes the data a benchmark set up out of every cache level by writing unrelated memory.
+///
+/// Writes 64 MiB. The memory is written in two pieces that are alive at the same time, because
+/// the allocator of the runtime does not serve more than 32 MiB at once.
+fn evict_all_caches() {
+	const PIECE_SIZE: usize = 32 * 1024 * 1024;
+	core::hint::black_box([vec![1u8; PIECE_SIZE], vec![1u8; PIECE_SIZE]]);
 }
 
 /// The most iterations of the `instr_load_chain_<m>` benchmarks.
@@ -633,6 +642,45 @@ mod mixed_division_operands {
 			&one_limb_division_operands::DENOMINATORS
 		}
 	}
+}
+
+/// Returns the input of the modexp precompile for the `modexp_*` benchmarks.
+///
+/// The exponent is `2^exp_bits - 1`, every bit set, in `exp_bits.div_ceil(8)` bytes.
+///
+/// The base is 1024 pseudo-random bytes with a leading `0xff`. It is the longest base the
+/// precompile accepts, so the benchmarks cover every base length. Pseudo-random bytes keep
+/// `base % modulus` a full-size value: an all `0xff` base can reduce to a tiny one, such as `1`
+/// modulo `0xff..fe` of the same length, and every square of a tiny value is cheap.
+///
+/// An odd modulus is `mod_len` bytes of `0xff`. An even modulus is `0x00`, `0x01`, then `0xff`
+/// bytes, then `0xfe`. Its value is one byte shorter than declared, with the same number of
+/// `num_bigint` digits, so its top digit has leading zeros. Every reduction then normalizes the
+/// divisor first, an allocation and a shift that a top digit without leading zeros skips.
+fn modexp_input(exp_bits: u32, mod_len: u32, even: bool) -> Vec<u8> {
+	let mut base = [0u8; 1024];
+	Pcg64::seed_from_u64(0).fill(&mut base[..]);
+	base[0] = 0xff;
+
+	let mut exponent = vec![0xffu8; exp_bits.div_ceil(8).saturated_into()];
+	if let Some(first) = exponent.first_mut() {
+		*first >>= (8 - exp_bits % 8) % 8;
+	}
+
+	let mut modulus = vec![0xffu8; mod_len.saturated_into()];
+	if let ([first, second, .., last], true) = (&mut modulus[..], even) {
+		*first = 0x00;
+		*second = 0x01;
+		*last = 0xfe;
+	}
+
+	[base.len(), exponent.len(), modulus.len()]
+		.into_iter()
+		.flat_map(|len| U256::from(len).to_big_endian())
+		.chain(base)
+		.chain(exponent)
+		.chain(modulus)
+		.collect()
 }
 
 /// # Subtraction Safety
@@ -1225,6 +1273,86 @@ mod benchmarks {
 		}
 	}
 
+	/// Measures the allocation of read-write data without initial contents for a PVM frame, per
+	/// page.
+	///
+	/// When a PVM frame starts, the interpreter is made to allocate the read-write data and the
+	/// stack of the contract in full (`PreparedCall::allocate_memory`). It allocates one buffer
+	/// per region, copies the initial contents of the read-write data from the code and zeroes
+	/// the rest of both regions. This benchmark and the two that follow
+	/// measure one of the three kinds of pages each: the contract declares `n` pages of that
+	/// kind and no other memory. The ranges end at the most pages the upload check admits.
+	///
+	/// The measured block prepares the call, so the intercept is what that takes for a contract
+	/// without memory. The caller of a PVM frame is charged for the pages the code declares
+	/// when the frame is created, see `PvmMemoryToken` for how the slopes are used.
+	///
+	/// The buffer comes from memory that the runtime call has written before and that has left
+	/// every cache level since. A loop of calls to one contract gets its buffer from the caches
+	/// and is faster. The first use of memory within a runtime call, which the operating system
+	/// has to provide first, is not measured: it happens once per runtime call for a piece of
+	/// memory, however many frames use that piece afterwards. A buffer of the size is written
+	/// and freed first, because the allocator hands out the memory that was freed last for a
+	/// size.
+	#[benchmark(pov_mode = Ignored)]
+	fn pvm_memory_rw_data_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_PAGES }>) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(n, 0, 0));
+		let (mut ext, module) = setup.ext();
+
+		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
+		evict_all_caches();
+		let prepared;
+		#[block]
+		{
+			prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
+		}
+
+		assert_eq!(prepared.memory_map().rw_data_size(), n * limits::PAGE_SIZE);
+		assert!(prepared.call().is_ok_and(|output| !output.did_revert()));
+	}
+
+	/// Measures the allocation of read-write data with initial contents for a PVM frame, per
+	/// page. See [`pvm_memory_rw_data_per_page`].
+	///
+	/// The interpreter copies the initial contents from the code. They are at an odd offset in
+	/// the code of the contract, which is the slower case for the copy. The code has left the
+	/// caches as well.
+	#[benchmark(pov_mode = Ignored)]
+	fn pvm_memory_rw_data_init_per_page(n: Linear<0, { VmBinaryModule::MAX_RW_DATA_INIT_PAGES }>) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(0, 0, n));
+		let (mut ext, module) = setup.ext();
+
+		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
+		evict_all_caches();
+		let prepared;
+		#[block]
+		{
+			prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
+		}
+
+		assert_eq!(prepared.memory_map().rw_data_size(), n * limits::PAGE_SIZE);
+		assert!(prepared.call().is_ok_and(|output| !output.did_revert()));
+	}
+
+	/// Measures the allocation of the stack for a PVM frame, per page. See
+	/// [`pvm_memory_rw_data_per_page`].
+	#[benchmark(pov_mode = Ignored)]
+	fn pvm_memory_stack_per_page(n: Linear<0, { VmBinaryModule::MAX_STACK_PAGES }>) {
+		let mut setup = CallSetup::<T>::new(VmBinaryModule::with_memory(0, n, 0));
+		let (mut ext, module) = setup.ext();
+
+		drop(vec![1u8; (n * limits::PAGE_SIZE) as usize]);
+		evict_all_caches();
+		let prepared;
+		#[block]
+		{
+			prepared = CallSetup::<T>::prepare_call(&mut ext, module, Vec::new());
+		}
+
+		assert_eq!(prepared.memory_map().stack_size(), n * limits::PAGE_SIZE);
+		assert!(prepared.call().is_ok_and(|output| !output.did_revert()));
+	}
+
 	// `c`: Size of the code in bytes.
 	// `i`: Size of the input in bytes.
 	#[benchmark(pov_mode = Measured)]
@@ -1554,7 +1682,7 @@ mod benchmarks {
 		let caller = whitelisted_caller();
 		T::Currency::set_balance(&caller, caller_funding::<T>());
 		let origin = Origin::EthTransaction(caller);
-		let dispatchable = frame_system::Call::remark { remark: vec![] }.into();
+		let dispatchable = CachedCall::new(frame_system::Call::remark { remark: vec![] }.into());
 		#[extrinsic_call]
 		_(origin, Box::new(dispatchable), vec![42u8; c as usize]);
 		Ok(())
@@ -1690,7 +1818,7 @@ mod benchmarks {
 		let caller = whitelisted_caller();
 		T::Currency::set_balance(&caller, caller_funding::<T>());
 		let origin = RawOrigin::Signed(caller.clone());
-		let dispatchable = frame_system::Call::remark { remark: vec![] }.into();
+		let dispatchable = CachedCall::new(frame_system::Call::remark { remark: vec![] }.into());
 		#[extrinsic_call]
 		_(origin, Box::new(dispatchable));
 	}
@@ -3735,7 +3863,7 @@ mod benchmarks {
 	// i: size of the input data
 	#[benchmark(pov_mode = Measured)]
 	fn seal_call_precompile(d: Linear<0, 1>, i: Linear<0, { limits::CALLDATA_BYTES - 100 }>) {
-		use alloy_core::sol_types::SolInterface;
+		use alloy_core::sol_types::SolCall;
 		use precompiles::{BenchmarkNoInfo, BenchmarkWithInfo, BuiltinPrecompile, IBenchmarking};
 
 		let callee_bytes = if d == 1 {
@@ -3753,10 +3881,17 @@ mod benchmarks {
 		let value_bytes = Into::<U256>::into(value).encode();
 		let value_len = value_bytes.len() as u32;
 
-		let input_bytes = IBenchmarking::IBenchmarkingCalls::bench(IBenchmarking::benchCall {
-			input: vec![42_u8; i as usize].into(),
-		})
-		.abi_encode();
+		let elements = i / 32;
+		let word = |value: u32| U256::from(value).to_big_endian();
+		let input_bytes = [
+			&IBenchmarking::benchCall::SELECTOR[..],
+			&word(32),
+			&word(elements),
+			&word(elements * 32).repeat(elements as usize),
+			&word(1),
+			&[42_u8],
+		]
+		.concat();
 		let input_len = input_bytes.len() as u32;
 
 		let mut setup = CallSetup::<T>::default();
@@ -4455,6 +4590,221 @@ mod benchmarks {
 				run_builtin_precompile(&mut ext, H160::from_low_u64_be(9).as_fixed_bytes(), input);
 		}
 		assert_ok!(result);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 32 bytes.
+	///
+	/// The modulus is 32 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
+	/// accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_32(e: Linear<0, 31>) {
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 32, false);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 32);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 128 bytes.
+	///
+	/// The modulus is 128 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
+	/// accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_128(e: Linear<0, 31>) {
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 128, false);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 128);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 256 bytes.
+	///
+	/// The modulus is 256 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
+	/// accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_256(e: Linear<0, 31>) {
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 256, false);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 256);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 512 bytes.
+	///
+	/// The modulus is 512 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
+	/// accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_512(e: Linear<0, 31>) {
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 512, false);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 512);
+	}
+
+	/// Benchmarks the modexp precompile with an odd modulus of 1024 bytes.
+	///
+	/// The modulus is 1024 bytes of `0xff`. The base is 1024 bytes, the longest the precompile
+	/// accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent digits beyond the first. The exponent has `e + 1` digits of
+	///   [`NUM_BIGINT_DIGIT_BITS`] bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_odd_1024(e: Linear<0, 31>) {
+		let input = modexp_input(NUM_BIGINT_DIGIT_BITS * (e + 1), 1024, false);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 1024);
+	}
+
+	/// Benchmarks the modexp precompile with an even modulus of 32 bytes.
+	///
+	/// The modulus is 32 bytes: `0x00`, `0x01`, then `0xff` bytes, then `0xfe`. The base is 1024
+	/// bytes, the longest the precompile accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_even_32(e: Linear<0, 1023>) {
+		let input = modexp_input(e + 1, 32, true);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 32);
+	}
+
+	/// Benchmarks the modexp precompile with an even modulus of 128 bytes.
+	///
+	/// The modulus is 128 bytes: `0x00`, `0x01`, then `0xff` bytes, then `0xfe`. The base is 1024
+	/// bytes, the longest the precompile accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_even_128(e: Linear<0, 1023>) {
+		let input = modexp_input(e + 1, 128, true);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 128);
+	}
+
+	/// Benchmarks the modexp precompile with an even modulus of 256 bytes.
+	///
+	/// The modulus is 256 bytes: `0x00`, `0x01`, then `0xff` bytes, then `0xfe`. The base is 1024
+	/// bytes, the longest the precompile accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_even_256(e: Linear<0, 1023>) {
+		let input = modexp_input(e + 1, 256, true);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 256);
+	}
+
+	/// Benchmarks the modexp precompile with an even modulus of 512 bytes.
+	///
+	/// The modulus is 512 bytes: `0x00`, `0x01`, then `0xff` bytes, then `0xfe`. The base is 1024
+	/// bytes, the longest the precompile accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_even_512(e: Linear<0, 1023>) {
+		let input = modexp_input(e + 1, 512, true);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 512);
+	}
+
+	/// Benchmarks the modexp precompile with an even modulus of 1024 bytes.
+	///
+	/// The modulus is 1024 bytes: `0x00`, `0x01`, then `0xff` bytes, then `0xfe`. The base is 1024
+	/// bytes, the longest the precompile accepts, so the weight covers every base length.
+	///
+	/// - `e`: exponent bits beyond the first. The exponent has `e + 1` bits, every bit set.
+	#[benchmark(pov_mode = Measured)]
+	fn modexp_even_1024(e: Linear<0, 1023>) {
+		let input = modexp_input(e + 1, 1024, true);
+		let mut call_setup = CallSetup::<T>::default();
+		let (mut ext, _) = call_setup.ext();
+
+		let result;
+		#[block]
+		{
+			result =
+				run_builtin_precompile(&mut ext, H160::from_low_u64_be(5).as_fixed_bytes(), input);
+		}
+		assert_eq!(result.unwrap().data.len(), 1024);
 	}
 
 	// Only calling the function itself for the list of

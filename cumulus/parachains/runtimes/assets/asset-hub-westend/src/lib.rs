@@ -1270,13 +1270,10 @@ impl pallet_collator_selection::Config for Runtime {
 }
 
 parameter_types! {
-	/// The validators of a set, the invulnerables and candidates of collator selection, and a
-	/// buffer for the authors that leave the collators before the next report.
+	/// The validators of a set, and a buffer for the validators of an earlier draw that left the
+	/// set before the next report.
 	pub MaxEntriesPerReport: u32 =
-		testnet_parachains_constants::westend::staking::MAX_VALIDATOR_SET
-			+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as frame_support::traits::Get<u32>>::get()
-			+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as frame_support::traits::Get<u32>>::get()
-			+ 30;
+		testnet_parachains_constants::westend::staking::MAX_VALIDATOR_SET + 30;
 	// Validators contribute no collators until governance raises the cap.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
@@ -1374,7 +1371,7 @@ impl Contains<RuntimeCall> for PGASCallFilter {
 			RuntimeCall::Utility(pallet_utility::Call::batch { calls }) |
 			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls }) |
 			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls }) => {
-				calls.iter().all(|inner_call| matches!(inner_call, RuntimeCall::Revive(..)))
+				calls.iter().all(|inner_call| matches!(&**inner_call, RuntimeCall::Revive(..)))
 			},
 			_ => false,
 		}
@@ -2019,6 +2016,8 @@ pub type Migrations = (
 		Runtime,
 		TrappedBalanceMember,
 	>,
+	// unreleased
+	pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 	// permanent
 	pallet_xcm::migration::MigrateToLatestXcmVersion<Runtime>,
 	cumulus_pallet_aura_ext::migration::MigrateV0ToV1<Runtime>,
@@ -2756,6 +2755,12 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 				fn verify_set_code() {
 					System::assert_last_event(cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into());
 				}
+
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
+				}
 			}
 
 			use cumulus_pallet_session_benchmarking::Pallet as SessionBench;
@@ -2987,13 +2992,15 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 					assets.into()
 				}
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 
 				fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 					Some(RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 						other_signatories: Vec::new(),
-						call: alloc::boxed::Box::new(call),
+						call: alloc::boxed::Box::new(call.into()),
 					}))
 				}
 			}
