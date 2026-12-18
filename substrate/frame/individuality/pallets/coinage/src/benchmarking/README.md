@@ -101,9 +101,10 @@ reports the ring exponent, member count and cache key. It tells you to run
 commit the regenerated `proof_cache.rs` and see this README. A benchmark change that preserves
 coverage needs no cache change.
 
-The `check-frame-omni-bencher` CI workflow builds the runtime without this feature, so there a
-miss does not fail the run by itself. Each miss costs proof generation time, and the job has a
-60-minute timeout, so enough misses fail it.
+The `check-frame-omni-bencher` CI workflow builds kitchensink with this feature, so a miss fails
+it on every pull request that changes Rust code. Other runs, such as `/cmd bench` and the native
+`quick-benchmarks` job, build without it: there a miss creates the missing proof, which costs
+time.
 
 ## Regenerating the cache
 
