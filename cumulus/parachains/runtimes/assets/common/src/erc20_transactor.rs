@@ -63,9 +63,8 @@ type BalanceOf<T> = <<T as pallet_revive::Config>::Currency as Inspect<
 ///
 /// A credit in holding stands for the same amount of tokens in the checking account. That needs
 /// a token whose `transfer` moves exactly the amount asked. Only deployed contracts are moved:
-/// a pre-compile can serve the ERC20 interface for an asset that moves more, as `pallet-assets`
-/// does when it sweeps dust. A contract that moves another amount puts only its own token at
-/// risk.
+/// precompile-exposed assets are not allowed as they can move more, as `pallet-assets` does when it sweeps dust. A contract that moves another amount puts only its own token at risk.
+/// Precompile assets should be handled using their native location instead of precompiled ERC20 "wrapper".
 pub struct ERC20Transactor<
 	T,
 	Matcher,
