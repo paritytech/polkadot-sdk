@@ -48,7 +48,10 @@ use sp_consensus_beefy::{
 	AuthorityIdBound, BeefyApi, ConsensusLog, PayloadProvider, ValidatorSet, BEEFY_ENGINE_ID,
 };
 use sp_keystore::KeystorePtr;
-use sp_runtime::traits::{Block, Header as HeaderT, NumberFor, Zero};
+use sp_runtime::{
+	traits::{Block, Header as HeaderT, NumberFor, Zero},
+	Justifications,
+};
 use std::{
 	collections::{BTreeMap, VecDeque},
 	future::Future,
@@ -368,12 +371,7 @@ where
 		let mut sessions = VecDeque::new();
 		let mut header = best_grandpa.clone();
 		let state = loop {
-			if let Some(true) = blockchain
-				.justifications(header.hash())
-				.ok()
-				.flatten()
-				.map(|justifs| justifs.get(BEEFY_ENGINE_ID).is_some())
-			{
+			if has_beefy_justification(blockchain.justifications(header.hash()))? {
 				debug!(
 					target: LOG_TARGET,
 					"🥩 Initialize BEEFY voter at last BEEFY finalized block: {:?}.",
@@ -496,6 +494,12 @@ where
 		// No valid voter-state persisted, re-initialize from pallet genesis.
 		Self::init_state(beefy_genesis, best_grandpa, min_block_delta, backend, runtime).await
 	}
+}
+
+fn has_beefy_justification(
+	lookup: sp_blockchain::Result<Option<Justifications>>,
+) -> Result<bool, Error> {
+	Ok(lookup?.is_some_and(|justifications| justifications.get(BEEFY_ENGINE_ID).is_some()))
 }
 
 /// Finality notification for consumption by BEEFY worker.

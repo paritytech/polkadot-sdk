@@ -1,0 +1,9 @@
+title: "BEEFY: propagate justification lookup errors during voter recovery"
+doc:
+  - audience: [Node Dev, Node Operator]
+    description: |
+      BEEFY voter initialization now surfaces backend errors from justification lookups
+      before it saves a recovery state.
+crates:
+  - name: sc-consensus-beefy
+    bump: patch
