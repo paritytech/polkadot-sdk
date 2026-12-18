@@ -624,9 +624,12 @@ impl<T: Config> Pallet<T> {
 				existing_page = Some(page.into_inner());
 			}
 		}
+		if existing_page.is_none() {
+			channel_details.last_index =
+				channel_details.last_index.checked_add(1).ok_or(MessageSendError::QueueFull)?;
+		}
 		let mut current_page = existing_page.unwrap_or_else(|| {
 			// We need to add a new page.
-			channel_details.last_index += 1;
 			let new_page = format.encode();
 			channel_details.queued_bytes =
 				channel_details.queued_bytes.saturating_add(new_page.len() as u32);
