@@ -53,9 +53,13 @@ type BalanceOf<T> = <<T as pallet_revive::Config>::Currency as Inspect<
 /// An Asset Transactor that deals with ERC20 tokens.
 ///
 /// Each move calls the token's `transfer` with metered weight from the executor's meter (see
-/// [`TransactAsset::metered_weight_limit`]), capped at `WeightLimit`. The message pays for what
-/// it uses. Without metered weight the call fails, so the weigher must reserve some, see
+/// [`TransactAsset::metered_weight_limit`]). The message pays for what it uses. Without metered
+/// weight the call is not made, so the weigher must reserve some, see
 /// `xcm_builder::WithMeteredWeightReserve`.
+///
+/// A call has two costs. The contract's execution is metered and capped at `WeightLimit`. The
+/// work of `pallet-revive` around it has the fixed weight of `pallet_revive::WeightInfo::call`,
+/// as for the `pallet_revive::call` extrinsic. It is paid before the call.
 ///
 /// A credit in holding stands for the same amount of tokens in the checking account. That needs
 /// a token whose `transfer` moves exactly the amount asked. Only deployed contracts are moved:
@@ -137,12 +141,20 @@ impl<
 		TransfersCheckingAccount,
 	>
 {
-	/// Checks that `token` is a deployed contract, see [`ERC20Transactor`]. The storage read is
-	/// paid from `meter`; without that weight nothing is read.
-	fn ensure_deployed_contract(token: &H160, meter: &mut WeightMeter) -> Result<(), XcmError> {
-		let read = <T as frame_system::Config>::DbWeight::get().reads(1);
+	/// The weight of one contract call that `bare_call` does not report: the work around the
+	/// contract's execution.
+	fn call_base_weight() -> Weight {
+		<<T as pallet_revive::Config>::WeightInfo as pallet_revive::WeightInfo>::call()
+	}
+
+	/// Pays for the base weight of one call to `token` from `meter`, then checks that `token` is
+	/// a deployed contract, see [`ERC20Transactor`].
+	///
+	/// Without that weight nothing is read and the call must not be made. The base weight covers
+	/// the storage read of the check: the call reads the same item.
+	fn prepare_call(token: &H160, meter: &mut WeightMeter) -> Result<(), XcmError> {
 		meter
-			.try_consume(read)
+			.try_consume(Self::call_base_weight())
 			.map_err(|_| XcmError::FailedToTransactAsset("No metered weight for the ERC20 call"))?;
 		if pallet_revive::AccountInfo::<T>::is_contract(token) {
 			Ok(())
@@ -198,7 +210,7 @@ where
 
 	fn metered_weight_limit(what: &Asset) -> Weight {
 		if Matcher::matches_fungibles(what).is_ok() {
-			WeightLimit::get()
+			WeightLimit::get().saturating_add(Self::call_base_weight())
 		} else {
 			Weight::zero()
 		}
@@ -227,7 +239,7 @@ where
 		let (asset_id, amount) = Matcher::matches_fungibles(what)?;
 		let who = AccountIdConverter::convert_location(who)
 			.ok_or(MatchError::AccountIdConversionFailed)?;
-		Self::ensure_deployed_contract(&asset_id, meter)?;
+		Self::prepare_call(&asset_id, meter)?;
 		// We need to map the 32 byte checking account to a 20 byte account.
 		let checking_account_eth = T::AddressMapper::to_address(&TransfersCheckingAccount::get());
 		let checking_address = Address::from(Into::<[u8; 20]>::into(checking_account_eth));
@@ -248,7 +260,7 @@ where
 				data,
 				&ExecConfig::new_substrate_tx(),
 			);
-		// The message pays for the weight the call used.
+		// The message pays for the weight the contract used, on top of the base weight.
 		meter.consume(weight_consumed.min(weight_limit));
 		tracing::trace!(target: "xcm::transactor::erc20::withdraw", ?weight_limit, ?weight_consumed, ?storage_deposit);
 		if let Ok(return_value) = result {
@@ -324,7 +336,7 @@ where
 			Some(inner) => inner,
 			None => return Err((what, MatchError::AccountIdConversionFailed.into())),
 		};
-		if let Err(error) = Self::ensure_deployed_contract(&asset_contract_id, meter) {
+		if let Err(error) = Self::prepare_call(&asset_contract_id, meter) {
 			return Err((what, error));
 		}
 		// We need to map the 32 byte beneficiary account to a 20 byte account.
@@ -346,7 +358,7 @@ where
 				data,
 				&ExecConfig::new_substrate_tx(),
 			);
-		// The message pays for the weight the call used.
+		// The message pays for the weight the contract used, on top of the base weight.
 		meter.consume(weight_consumed.min(weight_limit));
 		tracing::trace!(target: "xcm::transactor::erc20::deposit", ?weight_limit, ?weight_consumed, ?storage_deposit);
 		if let Ok(return_value) = result {
@@ -428,7 +440,7 @@ where
 			?what, ?trap,
 		);
 		let (asset_id, amount) = Matcher::matches_fungibles(what)?;
-		Self::ensure_deployed_contract(&asset_id, meter)?;
+		Self::prepare_call(&asset_id, meter)?;
 		let checking_account = TransfersCheckingAccount::get();
 		// We need to map the 32 byte checking account to a 20 byte account.
 		let checking_account_eth = T::AddressMapper::to_address(&checking_account);
@@ -444,7 +456,7 @@ where
 			data,
 			&ExecConfig::new_substrate_tx(),
 		);
-		// The message pays for the weight the call used.
+		// The message pays for the weight the contract used, on top of the base weight.
 		meter.consume(weight_consumed.min(weight_limit));
 		let held = match result {
 			Ok(return_value) if !return_value.did_revert() => {
