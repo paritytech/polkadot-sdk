@@ -4,7 +4,7 @@ description = "Pallet-revive precompile for proof of personhood status verificat
 version = "0.1.0"
 authors.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
 
