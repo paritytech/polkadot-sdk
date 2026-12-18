@@ -454,8 +454,7 @@ pub mod pallet {
 					.map_err(|_| Error::<T>::TooManyInvulnerables)?;
 
 			// Promote the candidates that become invulnerable, so they are not collators twice.
-			// Error just means that the account was not a candidate, which is fine. Don't remove
-			// their last authored block, as they are still collators.
+			// Error just means that the account was not a candidate, which is fine.
 			for who in bounded_invulnerables.iter() {
 				let _ = Self::try_remove_candidate(who, false);
 			}
