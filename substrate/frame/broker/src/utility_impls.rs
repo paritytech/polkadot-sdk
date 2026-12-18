@@ -126,11 +126,14 @@ impl<T: Config> Pallet<T> {
 				Self::deposit_event(Event::RegionDropped { region_id, duration });
 				return Ok(None);
 			}
-		} else {
-			Workplan::<T>::mutate_extant((region_id.begin, region_id.core), |p| {
-				p.retain(|i| (i.mask & region_id.mask).is_void())
-			});
 		}
+		// Take this region's parts away from whatever is already scheduled to start at the same
+		// time, dropping items that are left with no parts. Only the overlapping parts are
+		// removed, so the rest of an overlapping item keeps its assignment.
+		Workplan::<T>::mutate_extant((region_id.begin, region_id.core), |p| {
+			p.iter_mut().for_each(|i| i.mask &= !region_id.mask);
+			p.retain(|i| !i.mask.is_void());
+		});
 		if finality == Finality::Provisional {
 			Regions::<T>::insert(&region_id, &region);
 		}
