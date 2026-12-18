@@ -1201,6 +1201,7 @@ impl<T: Config> XcmpMessageSource for Pallet<T> {
 	fn take_outbound_messages(
 		maximum_channels: usize,
 		excluded_recipients: &[ParaId],
+		_pov_size: u64,
 	) -> Vec<(ParaId, Vec<u8>)> {
 		let mut statuses = <OutboundXcmpStatus<T>>::get().into_inner();
 		let old_statuses_len = statuses.len();

@@ -519,6 +519,7 @@ pub mod pallet {
 			let outbound_messages = T::OutboundXcmpMessageSource::take_outbound_messages(
 				maximum_channels,
 				&pov_tracker.hrmp_outbound_recipients,
+				u64::MAX,
 			)
 			.into_iter()
 			.map(|(recipient, data)| OutboundHrmpMessage { recipient, data })
