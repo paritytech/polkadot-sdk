@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797559362595,
+  "lastUpdate": 1797600373785,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "563c6e582c27cd7d73e5d6465abe71c51a2ed6fe",
-          "message": "approval-voting: removed unused v1 version (#12450)\n\nIt has been 2.5 years since validators on all networks were switched to\nusing v2 version of approval voting, so remove version 1, since no-one\nis using it and it is not needed anymore.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-07-03T07:50:48Z",
-          "tree_id": "a039961d020d56e4d3153eb46ca3c35ebbe754d8",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/563c6e582c27cd7d73e5d6465abe71c51a2ed6fe"
-        },
-        "date": 1783071191495,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.202201032166663,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13537551453333335,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12618738999999998,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "paolo@parity.io",
+            "name": "Paolo La Camera",
+            "username": "sigurpol"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c45d335233346e89b2872b722f081a102464ef53",
+          "message": "EPMB: check the voter count of a submitted page (#14367)\n\nA solution page solves one page of the voter snapshot, so it holds at\nmost `VoterSnapshotPerBlock` voters.\n\n`submit_page` now checks this. A page with more voters fails with the\nnew `signed::Error::TooManyVoters`, added at the end of the error enum.",
+          "timestamp": "2026-12-18T11:43:44Z",
+          "tree_id": "37a3d3bb967529136a72cf76fba6a6b0aee782a5",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/c45d335233346e89b2872b722f081a102464ef53"
+        },
+        "date": 1797600332417,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.1333601927666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.936615392566669,
             "unit": "seconds"
           }
         ]
