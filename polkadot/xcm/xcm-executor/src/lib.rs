@@ -1111,8 +1111,8 @@ impl<Config: config::Config> XcmExecutor<Config> {
 	/// Buys `weight` from the fees register, returning change to it. A failed purchase rolls
 	/// back.
 	fn try_buy_metered_weight(&mut self, weight: Weight) -> bool {
-		let payment = self.fees.saturating_take(Wild(All));
 		Config::TransactionalProcessor::process(|| {
+			let payment = self.fees.saturating_take(Wild(All));
 			match self.trader.buy_weight(weight, payment, &self.context) {
 				Ok(unspent) => {
 					self.fees.subsume_assets(unspent);
