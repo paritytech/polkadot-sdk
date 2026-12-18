@@ -147,8 +147,8 @@ pub struct BabeConfigurationV1 {
 
 	/// A constant value that is used in the threshold calculation formula.
 	/// Expressed as a rational where the first member of the tuple is the
-	/// numerator and the second is the denominator. The rational should
-	/// represent a value between 0 and 1.
+	/// numerator and the second is the denominator. The rational must
+	/// represent a value in `[0, 1)`.
 	/// In the threshold formula calculation, `1 - c` represents the probability
 	/// of a slot being empty.
 	pub c: (u64, u64),
@@ -195,8 +195,8 @@ pub struct BabeConfiguration {
 
 	/// A constant value that is used in the threshold calculation formula.
 	/// Expressed as a rational where the first member of the tuple is the
-	/// numerator and the second is the denominator. The rational should
-	/// represent a value between 0 and 1.
+	/// numerator and the second is the denominator. The rational must
+	/// represent a value in `[0, 1)`.
 	/// In the threshold formula calculation, `1 - c` represents the probability
 	/// of a slot being empty.
 	pub c: (u64, u64),
@@ -259,8 +259,8 @@ impl AllowedSlots {
 pub struct BabeEpochConfiguration {
 	/// A constant value that is used in the threshold calculation formula.
 	/// Expressed as a rational where the first member of the tuple is the
-	/// numerator and the second is the denominator. The rational should
-	/// represent a value between 0 and 1.
+	/// numerator and the second is the denominator. The rational must
+	/// represent a value in `[0, 1)`.
 	/// In the threshold formula calculation, `1 - c` represents the probability
 	/// of a slot being empty.
 	pub c: (u64, u64),
@@ -273,6 +273,17 @@ pub struct BabeEpochConfiguration {
 impl Default for BabeEpochConfiguration {
 	fn default() -> Self {
 		Self { c: (1, 4), allowed_slots: AllowedSlots::PrimaryAndSecondaryVRFSlots }
+	}
+}
+
+impl BabeEpochConfiguration {
+	/// Whether BABE can produce blocks with this configuration.
+	///
+	/// `c` must be in `[0, 1)`: block authors panic computing the primary slot threshold for
+	/// `c >= 1`. It must be non-zero when only primary slots are allowed, or no slot can be
+	/// claimed.
+	pub fn is_valid(&self) -> bool {
+		self.c.0 < self.c.1 && (self.c.0 != 0 || self.allowed_slots != AllowedSlots::PrimarySlots)
 	}
 }
 
