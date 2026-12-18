@@ -1,0 +1,56 @@
+# Individuality: tests with all features, and the test of the strict Coinage proof-cache check.
+# The check itself runs in `check-frame-omni-bencher`.
+name: tests individuality
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isdraft:
+    uses: ./.github/workflows/reusable-isdraft.yml
+  preflight:
+    needs: isdraft
+    uses: ./.github/workflows/reusable-preflight.yml
+
+  test-all-features:
+    needs: [preflight]
+    if: ${{ needs.preflight.outputs.changes_rust }}
+    runs-on: ${{ needs.preflight.outputs.RUNNER }}
+    timeout-minutes: 60
+    container:
+      image: ${{ needs.preflight.outputs.IMAGE }}
+    env:
+      RUSTFLAGS: "-C debug-assertions -D warnings"
+      SKIP_WASM_BUILD: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The precompile fixtures compile Solidity with `solc` (in the image) and `resolc`.
+      - name: Install resolc
+        uses: ./.github/actions/get-resolc
+      - name: Test all features
+        run: forklift cargo nextest run -p 'indiv-*' --release --locked --all-features --cargo-quiet
+
+  test-coinage-proof-cache-check:
+    needs: [preflight]
+    if: ${{ needs.preflight.outputs.changes_rust }}
+    runs-on: ${{ needs.preflight.outputs.RUNNER_DEFAULT }}
+    timeout-minutes: 40
+    container:
+      image: ${{ needs.preflight.outputs.IMAGE }}
+    env:
+      SKIP_WASM_BUILD: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the Coinage proof-cache check mode
+        run: forklift cargo test -p indiv-pallet-coinage --features runtime-benchmarks,benchmark-proof-cache-check check_proof_cache_miss_panics --locked --quiet
