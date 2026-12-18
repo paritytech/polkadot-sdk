@@ -330,6 +330,7 @@ impl pallet_staking_async::Config for Runtime {
 	type BondingDuration = BondingDuration;
 	type NominatorFastUnbondDuration = NominatorFastUnbondDuration;
 	type SlashDeferDuration = SlashDeferDuration;
+	type SlashRewardDecay = ();
 	type AdminOrigin = EitherOf<EnsureRoot<AccountId>, StakingAdmin>;
 	type EraPayout = ();
 	type MaxExposurePageSize = MaxExposurePageSize;
@@ -491,9 +492,8 @@ impl pallet_staking_async::OnEraStart<AccountId> for AnnounceValidatorSet {
 	}
 }
 
-// `people-westend-integration-tests` executes this call on the People Westend runtime and fails
-// if this encoding drifts. The Bulletin Westend runtime is built in
-// `paritytech/polkadot-bulletin-chain` and must keep the same index.
+// `people-westend-integration-tests` and `bulletin-westend-integration-tests` execute this call on
+// the People Westend and Bulletin Westend runtimes and fail if this encoding drifts.
 #[derive(Encode)]
 enum ReceivingChainPallets {
 	// index of `ValidatorCollators` on every receiving chain.

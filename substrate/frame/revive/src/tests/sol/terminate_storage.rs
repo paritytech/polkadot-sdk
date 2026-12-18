@@ -21,7 +21,7 @@ use crate::{
 	metering::TransactionLimits,
 	test_utils::{ALICE, WEIGHT_LIMIT, builder::Contract},
 	tests::{
-		ExtBuilder, Test, builder,
+		Contracts, ExtBuilder, Test, builder,
 		test_utils::{get_balance, get_balance_on_hold, get_contract, get_contract_checked},
 	},
 };
@@ -63,10 +63,14 @@ fn storage_written_before_terminate_is_charged(fixture_type: FixtureType) {
 		};
 		assert!(cost > 0);
 
-		// The inner contract starts with no balance, so its scheduled termination transfers
-		// nothing immediately; the caller funds it after scheduling.
+		// The inner contract starts with nothing it can spend, so its scheduled termination
+		// transfers nothing immediately; the caller funds it after scheduling. Its account
+		// holds the ED already, so that the funding does not charge it to the origin, which
+		// the limit does not cover.
 		let Contract { addr: inner, account_id: inner_account } =
 			builder::bare_instantiate(Code::Upload(inner_code)).build_and_unwrap_contract();
+		let ed = Contracts::min_balance();
+		let _ = <Test as Config>::Currency::set_balance(&inner_account, ed);
 		let inner_deposit = get_balance_on_hold(&storage_hold, &inner_account);
 
 		// A second, identical caller (distinct salt for a distinct address) so its slots
@@ -123,6 +127,10 @@ fn storage_written_before_terminate_is_charged(fixture_type: FixtureType) {
 		// is deleted anyway.
 		assert!(get_contract_checked(&inner).is_none(), "inner contract must be deleted");
 		assert_eq!(get_balance(&beneficiary_account), 0, "beneficiary must not be created");
-		assert!(get_balance(&inner_account) > 0, "the funds must stay on the inner account");
+		assert_eq!(
+			get_balance(&inner_account),
+			ed + 1_000_000,
+			"the funds must stay on the inner account",
+		);
 	});
 }

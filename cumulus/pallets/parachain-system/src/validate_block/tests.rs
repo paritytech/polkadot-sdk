@@ -298,6 +298,30 @@ fn validate_block_works() {
 }
 
 #[test]
+fn validate_block_rejects_v3_without_spec_messaging() {
+	sp_tracing::try_init_simple();
+	let (client, parent_head) = create_test_client();
+	let TestBlockData { block, validation_data } = build_block_with_witness(
+		&client,
+		Vec::new(),
+		parent_head.clone(),
+		Default::default(),
+		Default::default(),
+	);
+	let (blocks, proof, _) = block.into_inner();
+	let pov = ParachainBlockData::new_with_lifts(blocks, proof, None, Default::default());
+	let logs = capture_test_logs!({
+		call_validate_block(parent_head, pov, validation_data.relay_parent_storage_root)
+			.expect_err("V3 requires opt-in even with empty lifts");
+	});
+	assert!(
+		logs.contains("V3 requires speculative messaging to be enabled"),
+		"{}",
+		logs.get_logs()
+	);
+}
+
+#[test]
 fn validate_multiple_blocks_work() {
 	sp_tracing::try_init_simple();
 
@@ -738,7 +762,10 @@ fn rejects_blocks_in_bundle_after_block_marked_as_last() {
 				&client,
 				Alice.into(),
 				SudoCall::sudo {
-					call: Box::new(SystemCall::set_code_without_checks { code }.into()),
+					call: Box::new(
+						SystemCall::<test_runtime::Runtime>::set_code_without_checks { code }
+							.into(),
+					),
 				},
 				Some(0),
 			)],
@@ -1382,4 +1409,29 @@ fn validate_block_with_ump_capacity_constraint_and_4_blocks_per_pov() {
 	// the relay dispatch queue remaining count (3) is exhausted.
 	let ump_count = result.upward_messages.iter().take_while(|m| **m != UMP_SEPARATOR).count();
 	assert_eq!(ump_count, 3);
+}
+
+#[test]
+fn validate_block_works_when_block_touches_many_trie_nodes() {
+	sp_tracing::try_init_simple();
+
+	let (client, parent_head) = create_test_client();
+	// Enough keys that the trie cache in `validate_block` ends up holding well over 100,000 nodes.
+	let TestBlockData { block, validation_data } = build_block_with_witness(
+		&client,
+		vec![generate_extrinsic(
+			&client,
+			Alice,
+			TestPalletCall::store_fixed_values_in_map { max_key: 100_000 },
+		)],
+		parent_head.clone(),
+		Default::default(),
+		Default::default(),
+	);
+
+	let header = block.blocks()[0].header().clone();
+	let res_header =
+		call_validate_block(parent_head, block, validation_data.relay_parent_storage_root)
+			.expect("Calls `validate_block`");
+	assert_eq!(header, res_header);
 }

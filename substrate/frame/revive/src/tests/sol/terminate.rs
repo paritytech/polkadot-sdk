@@ -38,8 +38,8 @@ use crate::{
 		pallet_dummy,
 		precompiles::{IWithInfo, WithInfo},
 		test_utils::{
-			contract_base_deposit, get_balance, get_balance_on_hold, get_code_deposit,
-			get_contract, get_contract_checked, set_balance_with_dust,
+			contract_base_deposit, decode_error, evm_value, get_balance, get_balance_on_hold,
+			get_code_deposit, get_contract, get_contract_checked, set_balance_with_dust,
 		},
 	},
 	tracing::trace,
@@ -65,13 +65,6 @@ use sp_runtime::{
 	traits::{Hash, Zero},
 };
 use test_case::{test_case, test_matrix};
-
-/// Decode a contract return value into an error string.
-fn decode_error(output: &[u8]) -> String {
-	use alloy_core::sol_types::SolError;
-	alloy_core::sol! { error Error(string); }
-	Error::abi_decode_validate(output).unwrap().0
-}
 
 const METHOD_PRECOMPILE: u8 = 0;
 const METHOD_DELEGATE_CALL: u8 = 1;
@@ -373,7 +366,7 @@ fn terminate_shall_rollback_if_subsequent_frame_fails(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
@@ -399,7 +392,7 @@ fn terminate_shall_rollback_if_subsequent_frame_fails(
 		);
 		assert_eq!(
 			get_balance(&account),
-			min_balance,
+			0,
 			"unexpected contract balance after reverted terminate"
 		);
 
@@ -513,7 +506,7 @@ fn sent_funds_after_terminate_shall_be_credited_to_beneficiary_precompile(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
@@ -588,7 +581,7 @@ fn sent_funds_after_terminate_shall_not_be_credited_to_beneficiary_syscall(
 		let account = <Test as Config>::AddressMapper::to_account_id(&addr);
 
 		assert!(get_contract_checked(&addr).is_some(), "contract does not exist after create");
-		assert_eq!(get_balance(&account), min_balance, "unexpected contract balance after create");
+		assert_eq!(get_balance(&account), 0, "unexpected contract balance after create");
 
 		let Contract { addr: caller_addr, .. } =
 			builder::bare_instantiate(Code::Upload(caller_code))
@@ -757,11 +750,6 @@ const SPENDABLE: u128 = 1_000;
 /// An amount below one native unit, which only the dust of an account can hold.
 const DUST: u32 = 123_456;
 
-/// The EVM value of `value` in the native currency plus `dust`.
-fn evm_value(value: u128, dust: u32) -> U256 {
-	Pallet::<Test>::convert_native_to_evm(BalanceWithDust::new_unchecked::<Test>(value, dust))
-}
-
 /// The account entry a terminated contract leaves behind: a plain account if `dust` is left on
 /// it, otherwise none.
 fn leftover_account_info(dust: u32) -> Option<AccountInfo<Test>> {
@@ -866,8 +854,9 @@ fn precompile_terminate_with_encumbered_balance(
 
 		let result = call_terminate(addr, METHOD_PRECOMPILE);
 
+		// The ED of the account was not paid in this transaction, so it stays on the account.
 		let (refunded, paid_out, left) = match encumbrance {
-			Encumbrance::None => (deposit, SPENDABLE, 0),
+			Encumbrance::None => (deposit, SPENDABLE, ed),
 			Encumbrance::Lock(frozen) | Encumbrance::Freeze(frozen) if frozen <= ed + SPENDABLE => {
 				let pinned = frozen.max(ed);
 				(deposit, ed + SPENDABLE - pinned, pinned)
@@ -962,8 +951,9 @@ fn precompile_terminate_with_encumbered_balance_and_late_funds(
 			)
 			.build_and_unwrap_result();
 
+		// The ED of the account was not paid in this transaction, so it stays on the account.
 		let (paid_out, swept, left) = match encumbrance {
-			Encumbrance::None => (SPENDABLE, late, 0),
+			Encumbrance::None => (SPENDABLE, late, ed),
 			Encumbrance::Lock(frozen) | Encumbrance::Freeze(frozen) if frozen <= ed + SPENDABLE => {
 				let pinned = frozen.max(ed);
 				(ed + SPENDABLE - pinned, late, pinned)
@@ -1297,7 +1287,7 @@ fn burned(before: u128) -> u128 {
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[
-		(Encumbrance::None, 0, 0, 0, 0),
+		(Encumbrance::None, 0, 0, 0, 50),
 		(Encumbrance::None, 43, 0, 0, 50 + 43),
 		(Encumbrance::None, 43, 7, 0, 50 + 50),
 		(Encumbrance::None, 57, 0, 0, 50 + 57),
@@ -1489,8 +1479,9 @@ fn terminate_twice_late_funds_stay_or_go_to_last_beneficiary(
 			.build_and_unwrap_result();
 
 		let ed = Contracts::min_balance();
+		// The ED of the account was not paid in this transaction, so it stays on the account.
 		let (to_beneficiary, left, seen) =
-			if itself_last { (SPENDABLE, ed + late, late) } else { (SPENDABLE + late, 0, 0) };
+			if itself_last { (SPENDABLE, ed + late, late) } else { (SPENDABLE + late, ed, 0) };
 		assert!(!result.did_revert(), "call must succeed: {}", decode_error(&result.data));
 		assert!(get_contract_checked(&addr).is_none(), "contract must be deleted");
 		assert_eq!(get_balance(&DJANGO) - django_before, to_beneficiary, "beneficiary payout");
@@ -1561,7 +1552,12 @@ fn terminate_pre_existing(fixture_type: FixtureType, data: Vec<u8>) {
 			"origin must get the storage deposit back once",
 		);
 		assert_eq!(get_balance_on_hold(&storage_hold(), &account_id), 0);
-		assert_eq!(Balances::total_balance(&account_id), 0, "nothing is left on the account");
+		// The ED of the account was not paid in this transaction, so it stays on the account.
+		assert_eq!(
+			Balances::total_balance(&account_id),
+			Contracts::min_balance(),
+			"only the ED is left on the account",
+		);
 		assert_eq!(result.storage_deposit, StorageDeposit::Refund(deposit));
 	})
 }
@@ -1795,7 +1791,10 @@ impl Redeploy {
 		let factory = builder::bare_instantiate(Code::Upload(self.factory_code.clone()))
 			.build_and_unwrap_contract();
 		let uploads = self.pvm_uploads(&[&self.child_code]);
-		assert_ok!(Utility::batch_all(RuntimeOrigin::signed(ALICE), uploads));
+		assert_ok!(Utility::batch_all(
+			RuntimeOrigin::signed(ALICE),
+			uploads.into_iter().map(Into::into).collect()
+		));
 		let child = match self.creation {
 			ChildCreation::Create2 => {
 				let data = RedeployFactory::deployChildCall {}.abi_encode();
@@ -2051,7 +2050,10 @@ fn child_redeployed_in_same_batch_does_not_share_storage(fixture_type: FixtureTy
 			salt: Some([0; 32]),
 		}));
 		calls.push(call(factory.addr, RedeployFactory::deployChildCall {}.abi_encode()));
-		assert_ok!(Utility::batch_all(RuntimeOrigin::signed(ALICE), calls));
+		assert_ok!(Utility::batch_all(
+			RuntimeOrigin::signed(ALICE),
+			calls.into_iter().map(Into::into).collect()
+		));
 
 		assert!(get_contract_checked(&factory.addr).is_some(), "factory deployed again");
 		assert_eq!(DeletionQueue::<Test>::iter().count(), 2, "both tries are queued");
@@ -2070,7 +2072,10 @@ fn child_recreated_after_same_tx_selfdestruct_does_not_share_storage(fixture_typ
 	with_pgas_funded_alice(|| {
 		let upload_factory_and_child = || {
 			let uploads = fixture.pvm_uploads(&[&fixture.factory_code, &fixture.child_code]);
-			assert_ok!(Utility::batch_all(RuntimeOrigin::signed(ALICE), uploads));
+			assert_ok!(Utility::batch_all(
+				RuntimeOrigin::signed(ALICE),
+				uploads.into_iter().map(Into::into).collect()
+			));
 		};
 		let deployer = builder::bare_instantiate(Code::Upload(deployer_code))
 			.build_and_unwrap_contract()
@@ -2112,7 +2117,10 @@ fn precompile_trie_id_does_not_depend_on_terminations(fixture_type: FixtureType)
 	let precompile = H160(WithInfo::<Test>::MATCHER.base_address());
 	with_pgas_funded_alice(|| {
 		let uploads = fixture.pvm_uploads(&[&fixture.factory_code, &fixture.child_code]);
-		assert_ok!(Utility::batch_all(RuntimeOrigin::signed(ALICE), uploads));
+		assert_ok!(Utility::batch_all(
+			RuntimeOrigin::signed(ALICE),
+			uploads.into_iter().map(Into::into).collect()
+		));
 		let deployer = builder::bare_instantiate(Code::Upload(deployer_code))
 			.build_and_unwrap_contract()
 			.addr;

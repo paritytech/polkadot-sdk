@@ -25,50 +25,16 @@
 //! [`StreamId::to_bytes`] is the commitment-tree key. It is big-endian, so `Ord` equals the key's
 //! byte order: kinds cluster and sequential ids are neighbours.
 
-use codec::{Decode, DecodeWithMemTracking, Encode, Error as CodecError, Input, MaxEncodedLen};
+use codec::{Decode, DecodeWithMemTracking, Encode, Error as CodecError, MaxEncodedLen};
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use scale_info::TypeInfo;
 
 pub const STREAM_ID_LEN: usize = 8;
 
-/// A private-use kind byte.
-///
-/// Byte 0 of the tree key is the discriminant for standard kinds and the payload for `Private`, so
-/// a kind below [`Self::MIN`] would collide with a standard kind. [`Self::new`] is the only check.
-#[derive(
-	Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Encode, MaxEncodedLen, TypeInfo,
-)]
-pub struct PrivateKind(u8);
-
-impl PrivateKind {
-	/// Lowest private-use kind byte; everything below is standard or reserved.
-	pub const MIN: u8 = 0x80;
-
-	pub const fn new(kind: u8) -> Option<Self> {
-		if kind >= Self::MIN {
-			Some(Self(kind))
-		} else {
-			None
-		}
-	}
-
-	pub const fn get(self) -> u8 {
-		self.0
-	}
-}
-
-impl Decode for PrivateKind {
-	fn decode<I: Input>(input: &mut I) -> Result<Self, CodecError> {
-		Self::new(u8::decode(input)?).ok_or_else(|| "PrivateKind: below MIN".into())
-	}
-}
-
-impl DecodeWithMemTracking for PrivateKind {}
-
 /// A parachain-structured stream key.
 ///
 /// `recipient` is the party that reads the stream: a channel's messages are for the recipient, an
-/// ack register is for the chain it grants credit to, broadcasts have no addressee.
+/// ack register is for the chain it grants credit to.
 ///
 /// SCALE variant indices follow the tree key's kind bytes.
 #[derive(
@@ -94,24 +60,9 @@ pub enum StreamId {
 	/// sender).
 	#[codec(index = 1)]
 	Ack { recipient: ParaId, domain: u8, num: u16 },
-	/// Sender-wide event stream (pub-sub), no addressee.
-	#[codec(index = 2)]
-	Broadcast { domain: u16, subdomain: u8, num: u32 },
-	/// Private-use kind; 7 chain-defined body bytes.
-	#[codec(index = 0x80)]
-	Private { kind: PrivateKind, body: [u8; 7] },
 }
 
 impl StreamId {
-	pub fn recipient(&self) -> Option<ParaId> {
-		match self {
-			StreamId::Channel { recipient, .. } | StreamId::Ack { recipient, .. } => {
-				Some(*recipient)
-			},
-			StreamId::Broadcast { .. } | StreamId::Private { .. } => None,
-		}
-	}
-
 	/// The commitment-tree key.
 	pub fn to_bytes(&self) -> [u8; STREAM_ID_LEN] {
 		let mut out = [0u8; STREAM_ID_LEN];
@@ -127,16 +78,6 @@ impl StreamId {
 				out[1..5].copy_from_slice(&u32::from(*recipient).to_be_bytes());
 				out[5] = *domain;
 				out[6..8].copy_from_slice(&num.to_be_bytes());
-			},
-			StreamId::Broadcast { domain, subdomain, num } => {
-				out[0] = 0x02;
-				out[1..3].copy_from_slice(&domain.to_be_bytes());
-				out[3] = *subdomain;
-				out[4..8].copy_from_slice(&num.to_be_bytes());
-			},
-			StreamId::Private { kind, body } => {
-				out[0] = kind.get();
-				out[1..8].copy_from_slice(body);
 			},
 		}
 		out
@@ -157,15 +98,6 @@ impl StreamId {
 				domain: rest[4],
 				num: u16::from_be_bytes([rest[5], rest[6]]),
 			}),
-			0x02 => Ok(StreamId::Broadcast {
-				domain: u16::from_be_bytes([rest[0], rest[1]]),
-				subdomain: rest[2],
-				num: u32::from_be_bytes([rest[3], rest[4], rest[5], rest[6]]),
-			}),
-			0x80..=0xFF => {
-				let kind = PrivateKind::new(kind).ok_or("StreamId: private kind out of range")?;
-				Ok(StreamId::Private { kind, body: rest })
-			},
 			_ => Err(CodecError::from("StreamId: reserved/unknown kind")),
 		}
 	}
@@ -182,21 +114,7 @@ mod tests {
 			StreamId::Channel { recipient: ParaId::from(1000), domain: 1, num: 0 },
 			StreamId::Channel { recipient: ParaId::from(2000), domain: 0, num: 0 },
 			StreamId::Ack { recipient: ParaId::from(1000), domain: 0, num: 0 },
-			StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 },
-			StreamId::Broadcast { domain: 1, subdomain: 0, num: 0 },
-			StreamId::Private { kind: PrivateKind::new(0x80).unwrap(), body: [0; 7] },
-			StreamId::Private { kind: PrivateKind::new(0xFF).unwrap(), body: [7; 7] },
 		]
-	}
-
-	#[test]
-	fn private_kind_rejects_standard_and_reserved_bytes() {
-		for byte in 0x00..PrivateKind::MIN {
-			assert!(PrivateKind::new(byte).is_none(), "0x{byte:02X} must not be a private kind");
-		}
-		for byte in PrivateKind::MIN..=0xFF {
-			assert_eq!(PrivateKind::new(byte).map(PrivateKind::get), Some(byte));
-		}
 	}
 
 	#[test]
@@ -209,18 +127,6 @@ mod tests {
 			StreamId::Ack { recipient: ParaId::from(1000), domain: 0, num: 5 }.to_bytes(),
 			[0x01, 0x00, 0x00, 0x03, 0xE8, 0x00, 0x00, 0x05],
 		);
-		assert_eq!(
-			StreamId::Broadcast { domain: 0, subdomain: 0, num: 1 }.to_bytes(),
-			[0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01],
-		);
-		assert_eq!(
-			StreamId::Private {
-				kind: PrivateKind::new(0x80).unwrap(),
-				body: [1, 2, 3, 4, 5, 6, 7]
-			}
-			.to_bytes(),
-			[0x80, 1, 2, 3, 4, 5, 6, 7],
-		);
 	}
 
 	#[test]
@@ -231,8 +137,12 @@ mod tests {
 	}
 
 	#[test]
-	fn from_bytes_rejects_reserved_kinds() {
-		for kind in 0x03u8..=0x7F {
+	fn both_encodings_reject_reserved_kinds() {
+		for kind in 2..=u8::MAX {
+			let mut wire = [0; 9];
+			wire[0] = kind;
+			wire[1] = 0x80;
+			assert!(StreamId::decode(&mut &wire[..]).is_err());
 			assert!(
 				StreamId::from_bytes([kind, 0, 0, 0, 0, 0, 0, 0]).is_err(),
 				"reserved kind {kind:#x} must reject"
@@ -250,14 +160,6 @@ mod tests {
 	}
 
 	#[test]
-	fn decode_rejects_private_kind_below_min() {
-		let mut encoded =
-			StreamId::Private { kind: PrivateKind::new(0x80).unwrap(), body: [0; 7] }.encode();
-		encoded[1] = PrivateKind::MIN - 1;
-		assert!(StreamId::decode(&mut &encoded[..]).is_err());
-	}
-
-	#[test]
 	fn decode_rejects_truncated() {
 		let full = StreamId::Channel { recipient: ParaId::from(7), domain: 0, num: 0 }.encode();
 		for len in 0..full.len() {
@@ -272,22 +174,5 @@ mod tests {
 		let mut by_key = sample_ids();
 		by_key.sort_by_key(StreamId::to_bytes);
 		assert_eq!(by_ord, by_key, "Ord must match the tree key's lexicographic order");
-	}
-
-	#[test]
-	fn recipient_addressing() {
-		assert_eq!(
-			StreamId::Channel { recipient: ParaId::from(9), domain: 0, num: 0 }.recipient(),
-			Some(ParaId::from(9)),
-		);
-		assert_eq!(
-			StreamId::Ack { recipient: ParaId::from(9), domain: 0, num: 0 }.recipient(),
-			Some(ParaId::from(9)),
-		);
-		assert_eq!(StreamId::Broadcast { domain: 0, subdomain: 0, num: 0 }.recipient(), None);
-		assert_eq!(
-			StreamId::Private { kind: PrivateKind::new(0x80).unwrap(), body: [0; 7] }.recipient(),
-			None
-		);
 	}
 }
