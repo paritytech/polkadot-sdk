@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797534105888,
+  "lastUpdate": 1797559410377,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "80b03f3a8fa12067b598c6433f7583886bd28ca3",
-          "message": "Remove deprecated UnpaidLocalExporter from staging-xcm-builder (#12504)\n\n## Summary\nRemoves the deprecated `UnpaidLocalExporter` from `staging-xcm-builder`.\nUse `LocalExporter` instead.\nPart of #11561\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-07-02T14:05:41Z",
-          "tree_id": "42ab8b83f231556fb370ef27bfabfff82d80b65c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/80b03f3a8fa12067b598c6433f7583886bd28ca3"
-        },
-        "date": 1783009489251,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.00769592658,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010100335786666645,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.15122953399999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02434386204666666,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010174869453333305,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "de7b9887c2efc1e3493c2abd897144e2eea744e3",
+          "message": " pallet-revive: charge precompile input decoding for cloned and forwarded input (#14336)\n\nA call to a precompile pays `PrecompileDecode` for the input it passes\non. The charge was taken when the input is read from the contract's\nmemory. It is now also taken when the input is cloned from the caller's\nown input (`CLONE_INPUT`) or forwarded (`FORWARD_INPUT`), so all three\nways of passing input to a precompile cost the same.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>",
+          "timestamp": "2026-12-18T00:25:54Z",
+          "tree_id": "f7a3e5fd74c26f76c39f852e6c1db51b9a1bb6e7",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/de7b9887c2efc1e3493c2abd897144e2eea744e3"
+        },
+        "date": 1797559368269,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02410743392,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009616989313333305,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007401912360000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14916708664666667,
             "unit": "seconds"
           }
         ]
