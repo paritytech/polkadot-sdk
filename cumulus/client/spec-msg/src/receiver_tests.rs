@@ -1080,7 +1080,7 @@ fn a_block_built_before_its_source_is_forgotten_still_assembles_at_its_original_
 }
 
 #[test]
-fn payloads_ahead_of_an_older_root_are_kept() {
+fn an_older_root_ending_within_held_payloads_is_fetched_from_the_cursor() {
 	let sender = Sender::new();
 	let receiver = receiver(&sender, Budget::default());
 	let chain = Chain::default();
@@ -1090,8 +1090,8 @@ fn payloads_ahead_of_an_older_root_are_kept() {
 	let root2 = sender.author(vec![(channel(US), data[1..].to_vec())]);
 	block_on(receiver.on_root(source(), root2, &chain.wants()));
 
-	// The relay best block moves to a fork that has included only block 1, then back. The payloads
-	// were ahead of its root, not another fork's: they are kept, and not fetched again.
+	// The relay best block moves to a fork that has included only block 1, then back. Under root1
+	// the channel is fetched again from the cursor, once, and the rest under root2 again.
 	block_on(receiver.on_root(source(), root1, &chain.wants()));
 	let requests = sender.requests(channel(US)).len();
 	block_on(receiver.on_root(source(), root1, &chain.wants()));
@@ -1107,7 +1107,7 @@ fn payloads_ahead_of_an_older_root_are_kept() {
 			_ => None,
 		})
 		.collect();
-	assert_eq!(starts, [0, 3].map(MessagePosition));
+	assert_eq!(starts, [0, 3, 0, 1].map(MessagePosition));
 	let consumed = offer(&receiver, &chain.view());
 	assert_eq!(consumed.channels[&in_id(0)], data);
 }
