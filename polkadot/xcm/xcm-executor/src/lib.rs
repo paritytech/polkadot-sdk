@@ -1086,8 +1086,6 @@ impl<Config: config::Config> XcmExecutor<Config> {
 		[PayFees { asset }, RefundSurplus]
 			.into_iter()
 			.fold(Weight::zero(), |total, mut instr| {
-				// The weigher weighed the `PayFees` of this message. Without a weight, nothing is
-				// bought.
 				let weight = Config::Weigher::instr_weight(&mut instr).unwrap_or(Weight::MAX);
 				total.saturating_add(weight)
 			})
