@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797533218893,
+  "lastUpdate": 1797558495514,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163295,6 +163295,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2775103443,
             "range": "± 35892704",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "de7b9887c2efc1e3493c2abd897144e2eea744e3",
+          "message": " pallet-revive: charge precompile input decoding for cloned and forwarded input (#14336)\n\nA call to a precompile pays `PrecompileDecode` for the input it passes\non. The charge was taken when the input is read from the contract's\nmemory. It is now also taken when the input is cloned from the caller's\nown input (`CLONE_INPUT`) or forwarded (`FORWARD_INPUT`), so all three\nways of passing input to a precompile cost the same.\n\n---------\n\nSigned-off-by: Cyrill Leutwiler <bigcyrill@hotmail.com>",
+          "timestamp": "2026-12-18T00:25:54Z",
+          "tree_id": "f7a3e5fd74c26f76c39f852e6c1db51b9a1bb6e7",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/de7b9887c2efc1e3493c2abd897144e2eea744e3"
+        },
+        "date": 1797558454596,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20997639,
+            "range": "± 199235",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21677245,
+            "range": "± 172780",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23237092,
+            "range": "± 140436",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27312735,
+            "range": "± 181801",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60018393,
+            "range": "± 342065",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 358482771,
+            "range": "± 6002574",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2446542548,
+            "range": "± 133476713",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17743485,
+            "range": "± 212517",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17990857,
+            "range": "± 139810",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18705525,
+            "range": "± 159313",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23288064,
+            "range": "± 164297",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 61786456,
+            "range": "± 702710",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 358164347,
+            "range": "± 3235109",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2833081694,
+            "range": "± 22177444",
             "unit": "ns/iter"
           }
         ]
