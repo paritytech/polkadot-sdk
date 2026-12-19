@@ -1327,6 +1327,74 @@ fn asset_account_killed_post_withdraw_emits_full_fee_event() {
 		});
 }
 
+/// A blocked pool can't take the fee asset in, so the fee swap would fail in `prepare`. Make
+/// sure `validate` already rejects such a transaction, also when the pool sits exactly at the
+/// asset's minimum balance.
+#[test]
+fn validate_fails_when_pool_asset_account_blocked_at_min_balance() {
+	let base_weight = 5;
+	let balance_factor = 100;
+	ExtBuilder::default()
+		.balance_factor(balance_factor)
+		.base_weight(Weight::from_parts(base_weight, 0))
+		.build()
+		.execute_with(|| {
+			System::set_block_number(1);
+
+			// `force_create` sets owner = issuer = admin = freezer = 42; only the freezer
+			// can call `block`.
+			let freezer = 42;
+			let asset_id = 1;
+			// Same amount `setup_lp` puts into the pool, so the pool ends up at the minimum.
+			let min_balance = 10_000 * balance_factor;
+			assert_ok!(Assets::force_create(
+				RuntimeOrigin::root(),
+				asset_id.into(),
+				freezer,
+				true,
+				min_balance,
+			));
+			setup_lp(asset_id, balance_factor);
+
+			let pool_account = <<Runtime as pallet_asset_conversion::Config>::PoolLocator
+				as pallet_asset_conversion::PoolLocator<_, _, _>>::pool_address(
+				&NativeOrWithId::Native,
+				&NativeOrWithId::WithId(asset_id),
+			)
+			.unwrap();
+			assert_eq!(Assets::balance(asset_id, &pool_account), min_balance);
+
+			let caller = 2;
+			let beneficiary = <Runtime as system::Config>::Lookup::unlookup(caller);
+			assert_ok!(Assets::mint_into(asset_id.into(), &beneficiary, 2 * min_balance));
+
+			let len = 10;
+			let info = info_from_weight(WEIGHT_100);
+			let validate = || {
+				ChargeAssetTxPayment::<Runtime>::from(5, Some(asset_id.into())).validate_only(
+					Some(caller).into(),
+					CALL,
+					&info,
+					len,
+					sp_runtime::transaction_validity::TransactionSource::External,
+					0,
+				)
+			};
+			assert_ok!(validate().map(|_| ()));
+
+			assert_ok!(Assets::block(
+				RuntimeOrigin::signed(freezer),
+				asset_id.into(),
+				pool_account,
+			));
+
+			assert_eq!(
+				validate().map(|_| ()),
+				Err(TransactionValidityError::Invalid(InvalidTransaction::Payment))
+			);
+		});
+}
+
 /// Covers the `can_deposit` pre-flight check: the caller's asset account is blocked between
 /// withdraw and post_dispatch via `Assets::block`. `F::total_balance` still reports a positive
 /// balance (Path A does not short-circuit) and the refund quote succeeds, but
