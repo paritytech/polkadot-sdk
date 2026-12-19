@@ -22,6 +22,7 @@ use codec::Encode;
 use frame_support::{
 	assert_noop, assert_ok,
 	traits::{Currency, OnInitialize},
+	BoundedVec,
 };
 use pallet_balances::Error as BalancesError;
 use sp_runtime::{testing::UintAuthorityId, traits::BadOrigin, BuildStorage};
@@ -95,6 +96,387 @@ fn set_invulnerables_cannot_wipe_collators_via_unregistered_keys() {
 			Error::<Test>::TooFewEligibleCollators,
 		);
 		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2]);
+	});
+}
+
+/// Puts `accounts` in `Invulnerables` without any check, like the state that a chain can have
+/// from before candidates were promoted by `set_invulnerables`.
+fn force_invulnerables(accounts: Vec<u64>) {
+	Invulnerables::<Test>::put(BoundedVec::try_from(accounts).unwrap());
+}
+
+fn candidates() -> Vec<u64> {
+	CandidateList::<Test>::get().iter().map(|candidate| candidate.who).collect()
+}
+
+#[test]
+fn set_invulnerables_promotes_candidates() {
+	new_test_ext().execute_with(|| {
+		// events are not recorded at block 0
+		System::set_block_number(1);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		assert_eq!(Balances::free_balance(3), 90);
+		assert_eq!(Balances::free_balance(4), 90);
+
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![3, 1, 2]
+		));
+
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2, 3]);
+		// 3 is not a candidate anymore and got its deposit back; 4 is untouched.
+		assert_eq!(candidates(), vec![4]);
+		assert_eq!(Balances::free_balance(3), 100);
+		assert_eq!(Balances::free_balance(4), 90);
+		assert_eq!(Balances::reserved_balance(3), 0);
+		// They are still collators, so they keep their last authored block.
+		assert!(LastAuthoredBlock::<Test>::contains_key(3));
+		System::assert_has_event(RuntimeEvent::CollatorSelection(crate::Event::CandidateRemoved {
+			account_id: 3,
+		}));
+		System::assert_has_event(RuntimeEvent::CollatorSelection(crate::Event::NewInvulnerables {
+			invulnerables: vec![1, 2, 3],
+		}));
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+		assert_ok!(CollatorSelection::do_try_state());
+	});
+}
+
+#[test]
+fn set_invulnerables_does_not_promote_when_it_fails() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+
+		// 1 + 2 + 3 is promoted but there is no 4th collator, so nothing changes.
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1, 2, 3]
+			),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		assert_eq!(candidates(), vec![3]);
+		assert_eq!(Balances::free_balance(3), 90);
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+	});
+}
+
+#[test]
+fn set_invulnerables_ignores_repeated_accounts() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![2, 1, 2, 1, 3]
+		));
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2, 3]);
+
+		// Repeating one account does not help to reach the minimum.
+		MinEligible::set(4);
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1, 1, 1, 1]
+			),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1, 2, 3, 3, 2]
+			),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2, 3]);
+	});
+}
+
+#[test]
+fn set_invulnerables_promoted_candidates_are_not_counted_twice() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+
+		// 3 becomes invulnerable, so there are only 3 and 1 as invulnerables and 4 as candidate.
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1, 3]
+			),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![1, 2, 3]
+		));
+		assert_eq!(candidates(), vec![4]);
+	});
+}
+
+#[test]
+fn set_invulnerables_counts_only_selected_candidates() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			1
+		));
+		for who in [3, 4, 5] {
+			assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(who)));
+		}
+
+		// 2 invulnerables and 1 selected candidate.
+		assert_noop!(
+			CollatorSelection::set_invulnerables(
+				RuntimeOrigin::signed(RootAccount::get()),
+				vec![1, 2]
+			),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		// 3 invulnerables (3 is promoted) and 1 selected candidate.
+		assert_ok!(CollatorSelection::set_invulnerables(
+			RuntimeOrigin::signed(RootAccount::get()),
+			vec![1, 2, 3]
+		));
+		assert_eq!(candidates(), vec![5, 4]);
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+	});
+}
+
+#[test]
+fn leave_intent_counts_only_distinct_selected_collators() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		// 3 is in both lists, so the collators are 1, 2, 3 and 4.
+		force_invulnerables(vec![1, 2, 3]);
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+
+		// 4 is needed to keep the 4 collators.
+		assert_noop!(
+			CollatorSelection::leave_intent(RuntimeOrigin::signed(4)),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		// 3 is counted as invulnerable, so leaving as candidate does not change anything.
+		assert_ok!(CollatorSelection::leave_intent(RuntimeOrigin::signed(3)));
+		assert_eq!(candidates(), vec![4]);
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+	});
+}
+
+#[test]
+fn leave_intent_of_candidate_that_is_not_selected_is_allowed() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			1
+		));
+		assert_ok!(CollatorSelection::add_invulnerable(
+			RuntimeOrigin::signed(RootAccount::get()),
+			3
+		));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(5)));
+		// 1, 2, 3 and 4 are the collators, 5 is waiting for a place.
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+
+		assert_ok!(CollatorSelection::leave_intent(RuntimeOrigin::signed(5)));
+		// Only 4 is left to complete the minimum.
+		assert_noop!(
+			CollatorSelection::leave_intent(RuntimeOrigin::signed(4)),
+			Error::<Test>::TooFewEligibleCollators
+		);
+	});
+}
+
+#[test]
+fn remove_invulnerable_counts_only_selected_candidates() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			1
+		));
+		for who in [3, 4, 5] {
+			assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(who)));
+		}
+		// 2 invulnerables and 1 selected candidate: there are 5 accounts but 3 collators.
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3]);
+
+		assert_noop!(
+			CollatorSelection::remove_invulnerable(RuntimeOrigin::signed(RootAccount::get()), 1),
+			Error::<Test>::TooFewEligibleCollators
+		);
+		assert_eq!(Invulnerables::<Test>::get(), vec![1, 2]);
+
+		// With 3 desired candidates there are 5 collators, so there is one to spare.
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			3
+		));
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4, 5]);
+		assert_ok!(CollatorSelection::remove_invulnerable(
+			RuntimeOrigin::signed(RootAccount::get()),
+			1
+		));
+		assert_eq!(CollatorSelection::assemble_collators(), vec![2, 3, 4, 5]);
+	});
+}
+
+#[test]
+fn remove_invulnerable_that_is_also_candidate_does_not_reduce_collators() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		force_invulnerables(vec![1, 2, 3]);
+
+		// 3 stays as a candidate, so the collators are the same.
+		assert_ok!(CollatorSelection::remove_invulnerable(
+			RuntimeOrigin::signed(RootAccount::get()),
+			3
+		));
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+	});
+}
+
+#[test]
+fn set_desired_candidates_cannot_drop_collators_below_minimum() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		for who in [3, 4, 5] {
+			assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(who)));
+		}
+		// desired candidates are 2: 1, 2, 3 and 4 are the collators.
+		assert_eq!(DesiredCandidates::<Test>::get(), 2);
+		for fewer in [0, 1] {
+			assert_noop!(
+				CollatorSelection::set_desired_candidates(
+					RuntimeOrigin::signed(RootAccount::get()),
+					fewer
+				),
+				Error::<Test>::TooFewEligibleCollators
+			);
+		}
+		assert_eq!(DesiredCandidates::<Test>::get(), 2);
+
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			3
+		));
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4, 5]);
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			2
+		));
+	});
+}
+
+#[test]
+fn changes_that_do_not_make_things_worse_are_allowed_below_the_minimum() {
+	new_test_ext().execute_with(|| {
+		// 2 invulnerables, no candidates and a minimum of 4: already below the minimum.
+		MinEligible::set(4);
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2]);
+
+		// Nothing changes for the collators, so these are fine.
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			1
+		));
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			5
+		));
+		// Removing a collator is not.
+		assert_noop!(
+			CollatorSelection::remove_invulnerable(RuntimeOrigin::signed(RootAccount::get()), 1),
+			Error::<Test>::TooFewEligibleCollators
+		);
+	});
+}
+
+#[test]
+fn assemble_collators_does_not_repeat_accounts() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(5)));
+		force_invulnerables(vec![1, 2, 3]);
+		assert_eq!(DesiredCandidates::<Test>::get(), 2);
+
+		// 3 is not repeated and does not use one of the places for candidates.
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4, 5]);
+	});
+}
+
+#[test]
+fn kick_stale_candidates_does_not_count_accounts_twice() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		force_invulnerables(vec![1, 2, 3]);
+		// All candidates are lazy.
+		System::set_block_number(10_000);
+
+		let left = CollatorSelection::kick_stale_candidates(vec![4, 3]);
+
+		// 3 is removed because it is invulnerable. 4 is needed for the 4 collators, so it stays.
+		assert_eq!(left, 1);
+		assert_eq!(candidates(), vec![4]);
+		assert_eq!(Balances::free_balance(3), 100);
+		assert_eq!(CollatorSelection::assemble_collators(), vec![1, 2, 3, 4]);
+	});
+}
+
+#[test]
+fn kick_stale_candidates_kicks_candidates_that_are_not_selected() {
+	new_test_ext().execute_with(|| {
+		MinEligible::set(4);
+		assert_ok!(CollatorSelection::set_desired_candidates(
+			RuntimeOrigin::signed(RootAccount::get()),
+			1
+		));
+		assert_ok!(CollatorSelection::add_invulnerable(
+			RuntimeOrigin::signed(RootAccount::get()),
+			3
+		));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(5)));
+		System::set_block_number(10_000);
+
+		// 5 is waiting for a place and 4 completes the minimum.
+		let left = CollatorSelection::kick_stale_candidates(vec![5, 4]);
+		assert_eq!(left, 1);
+		assert_eq!(candidates(), vec![4]);
+		assert_eq!(Balances::free_balance(5), 100);
+	});
+}
+
+#[test]
+fn try_state_checks_the_assembled_collators() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(CollatorSelection::do_try_state());
+
+		// Unsorted or repeated invulnerables.
+		force_invulnerables(vec![2, 1]);
+		assert!(CollatorSelection::do_try_state().is_err());
+		force_invulnerables(vec![1, 1]);
+		assert!(CollatorSelection::do_try_state().is_err());
+		force_invulnerables(vec![1, 2]);
+		assert_ok!(CollatorSelection::do_try_state());
+
+		// Below the minimum, with an account that is in both lists not counting twice.
+		MinEligible::set(3);
+		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+		assert_ok!(CollatorSelection::do_try_state());
+		force_invulnerables(vec![1, 3]);
+		assert!(CollatorSelection::do_try_state().is_err());
 	});
 }
 
@@ -1589,10 +1971,9 @@ fn should_kick_invulnerables_from_candidates_on_session_change() {
 		assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
 		assert_eq!(Balances::free_balance(3), 90);
 		assert_eq!(Balances::free_balance(4), 90);
-		assert_ok!(CollatorSelection::set_invulnerables(
-			RuntimeOrigin::signed(RootAccount::get()),
-			vec![1, 2, 3]
-		));
+		// `set_invulnerables` promotes candidates now, so write the state that chains can still
+		// have from before: 3 is both candidate and invulnerable.
+		Invulnerables::<Test>::put(BoundedVec::try_from(vec![1, 2, 3]).unwrap());
 
 		// tuple of (id, deposit).
 		let collator_3 = CandidateInfo { who: 3, deposit: 10 };
@@ -1630,4 +2011,125 @@ fn cannot_set_genesis_value_twice() {
 	};
 	// collator selection must be initialized before session.
 	collator_selection.assimilate_storage(&mut t).unwrap();
+}
+
+/// Calls the extrinsics of the pallet in a random order, and checks after each call that:
+/// * the collators that are assembled are still at least `MinEligibleCollators`, if they were
+///   before the call;
+/// * an account is not collator twice, and `Invulnerables` and `CandidateList` do not share
+///   accounts;
+/// * the deposits that are reserved are the ones of the candidates.
+///
+/// The seeds are fixed, so a failure is reproducible.
+#[test]
+fn random_calls_keep_the_minimum_number_of_collators() {
+	const ACCOUNTS: u64 = 8;
+
+	fn next(state: &mut u64) -> u64 {
+		// xorshift64
+		*state ^= *state << 13;
+		*state ^= *state >> 7;
+		*state ^= *state << 17;
+		*state
+	}
+
+	for seed in 1..=200u64 {
+		new_test_ext().execute_with(|| {
+			let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+			let min = 4;
+			MinEligible::set(min);
+			// Accounts 1 to 5 have keys, add 6 to 8.
+			for who in 6..=ACCOUNTS {
+				Balances::make_free_balance_be(&who, 100);
+				let mut keys = MockSessionKeys { aura: UintAuthorityId(who) };
+				Session::set_keys(
+					RuntimeOrigin::signed(who).into(),
+					keys.clone(),
+					keys.create_ownership_proof(&who.encode()).unwrap().encode(),
+				)
+				.unwrap();
+			}
+			// Start with 4 collators: the 2 invulnerables and 2 candidates.
+			assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(3)));
+			assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(4)));
+			let root = || RuntimeOrigin::signed(RootAccount::get());
+
+			for step in 0..40 {
+				let account = next(&mut state) % (ACCOUNTS + 1) + 1; // 9 has no keys.
+				let was_enough = CollatorSelection::assemble_collators().len() as u32 >= min;
+				let action = next(&mut state) % 8;
+				let result: Result<(), sp_runtime::DispatchError> = match action {
+					0 => CollatorSelection::register_as_candidate(RuntimeOrigin::signed(account))
+						.map(|_| ())
+						.map_err(|error| error.error),
+					1 => CollatorSelection::leave_intent(RuntimeOrigin::signed(account))
+						.map(|_| ())
+						.map_err(|error| error.error),
+					2 => CollatorSelection::add_invulnerable(root(), account)
+						.map(|_| ())
+						.map_err(|error| error.error),
+					3 => CollatorSelection::remove_invulnerable(root(), account),
+					4 => CollatorSelection::set_desired_candidates(
+						root(),
+						(next(&mut state) % 5) as u32,
+					)
+					.map(|_| ())
+					.map_err(|error| error.error),
+					5 => {
+						// Random list, with repeated accounts and some without keys.
+						let len = next(&mut state) % 8;
+						let list =
+							(0..len).map(|_| next(&mut state) % (ACCOUNTS + 1) + 1).collect();
+						CollatorSelection::set_invulnerables(root(), list)
+					},
+					6 => CollatorSelection::take_candidate_slot(
+						RuntimeOrigin::signed(account),
+						20,
+						next(&mut state) % (ACCOUNTS + 1) + 1,
+					)
+					.map(|_| ())
+					.map_err(|error| error.error),
+					_ => {
+						// Session change, with candidates that are lazy.
+						System::set_block_number(System::block_number() + 1_000);
+						let _ =
+							<CollatorSelection as pallet_session::SessionManager<u64>>::new_session(
+								step as u32 + 1,
+							);
+						Ok(())
+					},
+				};
+
+				let context = format!("seed {seed} step {step} action {action} account {account}");
+				let assembled = CollatorSelection::assemble_collators();
+				let distinct = assembled.iter().collect::<std::collections::BTreeSet<_>>().len();
+				assert_eq!(distinct, assembled.len(), "repeated collator, {context}");
+				if was_enough {
+					assert!(
+						assembled.len() as u32 >= min,
+						"{} collators ({:?}), {context}: {:?}",
+						assembled.len(),
+						assembled,
+						result
+					);
+				}
+				let invulnerables = Invulnerables::<Test>::get();
+				assert!(
+					candidates().iter().all(|who| !invulnerables.contains(who)),
+					"account in both lists, {context}"
+				);
+				for who in 1..=ACCOUNTS {
+					let deposit = CandidateList::<Test>::get()
+						.iter()
+						.find(|candidate| candidate.who == who)
+						.map(|candidate| candidate.deposit)
+						.unwrap_or_default();
+					assert_eq!(Balances::reserved_balance(who), deposit, "deposit, {context}");
+				}
+				if was_enough {
+					assert_ok!(CollatorSelection::do_try_state());
+				}
+			}
+		});
+	}
 }
