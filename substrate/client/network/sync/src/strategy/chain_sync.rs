@@ -90,6 +90,9 @@ const MAX_DOWNLOAD_AHEAD: u32 = 2048;
 /// common block of a node.
 const MAX_BLOCKS_TO_LOOK_BACKWARDS: u32 = MAX_DOWNLOAD_AHEAD / 2;
 
+/// Maximum number of fork targets a single peer can create through block announcements.
+const MAX_FORK_TARGETS_PER_PEER: usize = 64;
+
 /// Pick the state to sync as the latest finalized number minus this.
 const STATE_SYNC_FINALITY_THRESHOLD: u32 = 8;
 
@@ -366,6 +369,8 @@ pub(crate) struct PeerSync<B: BlockT> {
 	/// The state of syncing this peer is in for us, generally categories
 	/// into `Available` or "busy" with something as defined by `PeerSyncState`.
 	pub state: PeerSyncState<B>,
+	/// The number of fork targets this peer is part of.
+	pub num_fork_targets: usize,
 }
 
 impl<B: BlockT> PeerSync<B> {
@@ -388,6 +393,34 @@ struct ForkTarget<B: BlockT> {
 	number: NumberFor<B>,
 	parent_hash: Option<B::Hash>,
 	peers: HashSet<PeerId>,
+}
+
+impl<B: BlockT> ForkTarget<B> {
+	/// Add `peer` to this target and account for it in the peer's fork target counter.
+	///
+	/// Ignores [`MAX_FORK_TARGETS_PER_PEER`], use [`Self::try_add_peer`] for peer driven requests.
+	fn add_peer(&mut self, peer: &mut PeerSync<B>) {
+		if self.peers.insert(peer.peer_id) {
+			peer.num_fork_targets += 1;
+		}
+	}
+
+	/// Like [`Self::add_peer`], but only if the peer is part of less than
+	/// [`MAX_FORK_TARGETS_PER_PEER`] targets.
+	fn try_add_peer(&mut self, peer: &mut PeerSync<B>) {
+		if peer.num_fork_targets < MAX_FORK_TARGETS_PER_PEER {
+			self.add_peer(peer);
+		}
+	}
+
+	/// Release this (removed) target from the fork target counters of its peers.
+	fn release(&self, peers: &mut HashMap<PeerId, PeerSync<B>>) {
+		for peer_id in &self.peers {
+			if let Some(peer) = peers.get_mut(peer_id) {
+				peer.num_fork_targets = peer.num_fork_targets.saturating_sub(1);
+			}
+		}
+	}
 }
 
 /// The state of syncing between a Peer and ourselves.
@@ -559,6 +592,19 @@ where
 		let known_parent = parent_status != BlockStatus::Unknown;
 		let ancient_parent = parent_status == BlockStatus::InChainPruned;
 
+		if known_parent {
+			if let Ok(Some(parent_number)) = self.client.number(*announce.header.parent_hash()) {
+				if parent_number.saturating_add(One::one()) != number {
+					debug!(
+						target: LOG_TARGET,
+						"Ignoring block announce from {peer_id} with invalid number #{number}, \
+						parent is #{parent_number}",
+					);
+					return None;
+				}
+			}
+		}
+
 		let known = self.is_known(&hash);
 		let is_major_syncing = self.is_major_syncing();
 		let peer = if let Some(peer) = self.peers.get_mut(&peer_id) {
@@ -627,8 +673,10 @@ where
 		// known block case
 		if known || self.is_already_downloading(&hash) {
 			trace!(target: LOG_TARGET, "Known block announce from {}: {}", peer_id, hash);
-			if let Some(target) = self.fork_targets.get_mut(&hash) {
-				target.peers.insert(peer_id);
+			if let (Some(target), Some(peer)) =
+				(self.fork_targets.get_mut(&hash), self.peers.get_mut(&peer_id))
+			{
+				target.try_add_peer(peer);
 			}
 			return peer_info;
 		}
@@ -645,6 +693,16 @@ where
 		}
 
 		if self.status().state == SyncState::Idle {
+			let Some(peer) = self.peers.get_mut(&peer_id) else { return peer_info };
+
+			if peer.num_fork_targets >= MAX_FORK_TARGETS_PER_PEER {
+				debug!(
+					target: LOG_TARGET,
+					"Ignoring fork target {hash} announced from {peer_id}: too many fork targets",
+				);
+				return peer_info;
+			}
+
 			trace!(
 				target: LOG_TARGET,
 				"Added sync target for block announced from {}: {} {:?}",
@@ -665,8 +723,7 @@ where
 						peers: Default::default(),
 					}
 				})
-				.peers
-				.insert(peer_id);
+				.try_add_peer(peer);
 		}
 
 		peer_info
@@ -720,17 +777,18 @@ where
 			}
 		}
 
-		self.fork_targets
-			.entry(*hash)
-			.or_insert_with(|| {
-				if let Some(metrics) = &self.metrics {
-					metrics.fork_targets.inc();
-				}
+		let target = self.fork_targets.entry(*hash).or_insert_with(|| {
+			if let Some(metrics) = &self.metrics {
+				metrics.fork_targets.inc();
+			}
 
-				ForkTarget { number, peers: Default::default(), parent_hash: None }
-			})
-			.peers
-			.extend(peers);
+			ForkTarget { number, peers: Default::default(), parent_hash: None }
+		});
+		for peer_id in &peers {
+			if let Some(peer) = self.peers.get_mut(peer_id) {
+				target.add_peer(peer);
+			}
+		}
 	}
 
 	fn request_justification(&mut self, hash: &B::Hash, number: NumberFor<B>) {
@@ -1290,6 +1348,7 @@ where
 							best_hash,
 							best_number,
 							state: PeerSyncState::Available,
+							num_fork_targets: 0,
 						},
 					);
 					return Ok(None);
@@ -1333,6 +1392,7 @@ where
 						best_hash,
 						best_number,
 						state,
+						num_fork_targets: 0,
 					},
 				);
 
@@ -1353,6 +1413,7 @@ where
 						best_hash,
 						best_number,
 						state: PeerSyncState::Available,
+						num_fork_targets: 0,
 					},
 				);
 				self.allowed_requests.add(&peer_id);
@@ -1712,8 +1773,7 @@ where
 											peers: Default::default(),
 										}
 									})
-									.peers
-									.insert(*peer_id);
+									.try_add_peer(peer);
 							}
 							peer.state = PeerSyncState::Available;
 							return Ok(());
@@ -1941,7 +2001,8 @@ where
 	/// Updates our internal state for best queued block and then goes
 	/// through all peers to update our view of their state as well.
 	fn on_block_queued(&mut self, hash: &B::Hash, number: NumberFor<B>) {
-		if self.fork_targets.remove(hash).is_some() {
+		if let Some(target) = self.fork_targets.remove(hash) {
+			target.release(&mut self.peers);
 			if let Some(metrics) = &self.metrics {
 				metrics.fork_targets.dec();
 			}
@@ -2014,6 +2075,10 @@ where
 				_ => {
 					self.cancel_peer_request(peer_id, peer_sync.state);
 					self.add_peer(peer_id, peer_sync.best_hash, peer_sync.best_number);
+					// The peer is still part of its fork targets.
+					if let Some(peer) = self.peers.get_mut(&peer_id) {
+						peer.num_fork_targets = peer_sync.num_fork_targets;
+					}
 				},
 			}
 		});
@@ -2179,6 +2244,41 @@ where
 		}
 	}
 
+	/// Remove fork targets that are at or below `finalized` or that became known locally.
+	fn remove_obsolete_fork_targets(&mut self, finalized: NumberFor<B>) {
+		let peers = &mut self.peers;
+		let queue_blocks = &self.queue_blocks;
+		let client = &self.client;
+		self.fork_targets.retain(|hash, target| {
+			if target.number <= finalized {
+				trace!(
+					target: LOG_TARGET,
+					"Removed expired fork sync request {:?} (#{})",
+					hash,
+					target.number,
+				);
+			} else if queue_blocks.contains(hash) ||
+				client.block_status(*hash).unwrap_or(BlockStatus::Unknown) !=
+					BlockStatus::Unknown
+			{
+				trace!(
+					target: LOG_TARGET,
+					"Removed obsolete fork sync request {:?} (#{})",
+					hash,
+					target.number,
+				);
+			} else {
+				return true;
+			}
+
+			target.release(peers);
+			false
+		});
+		if let Some(metrics) = &self.metrics {
+			metrics.fork_targets.set(self.fork_targets.len().try_into().unwrap_or(u64::MAX));
+		}
+	}
+
 	/// Get block requests scheduled by sync to be sent out.
 	fn block_requests(&mut self) -> Vec<(PeerId, BlockRequest<B>)> {
 		if self.allowed_requests.is_empty() || self.state_sync.is_some() {
@@ -2204,9 +2304,10 @@ where
 				0
 			});
 		}
-		let blocks = &mut self.blocks;
-		let fork_targets = &mut self.fork_targets;
 		let last_finalized = std::cmp::min(self.best_queued_number, finalized_number);
+		self.remove_obsolete_fork_targets(last_finalized);
+		let blocks = &mut self.blocks;
+		let fork_targets = &self.fork_targets;
 		let best_queued = self.best_queued_number;
 		let client = &self.client;
 		let queue_blocks = &self.queue_blocks;
@@ -2286,7 +2387,6 @@ where
 						}
 					},
 					max_blocks_per_request,
-					metrics,
 				) {
 					trace!(target: LOG_TARGET, "Downloading fork {hash:?} from {id}");
 					peer.state = PeerSyncState::DownloadingStale(hash);
@@ -2754,38 +2854,13 @@ fn peer_gap_block_request<B: BlockT>(
 /// Get pending fork sync targets for a peer.
 fn fork_sync_request<B: BlockT>(
 	id: &PeerId,
-	fork_targets: &mut HashMap<B::Hash, ForkTarget<B>>,
+	fork_targets: &HashMap<B::Hash, ForkTarget<B>>,
 	best_num: NumberFor<B>,
 	finalized: NumberFor<B>,
 	attributes: BlockAttributes,
 	check_block: impl Fn(&B::Hash) -> BlockStatus,
 	max_blocks_per_request: u32,
-	metrics: Option<&Metrics>,
 ) -> Option<(B::Hash, BlockRequest<B>)> {
-	fork_targets.retain(|hash, r| {
-		if r.number <= finalized {
-			trace!(
-				target: LOG_TARGET,
-				"Removed expired fork sync request {:?} (#{})",
-				hash,
-				r.number,
-			);
-			return false;
-		}
-		if check_block(hash) != BlockStatus::Unknown {
-			trace!(
-				target: LOG_TARGET,
-				"Removed obsolete fork sync request {:?} (#{})",
-				hash,
-				r.number,
-			);
-			return false;
-		}
-		true
-	});
-	if let Some(metrics) = metrics {
-		metrics.fork_targets.set(fork_targets.len().try_into().unwrap_or(u64::MAX));
-	}
 	for (hash, r) in fork_targets {
 		if !r.peers.contains(&id) {
 			continue;
