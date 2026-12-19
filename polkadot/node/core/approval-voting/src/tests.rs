@@ -2372,6 +2372,196 @@ fn import_checked_approval_updates_entries_and_schedules() {
 	});
 }
 
+const LATE_IMPORT_TICK: Tick = 1000;
+const SLOT_1_TICK: Tick = 10;
+
+// Late block: tranches count from import, and tranche 20 exceeds the floor, so only the anchor
+// can delay approval to 1020.
+#[test]
+fn late_imported_block_counts_tranches_from_import() {
+	imported_block_approved_at(LATE_IMPORT_TICK, 20, LATE_IMPORT_TICK + 20);
+}
+
+// Tranche 0 is already due, so only the floor, capped at `LATE_BLOCK_APPROVAL_DELAY`, delays it.
+#[test]
+fn late_imported_block_waits_for_approval_floor() {
+	imported_block_approved_at(LATE_IMPORT_TICK, 0, LATE_IMPORT_TICK + LATE_BLOCK_APPROVAL_DELAY);
+}
+
+// Under the threshold: tranche 5 counts from the slot (tick 15), with no floor.
+#[test]
+fn on_time_block_counts_tranches_from_slot() {
+	let import_tick = SLOT_1_TICK + 1;
+	imported_block_approved_at(import_tick, 5, SLOT_1_TICK + 5);
+}
+
+// Late block: our tranche-5 assignment is still untriggered at the tranche-2 wakeup and
+// triggers at import + 5.
+#[test]
+fn late_imported_block_triggers_own_assignment_from_import() {
+	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: LATE_IMPORT_TICK,
+		our_assigned_tranche: 5,
+		assign_validator_tranche: |_| Ok(2),
+		no_show_slots: 2,
+		assignments_to_import: vec![1],
+		approvals_to_import: vec![],
+		ticks: vec![LATE_IMPORT_TICK + 2, LATE_IMPORT_TICK + 5],
+		should_be_triggered: |tick| tick >= LATE_IMPORT_TICK + 5,
+	});
+}
+
+// Lateness boundary and graded, capped approval floor.
+#[test]
+fn block_timing_classifies_late_imports() {
+	let slot = SLOT_1_TICK;
+	let late = slot + LATE_IMPORT_THRESHOLD + 1;
+	let very_late = slot + 100;
+	for (import_tick, expected) in [
+		(slot + LATE_IMPORT_THRESHOLD, BlockTiming::OnTime { slot_tick: slot }),
+		(
+			late,
+			BlockTiming::Late(LateImport {
+				import_tick: late,
+				approval_floor_tick: late + LATE_IMPORT_THRESHOLD + 1,
+			}),
+		),
+		(
+			very_late,
+			BlockTiming::Late(LateImport {
+				import_tick: very_late,
+				approval_floor_tick: very_late + LATE_BLOCK_APPROVAL_DELAY,
+			}),
+		),
+	] {
+		assert_eq!(BlockTiming::new(slot, import_tick), expected, "import at {import_tick}");
+	}
+}
+
+#[test]
+fn block_timings_pruned_on_finality() {
+	let late = LateImport { import_tick: 10, approval_floor_tick: 20 };
+	let mut state = State {
+		keystore: Arc::new(LocalKeystore::in_memory()),
+		slot_duration_millis: SLOT_DURATION_MILLIS,
+		clock: Arc::new(MockClock::default()),
+		assignment_criteria: Box::new(MockAssignmentCriteria::check_only(|_| Ok(0))),
+		per_block_assignments_gathering_times: LruMap::new(ByLength::new(
+			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
+		)),
+		no_show_stats: NoShowStats::default(),
+		block_timings: HashMap::new(),
+	};
+	for number in 1..=3 {
+		state.block_timings.insert(Hash::repeat_byte(number as u8), (number, late));
+	}
+	state.prune_block_timings(2);
+	assert_eq!(state.block_timings.keys().collect::<Vec<_>>(), vec![&Hash::repeat_byte(3)]);
+}
+
+/// Imports a block at `import_tick` with `needed_approvals` assignments in `tranche` from
+/// non-backing validators, and checks it is approved exactly at `approved_at`.
+fn imported_block_approved_at(import_tick: Tick, tranche: DelayTranche, approved_at: Tick) {
+	assert_eq!(slot_to_tick(1), SLOT_1_TICK);
+	assert!(import_tick + APPROVAL_DELAY < approved_at);
+
+	let config =
+		HarnessConfigBuilder { clock: Some(MockClock::new(import_tick)), ..Default::default() }
+			.build();
+	test_harness(config, |test_harness| async move {
+		let TestHarness { mut virtual_overseer, clock, sync_oracle_handle: _sync_oracle_handle } =
+			test_harness;
+
+		assert_matches!(
+			overseer_recv(&mut virtual_overseer).await,
+			AllMessages::ChainApi(ChainApiMessage::FinalizedBlockNumber(rx)) => {
+				rx.send(Ok(0)).unwrap();
+			}
+		);
+
+		let block_hash = Hash::repeat_byte(0x01);
+		let validators = vec![
+			Sr25519Keyring::Alice,
+			Sr25519Keyring::Bob,
+			Sr25519Keyring::Charlie,
+			Sr25519Keyring::Dave,
+			Sr25519Keyring::Eve,
+			Sr25519Keyring::Ferdie,
+			Sr25519Keyring::One,
+		];
+		// 7 validators, so 2 approvals stay under the one-third shortcut.
+		let session_info = SessionInfo {
+			validator_groups: IndexedVec::<GroupIndex, Vec<ValidatorIndex>>::from(vec![
+				vec![ValidatorIndex(0), ValidatorIndex(1)],
+				vec![ValidatorIndex(2), ValidatorIndex(3)],
+				vec![ValidatorIndex(4), ValidatorIndex(5), ValidatorIndex(6)],
+			]),
+			..session_info(&validators)
+		};
+
+		let candidate_descriptor = make_candidate(ParaId::from(1_u32), &block_hash);
+		let candidate_hash = candidate_descriptor.hash();
+
+		let mut builder = ChainBuilder::new();
+		builder.add_block(
+			block_hash,
+			ChainBuilder::GENESIS_HASH,
+			1,
+			BlockConfig {
+				slot: Slot::from(1),
+				candidates: Some(vec![(candidate_descriptor, CoreIndex(0), GroupIndex(0))]),
+				session_info: Some(session_info),
+				end_syncing: false,
+				approval_voting_params: ApprovalVotingParams::default(),
+			},
+		);
+		builder.build(&mut virtual_overseer).await;
+
+		// `needed_approvals` (2) assignments arriving with the block.
+		let session_index = 1;
+		let signers = [Sr25519Keyring::Charlie, Sr25519Keyring::Dave];
+		for v in 2..4 {
+			let rx =
+				import_assignment(&mut virtual_overseer, block_hash, 0, ValidatorIndex(v), tranche)
+					.await;
+			assert_eq!(rx.await, Ok(AssignmentCheckResult::Accepted));
+		}
+
+		// Past `APPROVAL_DELAY`, so only the tranche clock can hold approval back.
+		clock.inner.lock().set_tick(import_tick + APPROVAL_DELAY);
+		for v in 2..4 {
+			let sig = sign_approval(signers[v as usize - 2], candidate_hash, session_index);
+			let rx = import_approval(
+				&mut virtual_overseer,
+				block_hash,
+				0,
+				ValidatorIndex(v),
+				candidate_hash,
+				session_index,
+				false,
+				Some(sig),
+			)
+			.await;
+			assert_eq!(rx.await, Ok(ApprovalCheckResult::Accepted));
+		}
+
+		clock.inner.lock().set_tick(approved_at - 1);
+		let early =
+			overseer_recv_with_timeout(&mut virtual_overseer, Duration::from_millis(500)).await;
+		assert!(early.is_none(), "approved early: {early:?}");
+
+		clock.inner.lock().set_tick(approved_at);
+		assert_matches!(
+			overseer_recv(&mut virtual_overseer).await,
+			AllMessages::ChainSelection(ChainSelectionMessage::Approved(b_hash)) => {
+				assert_eq!(b_hash, block_hash);
+			}
+		);
+
+		virtual_overseer
+	});
+}
+
 #[test]
 fn subsystem_import_checked_approval_sets_one_block_bit_at_a_time() {
 	let config = HarnessConfig::default();
@@ -3189,6 +3379,7 @@ async fn recover_available_data_failure(virtual_overseer: &mut VirtualOverseer) 
 }
 
 struct TriggersAssignmentConfig<F1, F2> {
+	import_tick: Tick,
 	our_assigned_tranche: DelayTranche,
 	assign_validator_tranche: F1,
 	no_show_slots: u32,
@@ -3208,6 +3399,7 @@ where
 	F2: Fn(Tick) -> bool,
 {
 	let TriggersAssignmentConfig {
+		import_tick,
 		our_assigned_tranche,
 		assign_validator_tranche,
 		no_show_slots,
@@ -3236,7 +3428,10 @@ where
 		},
 		assign_validator_tranche.clone(),
 	));
-	let config = HarnessConfigBuilder::default().assignment_criteria(assignment_criteria).build();
+	let config =
+		HarnessConfigBuilder { clock: Some(MockClock::new(import_tick)), ..Default::default() }
+			.assignment_criteria(assignment_criteria)
+			.build();
 	let store = config.backend();
 
 	test_harness(config, |test_harness| async move {
@@ -3391,6 +3586,7 @@ async fn step_until_done(clock: &MockClock) {
 #[test]
 fn subsystem_process_wakeup_trigger_assignment_launch_approval() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 0,
 		assign_validator_tranche: |_| Ok(0),
 		no_show_slots: 0,
@@ -3406,6 +3602,7 @@ fn subsystem_process_wakeup_trigger_assignment_launch_approval() {
 #[test]
 fn subsystem_assignment_triggered_solo_zero_tranche() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 0,
 		assign_validator_tranche: |_| Ok(0),
 		no_show_slots: 2,
@@ -3421,6 +3618,7 @@ fn subsystem_assignment_triggered_solo_zero_tranche() {
 #[test]
 fn subsystem_assignment_triggered_by_all_with_less_than_threshold() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 11,
 		assign_validator_tranche: |_| Ok(0),
 		no_show_slots: 2,
@@ -3437,6 +3635,7 @@ fn subsystem_assignment_triggered_by_all_with_less_than_threshold() {
 #[test]
 fn subsystem_assignment_not_triggered_by_all_with_threshold() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 11,
 		assign_validator_tranche: |_| Ok(0),
 		no_show_slots: 2,
@@ -3453,6 +3652,7 @@ fn subsystem_assignment_not_triggered_by_all_with_threshold() {
 #[test]
 fn subsystem_assignment_triggered_if_below_maximum_and_clock_is_equal() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 11,
 		assign_validator_tranche: |_| Ok(0),
 		no_show_slots: 2,
@@ -3469,6 +3669,7 @@ fn subsystem_assignment_triggered_if_below_maximum_and_clock_is_equal() {
 #[test]
 fn subsystem_assignment_not_triggered_more_than_maximum() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 3,
 		assign_validator_tranche: |_| Ok(0),
 		no_show_slots: 2,
@@ -3486,6 +3687,7 @@ fn subsystem_assignment_not_triggered_more_than_maximum() {
 #[test]
 fn subsystem_assignment_triggered_if_at_maximum() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 21,
 		assign_validator_tranche: |_| Ok(2),
 		no_show_slots: 2,
@@ -3502,6 +3704,7 @@ fn subsystem_assignment_triggered_if_at_maximum() {
 #[test]
 fn subsystem_assignment_not_triggered_by_exact() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 2,
 		assign_validator_tranche: |_| Ok(1),
 		no_show_slots: 2,
@@ -3517,6 +3720,7 @@ fn subsystem_assignment_not_triggered_by_exact() {
 #[test]
 fn subsystem_assignment_not_triggered_if_at_maximum_but_clock_is_before() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 6,
 		assign_validator_tranche: |validator: ValidatorIndex| Ok(validator.0 as _),
 		no_show_slots: 0,
@@ -3534,6 +3738,7 @@ fn subsystem_assignment_not_triggered_if_at_maximum_but_clock_is_before() {
 #[test]
 fn subsystem_assignment_not_triggered_if_at_maximum_but_clock_is_before_with_drift() {
 	triggers_assignment_test(TriggersAssignmentConfig {
+		import_tick: 0,
 		our_assigned_tranche: 5,
 		assign_validator_tranche: |validator: ValidatorIndex| Ok(validator.0 as _),
 		no_show_slots: 2,
@@ -5490,6 +5695,7 @@ fn test_gathering_assignments_statements() {
 			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 		)),
 		no_show_stats: NoShowStats::default(),
+		block_timings: HashMap::new(),
 	};
 
 	for i in 0..200i32 {
@@ -5584,6 +5790,7 @@ fn test_observe_assignment_gathering_status() {
 			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 		)),
 		no_show_stats: NoShowStats::default(),
+		block_timings: HashMap::new(),
 	};
 
 	let metrics_inner = MetricsInner {

@@ -93,7 +93,7 @@ use bitvec::{order::Lsb0, vec::BitVec};
 pub use criteria::{AssignmentCriteria, Config as AssignmentConfig, RealAssignmentCriteria};
 use persisted_entries::{ApprovalEntry, BlockEntry, CandidateEntry};
 use polkadot_node_primitives::approval::time::{
-	slot_number_to_tick, Clock, ClockExt, DelayedApprovalTimer, SystemClock, Tick,
+	slot_number_to_tick, Clock, DelayedApprovalTimer, SystemClock, Tick,
 };
 
 mod approval_checking;
@@ -127,6 +127,13 @@ const APPROVAL_CACHE_SIZE: u32 = 1024;
 const MAX_APPROVAL_RETRIES: u32 = 16;
 
 const APPROVAL_DELAY: Tick = 2;
+
+/// Ticks after its slot start beyond which an imported block counts as late. Ticks are floored
+/// to 500 ms and slot starts are tick-aligned, so a block is late from 1.5 s after its slot start.
+const LATE_IMPORT_THRESHOLD: Tick = 2;
+/// Cap on how long after import a late block is held back from approval.
+const LATE_BLOCK_APPROVAL_DELAY: Tick = 12;
+
 pub(crate) const LOG_TARGET: &str = "parachain::approval-voting";
 
 // The max number of ticks we delay sending the approval after we are ready to issue the approval
@@ -718,7 +725,7 @@ impl Wakeups {
 struct ApprovalStatus {
 	required_tranches: RequiredTranches,
 	tranche_now: DelayTranche,
-	block_tick: Tick,
+	timing: BlockTiming,
 	last_no_shows: usize,
 	no_show_validators: Vec<ValidatorIndex>,
 }
@@ -894,6 +901,63 @@ struct State {
 	per_block_assignments_gathering_times:
 		LruMap<BlockNumber, HashMap<(Hash, CandidateHash), AssignmentGatheringRecord>>,
 	no_show_stats: NoShowStats,
+	/// Late-imported unfinalized blocks since startup, keyed by hash with the number for pruning.
+	/// A missing entry means the block was on time.
+	block_timings: HashMap<Hash, (BlockNumber, LateImport)>,
+}
+
+/// When a block's delay tranches start counting and, if it was imported late, when it may be
+/// approved at the earliest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlockTiming {
+	/// Imported within `LATE_IMPORT_THRESHOLD` of its slot start: tranches count from the slot.
+	OnTime {
+		slot_tick: Tick,
+	},
+	Late(LateImport),
+}
+
+/// A late-imported block: tranches count from import, and it is not approved before
+/// `approval_floor_tick`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LateImport {
+	import_tick: Tick,
+	approval_floor_tick: Tick,
+}
+
+impl BlockTiming {
+	/// The floor is import + min(late_by, `LATE_BLOCK_APPROVAL_DELAY`).
+	pub(crate) fn new(slot_tick: Tick, import_tick: Tick) -> Self {
+		if import_tick > slot_tick.saturating_add(LATE_IMPORT_THRESHOLD) {
+			let late_by = import_tick - slot_tick;
+			let approval_floor_tick =
+				import_tick.saturating_add(late_by.min(LATE_BLOCK_APPROVAL_DELAY));
+			BlockTiming::Late(LateImport { import_tick, approval_floor_tick })
+		} else {
+			BlockTiming::OnTime { slot_tick }
+		}
+	}
+
+	/// Tick the block's delay tranches count from.
+	fn tranche_anchor(&self) -> Tick {
+		match *self {
+			BlockTiming::OnTime { slot_tick } => slot_tick,
+			BlockTiming::Late(late) => late.import_tick,
+		}
+	}
+
+	/// Delay tranche reached at `tick`.
+	fn tranche_at(&self, tick: Tick) -> DelayTranche {
+		tick.saturating_sub(self.tranche_anchor()) as DelayTranche
+	}
+
+	/// Earliest tick the block may be approved, `None` if it was imported on time.
+	fn approval_floor_tick(&self) -> Option<Tick> {
+		match *self {
+			BlockTiming::OnTime { .. } => None,
+			BlockTiming::Late(late) => Some(late.approval_floor_tick),
+		}
+	}
 }
 
 // Regularly dump the no-show stats at this block number frequency.
@@ -959,6 +1023,34 @@ impl Default for AssignmentGatheringRecord {
 
 #[overseer::contextbounds(ApprovalVoting, prefix = self::overseer)]
 impl State {
+	/// A missing entry means on time, which covers every on-time block and blocks imported before
+	/// a restart.
+	fn block_timing(&self, block_entry: &BlockEntry) -> BlockTiming {
+		self.block_timings
+			.get(&block_entry.block_hash())
+			.map(|(_, late)| BlockTiming::Late(*late))
+			.unwrap_or(BlockTiming::OnTime {
+				slot_tick: slot_number_to_tick(self.slot_duration_millis, block_entry.slot()),
+			})
+	}
+
+	/// Records `timing` only if the block was late, so a missing entry means on time.
+	fn note_block_timing(
+		&mut self,
+		block_hash: Hash,
+		block_number: BlockNumber,
+		timing: BlockTiming,
+	) {
+		if let BlockTiming::Late(late) = timing {
+			self.block_timings.insert(block_hash, (block_number, late));
+		}
+	}
+
+	/// Drops the timings of blocks at or below the finalized number.
+	fn prune_block_timings(&mut self, finalized: BlockNumber) {
+		self.block_timings.retain(|_, (number, _)| *number > finalized);
+	}
+
 	// Compute the required tranches for approval for this block and candidate combo.
 	// Fails if there is no approval entry for the block under the candidate or no candidate entry
 	// under the block, or if the session is out of bounds.
@@ -985,8 +1077,8 @@ impl State {
 		};
 		let block_hash = block_entry.block_hash();
 
-		let tranche_now = self.clock.tranche_now(self.slot_duration_millis, block_entry.slot());
-		let block_tick = slot_number_to_tick(self.slot_duration_millis, block_entry.slot());
+		let timing = self.block_timing(block_entry);
+		let tranche_now = timing.tranche_at(self.clock.tick_now());
 		let no_show_duration = slot_number_to_tick(
 			self.slot_duration_millis,
 			Slot::from(u64::from(session_info.no_show_slots)),
@@ -1001,14 +1093,14 @@ impl State {
 				approval_entry,
 				candidate_entry.approvals(),
 				tranche_now,
-				block_tick,
+				timing.tranche_anchor(),
 				no_show_duration,
 				session_info.needed_approvals as _,
 			);
 
 			let status = ApprovalStatus {
 				required_tranches,
-				block_tick,
+				timing,
 				tranche_now,
 				last_no_shows: total_observed_no_shows,
 				no_show_validators,
@@ -1207,6 +1299,7 @@ where
 			MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 		)),
 		no_show_stats: NoShowStats::default(),
+		block_timings: HashMap::new(),
 	};
 
 	let mut last_finalized_height: Option<BlockNumber> = {
@@ -1939,6 +2032,11 @@ async fn handle_from_overseer<
 					Ok(block_imported_candidates) => {
 						// Schedule wakeups for all imported candidates.
 						for block_batch in block_imported_candidates {
+							state.note_block_timing(
+								block_batch.block_hash,
+								block_batch.block_number,
+								block_batch.timing,
+							);
 							gum::debug!(
 								target: LOG_TARGET,
 								block_number = ?block_batch.block_number,
@@ -1957,13 +2055,14 @@ async fn handle_from_overseer<
 									.and_then(|a| a.our_assignment().map(|a| a.tranche()));
 
 								if let Some(our_tranche) = our_tranche {
-									let tick = our_tranche as Tick + block_batch.block_tick;
+									let tick =
+										our_tranche as Tick + block_batch.timing.tranche_anchor();
 									gum::trace!(
 										target: LOG_TARGET,
 										tranche = our_tranche,
 										candidate_hash = ?c_hash,
 										block_hash = ?block_batch.block_hash,
-										block_tick = block_batch.block_tick,
+										tranche_anchor = block_batch.timing.tranche_anchor(),
 										"Scheduling first wakeup.",
 									);
 
@@ -1996,6 +2095,7 @@ async fn handle_from_overseer<
 			// accordingly.
 			wakeups.prune_finalized_wakeups(block_number);
 			state.cleanup_assignments_gathering_timestamp(block_number);
+			state.prune_block_timings(block_number);
 
 			// // `prune_finalized_wakeups` prunes all finalized block hashes. We prune spans
 			// accordingly. let hash_set =
@@ -2497,12 +2597,15 @@ fn schedule_wakeup_action(
 	block_hash: Hash,
 	block_number: BlockNumber,
 	candidate_hash: CandidateHash,
-	block_tick: Tick,
+	timing: BlockTiming,
 	tick_now: Tick,
 	required_tranches: RequiredTranches,
 ) -> Option<Action> {
-	let maybe_action = match required_tranches {
-		_ if approval_entry.is_approved() => None,
+	if approval_entry.is_approved() {
+		return None;
+	}
+	let floor_wakeup = timing.approval_floor_tick().filter(|floor| *floor > tick_now);
+	let tick = match required_tranches {
 		RequiredTranches::All => None,
 		RequiredTranches::Exact { next_no_show, last_assignment_tick, .. } => {
 			// Take the earlier of the next no show or the last assignment tick + required delay,
@@ -2511,12 +2614,6 @@ fn schedule_wakeup_action(
 				last_assignment_tick.map(|l| l + APPROVAL_DELAY).filter(|t| t > &tick_now),
 				next_no_show,
 			)
-			.map(|tick| Action::ScheduleWakeup {
-				block_hash,
-				block_number,
-				candidate_hash,
-				tick,
-			})
 		},
 		RequiredTranches::Pending { considered, next_no_show, clock_drift, .. } => {
 			// select the minimum of `next_no_show`, or the tick of the next non-empty tranche
@@ -2540,35 +2637,33 @@ fn schedule_wakeup_action(
 
 				// Apply the clock drift to these tranches.
 				min_prefer_some(next_announced, our_untriggered)
-					.map(|t| t as Tick + block_tick + clock_drift)
+					.map(|t| t as Tick + timing.tranche_anchor() + clock_drift)
 			};
 
-			min_prefer_some(next_non_empty_tranche, next_no_show).map(|tick| {
-				Action::ScheduleWakeup { block_hash, block_number, candidate_hash, tick }
-			})
+			min_prefer_some(next_non_empty_tranche, next_no_show)
 		},
 	};
+	let tick = min_prefer_some(tick, floor_wakeup);
 
-	match maybe_action {
-		Some(Action::ScheduleWakeup { ref tick, .. }) => gum::trace!(
+	match tick {
+		Some(tick) => gum::trace!(
 			target: LOG_TARGET,
 			tick,
 			?candidate_hash,
 			?block_hash,
-			block_tick,
+			?timing,
 			"Scheduling next wakeup.",
 		),
 		None => gum::trace!(
 			target: LOG_TARGET,
 			?candidate_hash,
 			?block_hash,
-			block_tick,
+			?timing,
 			"No wakeup needed.",
 		),
-		Some(_) => {}, // unreachable
 	}
 
-	maybe_action
+	tick.map(|tick| Action::ScheduleWakeup { block_hash, block_number, candidate_hash, tick })
 }
 
 async fn import_assignment<Sender>(
@@ -2746,7 +2841,7 @@ where
 					block_entry.block_hash(),
 					block_entry.block_number(),
 					*assigned_candidate_hash,
-					status.block_tick,
+					status.timing,
 					tick_now,
 					status.required_tranches,
 				));
@@ -3005,7 +3100,8 @@ where
 		// Check whether this is approved, while allowing a maximum
 		// assignment tick of `now - APPROVAL_DELAY` - that is, that
 		// all counted assignments are at least `APPROVAL_DELAY` ticks old.
-		let is_approved = check.is_approved(tick_now.saturating_sub(APPROVAL_DELAY));
+		let is_approved = check.is_approved(tick_now.saturating_sub(APPROVAL_DELAY)) &&
+			status.timing.approval_floor_tick().map_or(true, |floor| tick_now >= floor);
 		if status.last_no_shows != 0 {
 			metrics.on_observed_no_shows(status.last_no_shows);
 			gum::trace!(
@@ -3086,7 +3182,7 @@ where
 			block_hash,
 			block_number,
 			candidate_hash,
-			status.block_tick,
+			status.timing,
 			tick_now,
 			status.required_tranches,
 		));
@@ -3211,10 +3307,10 @@ async fn process_wakeup<Sender: SubsystemSender<RuntimeApiMessage>>(
 		None => return Ok(Vec::new()),
 	};
 
-	let block_tick = slot_number_to_tick(state.slot_duration_millis, block_entry.slot());
+	let timing = state.block_timing(&block_entry);
 	let no_show_duration =
 		slot_number_to_tick(state.slot_duration_millis, Slot::from(u64::from(no_show_slots)));
-	let tranche_now = state.clock.tranche_now(state.slot_duration_millis, block_entry.slot());
+	let tranche_now = timing.tranche_at(state.clock.tick_now());
 
 	gum::trace!(
 		target: LOG_TARGET,
@@ -3234,7 +3330,7 @@ async fn process_wakeup<Sender: SubsystemSender<RuntimeApiMessage>>(
 			&approval_entry,
 			candidate_entry.approvals(),
 			tranche_now,
-			block_tick,
+			timing.tranche_anchor(),
 			no_show_duration,
 			needed_approvals as _,
 		);
@@ -3925,14 +4021,14 @@ fn compute_delayed_approval_sending_tick(
 	session_info: &SessionInfo,
 	metrics: &Metrics,
 ) -> Tick {
-	let current_block_tick = slot_number_to_tick(state.slot_duration_millis, block_entry.slot());
+	let tranche_anchor = state.block_timing(block_entry).tranche_anchor();
 	let assignment_tranche = candidate_entry
 		.approval_entry(&block_entry.block_hash())
 		.and_then(|approval_entry| approval_entry.our_assignment())
 		.map(|our_assignment| our_assignment.tranche())
 		.unwrap_or_default();
 
-	let assignment_triggered_tick = current_block_tick + assignment_tranche as Tick;
+	let assignment_triggered_tick = tranche_anchor + assignment_tranche as Tick;
 
 	let no_show_duration_ticks = slot_number_to_tick(
 		state.slot_duration_millis,
