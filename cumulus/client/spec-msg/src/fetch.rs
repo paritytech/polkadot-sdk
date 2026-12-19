@@ -21,7 +21,7 @@
 
 use crate::{
 	metrics::{FetchKind, Metrics},
-	protocol::MAX_PAYLOAD_BYTES,
+	protocol::{MAX_DECODE_DEPTH, MAX_PAYLOAD_BYTES},
 	LOG_TARGET,
 };
 use codec::{DecodeLimit, Encode};
@@ -38,9 +38,6 @@ use std::{
 	collections::{BTreeMap, HashSet},
 	sync::Arc,
 };
-
-/// Decoding depth limit for responses. They hold flat vectors; this only blocks crafted nesting.
-const MAX_DECODE_DEPTH: u32 = 16;
 
 /// How a request to one of a source's peers went, for the [`Transport`] to act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
