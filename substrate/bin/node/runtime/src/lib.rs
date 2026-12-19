@@ -1891,8 +1891,6 @@ impl pallet_assets::Config<Instance1> for Runtime {
 	type MetadataDepositPerByte = MetadataDepositPerByte;
 	type ApprovalDeposit = ApprovalDeposit;
 	type StringLimit = StringLimit;
-	// The Individuality pallets put assets on hold: Coinage, Airdrop and Score take a currency
-	// with `MutateHold`, and they take it from `Assets`. Before this, `Holder` was `()`.
 	type Holder = AssetsHolder;
 	type Freezer = ();
 	type Extra = ();
