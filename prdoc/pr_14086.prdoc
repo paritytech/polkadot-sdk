@@ -1,0 +1,43 @@
+title: 'spec-msg: Integrate message fetching and lift assembly into parachain nodes'
+doc:
+- audience: Node Operator
+  description: |
+    Use `--enable-spec-msg` to archive and serve this parachain's outgoing messages.
+    Collators also fetch messages and ACKs from other parachains. Give peer chains
+    distinct chain-spec `protocolId` values.
+
+    Repeat `--spec-msg-peer <PARA_ID>=<MULTIADDR>` for each static peer. Use the para ID
+    of the chain serving the messages or ACKs and your own para ID for backfill peers.
+    Each address must end in `/p2p/<PEER_ID>`.
+
+    After warp sync or a gap in retained state, the node resumes at a finalized checkpoint
+    and fetches missing channel history and the latest ACK from peers on its own chain.
+    The archive prunes acknowledged messages at sender finality. When finalized state
+    confirms that a lane has retired, backfill stops for that lane and its frontier remains.
+
+    By default, the archive keeps roots and register history for the latest finalized block
+    and up to 45,000 blocks behind it. Use `--spec-msg-archive-pruning <BLOCKS>` to keep more.
+    Increasing the window uses more disk space and cannot restore pruned history.
+- audience: Runtime Dev
+  description: |
+    Implement `SpecMsgApi` from `cumulus-primitives-spec-messaging-protocol` to expose
+    outbound streams and consumption records to the node.
+- audience: Node Dev
+  description: |
+    Pass the messaging provider to `CollatorService::with_spec_msg`. The collator offers
+    verified messages only in the first block of each bundle. It prefers the newest included
+    sender root at the relay parent. If that root cannot prove any ready item for the sender,
+    the collator uses the newest eligible cached root that can.
+    After a restart the collator replays unfinalized consumption records.
+    Each submission checks the lifts against the relay window for that attempt.
+crates:
+- name: cumulus-client-consensus-aura
+  bump: major
+- name: cumulus-client-collator
+  bump: major
+- name: cumulus-client-spec-msg
+  bump: minor
+- name: polkadot-omni-node-lib
+  bump: major
+- name: polkadot-sdk
+  bump: minor

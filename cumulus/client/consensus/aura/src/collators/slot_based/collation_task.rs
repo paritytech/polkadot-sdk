@@ -275,12 +275,17 @@ where
 
 		// The scheduling proof, including its UMP scheduling-tail override, is applied inside
 		// `build_multi_block_collation`.
-		let (collation, block_data) = match self.collator_service.build_multi_block_collation(
-			&parent_header,
-			blocks,
-			proof,
-			scheduling_proof,
-		) {
+		let (collation, block_data) = match self
+			.collator_service
+			.build_multi_block_collation(
+				relay_parent,
+				&parent_header,
+				blocks,
+				proof,
+				scheduling_proof,
+			)
+			.await
+		{
 			Some(collation) => collation,
 			None => {
 				tracing::warn!(target: LOG_TARGET, ?relay_parent, "Unable to build collation.");
