@@ -50,6 +50,15 @@ fn create_collection<T: Config<I>, I: 'static>(
 	(collection, caller, caller_lookup)
 }
 
+/// Fund an account that is not whitelisted.
+fn funded_account<T: Config<I>, I: 'static>(name: &'static str, index: u32) -> T::AccountId {
+	let who: T::AccountId = account(name, index, SEED);
+	// Enough funds but not too much that would exceed the maximum balance.
+	let balance = DepositBalanceOf::<T, I>::max_value() / 10_000u32.into();
+	T::Currency::make_free_balance_be(&who, balance);
+	who
+}
+
 fn add_collection_metadata<T: Config<I>, I: 'static>() -> (T::AccountId, AccountIdLookupOf<T>) {
 	let caller = Collection::<T, I>::get(T::Helper::collection(0)).unwrap().owner;
 	if caller != whitelisted_caller() {
@@ -169,26 +178,6 @@ fn add_item_attribute<T: Config<I>, I: 'static>(
 	(key, caller, caller_lookup)
 }
 
-fn add_collection_attribute<T: Config<I>, I: 'static>(
-	i: u16,
-) -> (BoundedVec<u8, T::KeyLimit>, T::AccountId, AccountIdLookupOf<T>) {
-	let caller = Collection::<T, I>::get(T::Helper::collection(0)).unwrap().owner;
-	if caller != whitelisted_caller() {
-		whitelist_account!(caller);
-	}
-	let caller_lookup = T::Lookup::unlookup(caller.clone());
-	let key: BoundedVec<_, _> = make_filled_vec(i, T::KeyLimit::get() as usize).try_into().unwrap();
-	assert_ok!(Nfts::<T, I>::set_attribute(
-		SystemOrigin::Signed(caller.clone()).into(),
-		T::Helper::collection(0),
-		None,
-		AttributeNamespace::CollectionOwner,
-		key.clone(),
-		vec![0; T::ValueLimit::get() as usize].try_into().unwrap(),
-	));
-	(key, caller, caller_lookup)
-}
-
 fn assert_last_event<T: Config<I>, I: 'static>(generic_event: <T as Config<I>>::RuntimeEvent) {
 	let events = frame_system::Pallet::<T>::events();
 	let system_event: <T as frame_system::Config>::RuntimeEvent = generic_event.into();
@@ -246,28 +235,83 @@ benchmarks_instance_pallet! {
 		assert_last_event::<T, I>(Event::NextCollectionIdIncremented { next_id: Some(T::Helper::collection(1)) }.into());
 	}
 
+	// Worst case: every item metadata and every attribute left in the collection has its deposit
+	// held by a distinct account, each of them is touched by the refund.
 	destroy {
+		// Item metadatas left behind by burned items.
 		let m in 0 .. 1_000;
+		// Item configs left behind by burned items.
 		let c in 0 .. 1_000;
+		// Attributes left behind by burned items.
 		let a in 0 .. 1_000;
 
 		let (collection, caller, _) = create_collection::<T, I>();
 		add_collection_metadata::<T, I>();
 		for i in 0..m {
-			mint_item::<T, I>(i as u16);
-			add_item_metadata::<T, I>(T::Helper::item(i as u16));
-			lock_item::<T, I>(i as u16);
+			let (item, ..) = mint_item::<T, I>(i as u16);
+			// Only a pre-signed mint makes a third party pay for an item metadata, do the same
+			// here without the signature.
+			assert_ok!(Nfts::<T, I>::do_set_item_metadata(
+				Some(caller.clone()),
+				collection,
+				item,
+				vec![0; T::StringLimit::get() as usize].try_into().unwrap(),
+				Some(funded_account::<T, I>("metadata_depositor", i)),
+			));
+			// A locked metadata is kept when the item is burned, and so is the item config.
+			assert_ok!(Nfts::<T, I>::lock_item_properties(
+				SystemOrigin::Signed(caller.clone()).into(),
+				collection,
+				item,
+				true,
+				false,
+			));
 			burn_item::<T, I>(i as u16);
+			// An item metadata is never left without its item config, but they are charged
+			// separately: `m` is the count of item metadatas and `c` the count of item configs.
+			// Remove the item config by hand so that `m` measures the item metadata alone.
+			ItemConfigOf::<T, I>::remove(collection, item);
+			Collection::<T, I>::mutate(collection, |details| {
+				details.as_mut().unwrap().item_configs -= 1;
+			});
 		}
-		for i in 0..c {
+		// Not the items above: without their item config, a new mint and burn would remove the
+		// item metadata they left.
+		for i in m..m + c {
 			mint_item::<T, I>(i as u16);
 			lock_item::<T, I>(i as u16);
 			burn_item::<T, I>(i as u16);
 		}
 		for i in 0..a {
-			add_collection_attribute::<T, I>(i as u16);
+			// Attributes are kept when the item is burned.
+			let item = T::Helper::item((m + c + i) as u16);
+			let item_owner = funded_account::<T, I>("item_owner", i);
+			assert_ok!(Nfts::<T, I>::force_mint(
+				SystemOrigin::Signed(caller.clone()).into(),
+				collection,
+				item,
+				T::Lookup::unlookup(item_owner.clone()),
+				default_item_config(),
+			));
+			assert_ok!(Nfts::<T, I>::set_attribute(
+				SystemOrigin::Signed(item_owner.clone()).into(),
+				collection,
+				Some(item),
+				AttributeNamespace::ItemOwner,
+				vec![0; T::KeyLimit::get() as usize].try_into().unwrap(),
+				vec![0; T::ValueLimit::get() as usize].try_into().unwrap(),
+			));
+			assert_ok!(Nfts::<T, I>::burn(
+				SystemOrigin::Signed(item_owner).into(),
+				collection,
+				item,
+			));
 		}
 		let witness = Collection::<T, I>::get(collection).unwrap().destroy_witness();
+		assert_eq!(
+			witness,
+			DestroyWitness { item_metadatas: m, item_configs: c, attributes: a },
+		);
 	}: _(SystemOrigin::Signed(caller), collection, witness)
 	verify {
 		assert_last_event::<T, I>(Event::Destroyed { collection }.into());
@@ -681,24 +725,36 @@ benchmarks_instance_pallet! {
 		}.into());
 	}
 
+	// Worst case: every tip is paid to a distinct account that the transfer creates.
 	pay_tips {
 		let n in 0 .. T::MaxTips::get() as u32;
-		let amount = BalanceOf::<T, I>::from(100u32);
+		// The transfer of a zero amount does nothing, and an amount below the minimum balance
+		// can't create the receiver.
+		let amount = T::Currency::minimum_balance().max(1u32.into());
 		let caller: T::AccountId = whitelisted_caller();
+		T::Currency::make_free_balance_be(&caller, DepositBalanceOf::<T, I>::max_value());
 		let collection = T::Helper::collection(0);
 		let item = T::Helper::item(0);
-		let tips: BoundedVec<_, _> = vec![
-			ItemTip
-				{ collection, item, receiver: caller.clone(), amount }; n as usize
-		].try_into().unwrap();
+		// The transfer to the caller itself does nothing, the receivers must be other accounts.
+		let receivers: Vec<T::AccountId> =
+			(0..n).map(|i| account("receiver", i, SEED)).collect();
+		let tips: BoundedVec<_, _> = receivers
+			.iter()
+			.map(|receiver| ItemTip { collection, item, receiver: receiver.clone(), amount })
+			.collect::<Vec<_>>()
+			.try_into()
+			.unwrap();
 	}: _(SystemOrigin::Signed(caller.clone()), tips)
 	verify {
-		if !n.is_zero() {
+		for receiver in receivers.iter() {
+			assert_eq!(T::Currency::free_balance(receiver), amount);
+		}
+		if let Some(receiver) = receivers.last() {
 			assert_last_event::<T, I>(Event::TipSent {
 				collection,
 				item,
 				sender: caller.clone(),
-				receiver: caller.clone(),
+				receiver: receiver.clone(),
 				amount,
 			}.into());
 		}
