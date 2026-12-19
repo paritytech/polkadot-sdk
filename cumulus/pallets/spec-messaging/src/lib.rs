@@ -181,7 +181,7 @@ pub mod pallet {
 		/// Weight information for the calls and hooks.
 		type WeightInfo: WeightInfo;
 
-		/// Privileged origin for lane management, HRMP cutover and queue control.
+		/// Privileged origin for lane management and queue control.
 		/// Open or accept a lane only after the relay runtime checks the receiver's
 		/// `Requires` against the sender's `Provides`.
 		type ChannelManagementOrigin: EnsureOrigin<Self::RuntimeOrigin>;
@@ -249,13 +249,6 @@ pub mod pallet {
 		InChannelState,
 		OptionQuery,
 	>;
-
-	/// Siblings whose HRMP channel is being closed in favour of spec-msg. While a sibling is
-	/// flagged, [`SpecMsgRouter`] treats its HRMP channel as closed: new XCM goes over spec-msg,
-	/// while `XcmpQueue` keeps draining what HRMP already queued. See
-	/// [`Pallet::set_hrmp_closing`].
-	#[pallet::storage]
-	pub type HrmpClosing<T: Config> = StorageMap<_, Twox64Concat, ParaId, (), OptionQuery>;
 
 	/// Inbound queues paused through [`QueuePausedQuery`]. See
 	/// [`Pallet::pause_inbound_channel`].
@@ -653,32 +646,6 @@ pub mod pallet {
 			)?;
 			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
 			Self::deposit_event(Event::InboundChannelForceClosed { channel });
-			Ok(())
-		}
-
-		/// Route new XCM to the open spec-msg channel while HRMP drains. Wait for the sender's
-		/// XCMP queue and the relay HRMP channel to drain before requesting relay closure.
-		/// Closure drops what the relay channel still holds.
-		/// The receiver uses separate queues, so messages can execute out of order.
-		/// Clear the flag with [`Pallet::clear_hrmp_closing`] before reopening HRMP.
-		#[pallet::call_index(5)]
-		#[pallet::weight((T::WeightInfo::set_hrmp_closing(), DispatchClass::Operational))]
-		pub fn set_hrmp_closing(origin: OriginFor<T>, peer: ParaId) -> DispatchResult {
-			T::ChannelManagementOrigin::ensure_origin(origin)?;
-			let open = OutChannels::<T>::get(Self::outbound_xcm_lane(peer))
-				.is_some_and(|state| state.send_size_limit().is_some());
-			ensure!(open, Error::<T>::NotOpen);
-			HrmpClosing::<T>::insert(peer, ());
-			Ok(())
-		}
-
-		/// Clear the [`HrmpClosing`] flag for `peer`: the router prefers HRMP again whenever an
-		/// HRMP channel is open. XCM already sent over spec-msg is still delivered. Idempotent.
-		#[pallet::call_index(6)]
-		#[pallet::weight((T::WeightInfo::clear_hrmp_closing(), DispatchClass::Operational))]
-		pub fn clear_hrmp_closing(origin: OriginFor<T>, peer: ParaId) -> DispatchResult {
-			T::ChannelManagementOrigin::ensure_origin(origin)?;
-			HrmpClosing::<T>::remove(peer);
 			Ok(())
 		}
 

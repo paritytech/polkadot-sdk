@@ -39,21 +39,23 @@ doc:
     different histories. On sender force-close, `OutboundChannelForceClosed` reports the sender's
     leaf count and the last watermark it observed, or `None` before the first ACK.
 
-    Place `SpecMsgRouter` before `XcmpQueue`. HRMP keeps priority until marked as closing.
+    Place `SpecMsgRouter` before `XcmpQueue`. XCM to a sibling uses its newest spec-msg XCM lane,
+    even while an HRMP channel is open. It falls through to `XcmpQueue` only while no lane exists,
+    and fails while the lane cannot send.
     Delivery fee queries at finalized blocks use the lane's message size limit and remaining credit.
     The delivery fee is the base fee plus the byte fee. `MaxInFlight` credit, not a fee factor,
     bounds a congested channel.
-    During cutover, new sends use the open spec-msg channel and fail if it closes. Drain both
-    the sender and relay HRMP queues before requesting closure.
+    Opening the lane moves new XCM off HRMP, which can stay open. To close HRMP, first drain both
+    the sender and relay HRMP queues.
 
     Handle `AggregateMessageOrigin::SpecMsg(InboundQueueId)` in exhaustive matches on Cumulus and
     bridge-hub queue origins. All inbound lanes from a sender in one domain share a queue and
     execute XCM with the sender's sibling origin. After offboarding, queued XCM on a paused
     queue stays pending until governance calls `resume_inbound_channel` for that sender and domain.
 
-    Set `ChannelManagementOrigin` to a privileged origin for lane management, HRMP cutover
-    and queue control. Accepting a lane creates state without a deposit. Open or accept a lane
-    only after the relay runtime checks the receiver's `Requires` against the sender's `Provides`.
+    Set `ChannelManagementOrigin` to a privileged origin for lane management and queue control.
+    Accepting a lane creates state without a deposit. Open or accept a lane only after the relay
+    runtime checks the receiver's `Requires` against the sender's `Provides`.
 
     For sibling XCM benchmarks, use the pallet as the `ToParachainDeliveryHelper` setup type,
     the router's `Price` as `PriceForDelivery`, and a destination with HRMP closed.

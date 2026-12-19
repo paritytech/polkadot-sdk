@@ -18,13 +18,12 @@
 //! SCALE-encoded `VersionedXcm`. [`EnqueueToXcmQueue`] uses one queue per sender and domain.
 
 use crate::{
-	BlockStreamsRoot, Config, Error, HrmpClosing, OnSpecMsgData, OutChannels, OutboundMessages,
-	Pallet, WeightInfo,
+	BlockStreamsRoot, Config, Error, OnSpecMsgData, OutChannels, OutboundMessages, Pallet,
+	WeightInfo,
 };
 use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};
 use core::marker::PhantomData;
-use cumulus_primitives_core::{ChannelStatus, GetChannelInfo};
 use cumulus_primitives_spec_messaging::{InboundQueueId, StreamId};
 use cumulus_primitives_spec_messaging_protocol::{ChannelMessage, OutChannelId};
 use frame_support::{
@@ -99,9 +98,13 @@ impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crat
 /// XCM sender to sibling parachains over Speculative Messaging. Place it **before** `XcmpQueue`,
 /// which accepts any sibling.
 ///
-/// - HRMP wins while a channel exists (`Full` included), unless the sibling is [`HrmpClosing`].
-/// - Otherwise the XCM goes over the spec-msg XCM channel if it is open, else falls through.
-/// - During HRMP cutover, a closed spec-msg channel refuses new sends so HRMP can drain.
+/// - The XCM goes over the newest spec-msg XCM lane, even if HRMP is open too, and falls through
+///   only while that lane has no state: none was opened, or the last one retired. A lane that
+///   cannot send yet or any more refuses, so XCM never moves to HRMP in mid-stream.
+/// - Opening a lane moves new XCM off HRMP. Close HRMP, if at all, only once the sender's
+///   `XcmpQueue` and the relay channel have drained: closure drops what the relay channel still
+///   holds. The receiver queues each transport separately, so XCM sent before and after the switch
+///   can execute out of order.
 /// - An open channel without capacity is a hard [`SendError::Transport`]: falling through would
 ///   lose the XCM in `XcmpQueue`.
 /// - `Price` is usually `ExponentialPrice` over [`Pallet`], which charges the base and byte fees.
@@ -111,20 +114,16 @@ impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crat
 ///   check: the queue already metered the XCM, and a refused send would trap its assets. The
 ///   block's send caps still bound it.
 ///
-/// `ChannelInfo` is usually `ParachainSystem`, `VersionWrapper` usually `PolkadotXcm` (same
-/// destination `Location` as HRMP, so negotiated versions carry over).
-pub struct SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>(
-	PhantomData<(T, ChannelInfo, VersionWrapper, Price)>,
-);
+/// `VersionWrapper` is usually `PolkadotXcm` (same destination `Location` as HRMP, so negotiated
+/// versions carry over).
+pub struct SpecMsgRouter<T, VersionWrapper, Price>(PhantomData<(T, VersionWrapper, Price)>);
 
 /// Only the router can construct a ticket for delivery.
 pub struct DeliveryTicket(OutChannelId, Vec<u8>, Option<XcmHash>);
 
-impl<T, ChannelInfo, VersionWrapper, Price> SendXcm
-	for SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>
+impl<T, VersionWrapper, Price> SendXcm for SpecMsgRouter<T, VersionWrapper, Price>
 where
 	T: Config,
-	ChannelInfo: GetChannelInfo,
 	VersionWrapper: WrapVersion,
 	Price: PriceForMessageDelivery<Id = ParaId>,
 {
@@ -142,22 +141,13 @@ where
 				return Err(SendError::NotApplicable);
 			},
 		};
-		let closing = HrmpClosing::<T>::contains_key(id);
-		let hrmp_open =
-			!closing && !matches!(ChannelInfo::get_channel_status(id), ChannelStatus::Closed);
-		if hrmp_open {
-			*dest = Some(d);
-			return Err(SendError::NotApplicable);
-		}
 		let channel = Pallet::<T>::outbound_xcm_lane(id);
-		let spec_msg_open =
-			OutChannels::<T>::get(channel).is_some_and(|state| state.send_size_limit().is_some());
-		if closing && !spec_msg_open {
-			return Err(SendError::Transport("spec-msg XCM channel is closed during HRMP cutover"));
-		}
-		if !spec_msg_open {
+		let Some(state) = OutChannels::<T>::get(channel) else {
 			*dest = Some(d);
 			return Err(SendError::NotApplicable);
+		};
+		if state.send_size_limit().is_none() {
+			return Err(SendError::Transport("spec-msg XCM channel is not open"));
 		}
 
 		let xcm = msg.take().ok_or(SendError::MissingArgument)?;
@@ -257,8 +247,8 @@ fn send_class<T: Config>() -> DispatchClass {
 
 /// The dry-run APIs' view of this block's XCM sends: the XCM channels' `Data` leaves, decoded back
 /// to the `VersionedXcm`s the router sent, keyed by destination. Mirrors `XcmpQueue`.
-impl<T: Config, ChannelInfo, VersionWrapper, Price> InspectMessageQueues
-	for SpecMsgRouter<T, ChannelInfo, VersionWrapper, Price>
+impl<T: Config, VersionWrapper, Price> InspectMessageQueues
+	for SpecMsgRouter<T, VersionWrapper, Price>
 {
 	fn clear_messages() {
 		// Earlier sends still count against channel credit after their payloads are cleared.

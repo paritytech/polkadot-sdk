@@ -458,7 +458,6 @@ pub type XcmRouter = WithUniqueTopic<(
 	// Must precede `XcmpQueue`, which accepts any sibling destination.
 	cumulus_pallet_spec_messaging::SpecMsgRouter<
 		Runtime,
-		ParachainSystem,
 		PolkadotXcm,
 		ExponentialPrice<FeeAssetId, BaseDeliveryFee, TransactionByteFee, crate::SpecMessaging>,
 	>,

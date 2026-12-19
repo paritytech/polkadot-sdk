@@ -2565,6 +2565,14 @@ mod xcm_layer {
 		opened(SpecMessaging::outbound_xcm_lane(out_channel().recipient), 1024);
 	}
 
+	/// The newest lane has state but cannot send, so the router refuses.
+	fn refuses_not_open() {
+		assert_eq!(
+			send_xcm::<Router>(sibling(), xcm()),
+			Err(SendError::Transport("spec-msg XCM channel is not open"))
+		);
+	}
+
 	/// `validate` declined: it says `NotApplicable` and hands both arguments back.
 	fn declines(dest: Location) {
 		let (mut d, mut m) = (Some(dest.clone()), Some(xcm()));
@@ -2709,29 +2717,6 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn hrmp_closing_needs_an_open_xcm_channel() {
-		new_test_ext().execute_with(|| {
-			let peer = out_channel().recipient;
-			assert_err!(
-				SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), peer),
-				Error::<Test>::NotOpen
-			);
-			open_xcm_channel();
-			assert!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::signed(1), peer).is_err());
-
-			// Setting and clearing are idempotent.
-			for _ in 0..2 {
-				assert_ok!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), peer));
-				assert!(HrmpClosing::<Test>::contains_key(peer));
-			}
-			for _ in 0..2 {
-				assert_ok!(SpecMessaging::clear_hrmp_closing(RuntimeOrigin::root(), peer));
-				assert!(!HrmpClosing::<Test>::contains_key(peer));
-			}
-		});
-	}
-
-	#[test]
 	fn pausing_a_sender_and_domain_covers_all_its_lanes() {
 		use frame_support::traits::QueuePausedQuery;
 		new_test_ext().execute_with(|| {
@@ -2782,23 +2767,12 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn hrmp_wins_while_it_exists() {
-		new_test_ext().execute_with(|| {
-			open_xcm_channel();
-			for state in [HrmpChannel::Ready, HrmpChannel::Full] {
-				HrmpState::set(state);
-				declines(sibling());
-			}
-		});
-	}
-
-	#[test]
-	fn without_an_open_spec_msg_channel_it_falls_through() {
+	fn a_lane_that_cannot_send_refuses_instead_of_falling_through() {
 		new_test_ext().execute_with(|| {
 			declines(sibling());
 			// Wanted, but the peer has not accepted yet.
 			want_open(SpecMessaging::outbound_xcm_lane(out_channel().recipient));
-			declines(sibling());
+			refuses_not_open();
 		});
 	}
 
@@ -2837,16 +2811,16 @@ mod xcm_layer {
 			);
 
 			// Opening lane 1 closes lane 0 and moves the router to lane 1; until B's `Open`
-			// arrives on lane 1, the router declines sends instead of writing to lane 0.
+			// arrives on lane 1, the router refuses sends instead of writing to lane 0 or HRMP.
 			assert_ok!(SpecMessaging::open_channel(root, first.recipient, 0, 1));
 			assert_eq!(SpecMessaging::outbound_xcm_lane(first.recipient), next);
 			let mut expected = vec![encoded; window as usize];
 			expected.push(ChannelMessage::Close.encode());
 			assert_eq!(sent_on(first.data_stream()), expected);
-			declines(sibling());
+			refuses_not_open();
 
 			roll_one_block();
-			declines(sibling());
+			refuses_not_open();
 			assert_ok!(SpecMessaging::enact_messages(
 				RuntimeOrigin::none(),
 				registers(
@@ -3067,31 +3041,15 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn a_closing_hrmp_channel_diverts_new_xcm_to_spec_msg() {
+	fn an_open_xcm_channel_wins_over_hrmp_and_a_retired_one_falls_back() {
 		new_test_ext().execute_with(|| {
 			let peer = out_channel().recipient;
-			open_xcm_channel();
 			HrmpState::set(HrmpChannel::Ready);
 			declines(sibling());
-
-			// Flagged: HRMP only drains, new XCM goes over spec-msg.
-			assert_ok!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), peer));
+			open_xcm_channel();
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			assert_eq!(Router::get_messages().len(), 1);
 
-			// Cleared (a rollback): HRMP wins again.
-			assert_ok!(SpecMessaging::clear_hrmp_closing(RuntimeOrigin::root(), peer));
-			declines(sibling());
-		});
-	}
-
-	#[test]
-	fn closing_spec_msg_during_cutover_refuses_new_sends_until_rollback() {
-		new_test_ext().execute_with(|| {
-			let peer = out_channel().recipient;
-			HrmpState::set(HrmpChannel::Ready);
-			open_xcm_channel();
-			assert_ok!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), peer));
 			let channel = SpecMessaging::outbound_xcm_lane(peer);
 			assert_ok!(SpecMessaging::close_channel(
 				RuntimeOrigin::root(),
@@ -3099,12 +3057,9 @@ mod xcm_layer {
 				channel.domain,
 				channel.num
 			));
-			assert_eq!(
-				send_xcm::<Router>(sibling(), xcm()),
-				Err(SendError::Transport("spec-msg XCM channel is closed during HRMP cutover"))
-			);
-
-			assert_ok!(SpecMessaging::clear_hrmp_closing(RuntimeOrigin::root(), peer));
+			refuses_not_open();
+			// Retired once the peer acknowledges the close.
+			OutChannels::<Test>::remove(channel);
 			declines(sibling());
 		});
 	}
@@ -3455,8 +3410,6 @@ fn offboarding_keeps_xcm_paused_until_resumed_and_allows_other_queues_to_drain()
 		let third = message(b.sender, 3);
 		accept(a);
 		accept(b);
-		HrmpClosing::<Test>::insert(a.sender, ());
-		HrmpClosing::<Test>::insert(b.sender, ());
 		assert_ok!(SpecMessaging::enact_messages(
 			RuntimeOrigin::none(),
 			channel_item(a, vec![data(&first)])
@@ -3471,14 +3424,11 @@ fn offboarding_keeps_xcm_paused_until_resumed_and_allows_other_queues_to_drain()
 			a.domain,
 			a.num
 		));
-		assert_ok!(SpecMessaging::clear_hrmp_closing(RuntimeOrigin::root(), a.sender));
 		assert_eq!(
 			published_registers(a),
 			[Register { up_to: MessagePosition(1), status: RegisterStatus::Closed }]
 		);
 		assert!(!InChannels::<Test>::contains_key(a.queue(), a.num.to_be_bytes()));
-		assert!(!HrmpClosing::<Test>::contains_key(a.sender));
-		assert!(HrmpClosing::<Test>::contains_key(b.sender));
 		assert_eq!(MessageQueue::footprint(origin_a.clone()).ready_pages, 1);
 		roll_one_block();
 		assert_ok!(SpecMessaging::enact_messages(
