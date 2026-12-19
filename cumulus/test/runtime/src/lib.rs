@@ -53,7 +53,7 @@ define_flavors!(consts wasm);
 // A few exports that help ease life for downstream crates.
 pub use frame_support::{
 	construct_runtime,
-	dispatch::DispatchClass,
+	dispatch::{CachedCall, CachedCallValidator, DispatchClass},
 	genesis_builder_helper::{build_state, get_preset},
 	parameter_types,
 	traits::{ConstU8, Randomness},
@@ -472,18 +472,18 @@ pub type TxExtension = cumulus_pallet_parachain_system::block_weight::DynamicMax
 
 /// Unchecked extrinsic type as expected by this runtime.
 pub type UncheckedExtrinsic =
-	generic::UncheckedExtrinsic<Address, RuntimeCall, Signature, TxExtension>;
+	generic::UncheckedExtrinsic<Address, CachedCall<RuntimeCall>, Signature, TxExtension>;
 /// Executive: handles dispatch to the various modules.
 pub type Executive = frame_executive::Executive<
 	Runtime,
 	Block,
 	frame_system::ChainContext<Runtime>,
-	Runtime,
+	CachedCallValidator<Runtime>,
 	AllPalletsWithSystem,
 >;
 
 /// The payload being signed in transactions.
-pub type SignedPayload = generic::SignedPayload<RuntimeCall, TxExtension>;
+pub type SignedPayload = generic::SignedPayload<CachedCall<RuntimeCall>, TxExtension>;
 
 /// Migration to verify that runtime upgrade hooks are working correctly.
 ///

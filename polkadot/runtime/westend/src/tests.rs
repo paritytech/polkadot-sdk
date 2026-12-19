@@ -76,9 +76,10 @@ fn inherent_overhead_size_is_enough() {
 		disputes: vec![],
 		parent_header: Header::new(0, H256::zero(), H256::zero(), H256::zero(), Default::default()),
 	};
-	let enter = UncheckedExtrinsic::new_bare(RuntimeCall::ParaInherent(
-		parachains_paras_inherent::Call::enter { data: data.clone() },
-	));
+	let enter = UncheckedExtrinsic::new_bare(
+		RuntimeCall::ParaInherent(parachains_paras_inherent::Call::enter { data: data.clone() })
+			.into(),
+	);
 	// Version byte, pallet and call index.
 	let fixed = enter.preamble.encoded_size() + enter.function.encoded_size() - data.encoded_size();
 	// Plus the length prefixes of the extrinsic and the 3 `Vec`.
@@ -272,7 +273,12 @@ fn construct_extrinsic(sender: Sr25519Keyring, call: RuntimeCall) -> UncheckedEx
 	);
 	let payload = sp_runtime::generic::SignedPayload::new(call.clone(), tx_ext.clone()).unwrap();
 	let signature = payload.using_encoded(|e| sender.sign(e));
-	UncheckedExtrinsic::new_signed(call, account_id.into(), Signature::Sr25519(signature), tx_ext)
+	UncheckedExtrinsic::new_signed(
+		call.into(),
+		account_id.into(),
+		Signature::Sr25519(signature),
+		tx_ext,
+	)
 }
 
 #[test]

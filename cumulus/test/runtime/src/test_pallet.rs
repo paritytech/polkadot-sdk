@@ -425,10 +425,11 @@ pub mod pallet {
 		}
 	}
 
-	impl<T: Config> TransactionExtension<T::RuntimeCall> for TestTransactionExtension<T>
+	impl<T, OuterCall> TransactionExtension<OuterCall> for TestTransactionExtension<T>
 	where
 		T: Config + Send + Sync,
-		T::RuntimeCall: IsSubType<Call<T>> + Dispatchable<Info = DispatchInfo>,
+		OuterCall: IsSubType<Call<T>>
+			+ Dispatchable<RuntimeOrigin = T::RuntimeOrigin, Info = DispatchInfo>,
 	{
 		const IDENTIFIER: &'static str = "TestTransactionExtension";
 		type Implicit = ();
@@ -438,13 +439,13 @@ pub mod pallet {
 		fn validate(
 			&self,
 			origin: T::RuntimeOrigin,
-			call: &T::RuntimeCall,
+			call: &OuterCall,
 			_info: &DispatchInfo,
 			_len: usize,
 			_self_implicit: Self::Implicit,
 			_inherited_implication: &impl Implication,
 			_: TransactionSource,
-		) -> ValidateResult<Self::Val, T::RuntimeCall> {
+		) -> ValidateResult<Self::Val, OuterCall> {
 			if let Some(call) = call.is_sub_type() {
 				match call {
 					Call::use_more_weight_than_announced { must_be_first_block_in_core } => {
@@ -486,14 +487,14 @@ pub mod pallet {
 			self,
 			val: Self::Val,
 			_origin: &T::RuntimeOrigin,
-			_call: &T::RuntimeCall,
+			_call: &OuterCall,
 			_info: &DispatchInfo,
 			_len: usize,
 		) -> Result<Self::Pre, TransactionValidityError> {
 			Ok(val)
 		}
 
-		fn weight(&self, _: &T::RuntimeCall) -> Weight {
+		fn weight(&self, _: &OuterCall) -> Weight {
 			Weight::zero()
 		}
 	}

@@ -322,7 +322,8 @@ impl<'a> Iterator for BlockContentIterator<'a> {
 					BlockType::Noop => {
 						RuntimeCall::System(SystemCall::remark { remark: Vec::new() })
 					},
-				},
+				}
+				.into(),
 			},
 			self.runtime_version.spec_version,
 			self.runtime_version.transaction_version,

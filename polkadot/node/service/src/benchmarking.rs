@@ -160,6 +160,9 @@ fn westend_sign_call(
 	)
 		.into();
 
+	// The extrinsic holds the call in a `CachedCall`.
+	let call: <runtime::UncheckedExtrinsic as sp_runtime::traits::ExtrinsicCall>::Call =
+		call.into();
 	let payload = runtime::SignedPayload::from_raw(
 		call.clone(),
 		tx_ext.clone(),
@@ -219,6 +222,9 @@ fn rococo_sign_call(
 	)
 		.into();
 
+	// The extrinsic holds the call in a `CachedCall`.
+	let call: <runtime::UncheckedExtrinsic as sp_runtime::traits::ExtrinsicCall>::Call =
+		call.into();
 	let payload = runtime::SignedPayload::from_raw(
 		call.clone(),
 		tx_ext.clone(),
