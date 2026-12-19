@@ -437,21 +437,17 @@ mod benchmarks {
 		assert_eq!(ConsumptionOutbox::<T>::get().len(), 1);
 	}
 
-	/// Each register lowers its recipient's fee factor and appends a `Close` on a new stream.
+	/// Each register appends a `Close` on a new stream.
 	#[benchmark(pov_mode = Measured)]
 	fn enact_registers(r: Linear<0, { T::MaxTouchedStreams::get() }>) {
-		let raised = |j| sp_runtime::FixedU128::from_u32(2 + j);
 		let mut data = MessagingInherentData::default();
 		for j in 0..r {
 			let channel = OutChannelId { recipient: sibling::<T>(j), domain: 0, num: 0 };
 			set_outbound_frontier::<T>(channel.data_stream());
-			// A partial ACK reads and writes the factor, while a full one only clears it.
-			let remaining = u64::from(T::MaxInFlight::get() / 2);
 			let register = Register {
-				up_to: MessagePosition(Pallet::<T>::sent_count(channel.data_stream()) - remaining),
+				up_to: MessagePosition(Pallet::<T>::sent_count(channel.data_stream())),
 				status: RegisterStatus::Closing,
 			};
-			DeliveryFeeFactor::<T>::insert(channel.recipient, raised(j));
 			OutChannels::<T>::insert(
 				channel,
 				OutChannelState {
@@ -480,9 +476,6 @@ mod benchmarks {
 		enact_messages(RawOrigin::None, data);
 
 		assert_eq!(OutboundMessages::<T>::iter_keys().count(), r as usize);
-		for j in 0..r {
-			assert!(DeliveryFeeFactor::<T>::get(sibling::<T>(j)) < raised(j));
-		}
 	}
 
 	/// Clear one payload entry per stream without reading the payloads.

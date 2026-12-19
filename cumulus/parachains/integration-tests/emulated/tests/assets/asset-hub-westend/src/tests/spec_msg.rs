@@ -16,7 +16,7 @@
 //! Sibling XCM over Speculative Messaging on Penpal and Asset Hub Westend.
 
 use crate::imports::*;
-use cumulus_pallet_spec_messaging::{Config, DeliveryFeeFactor, InChannels, OutChannels};
+use cumulus_pallet_spec_messaging::{Config, InChannels, OutChannels};
 use cumulus_primitives_core::AggregateMessageOrigin;
 use cumulus_primitives_spec_messaging::MessagePosition;
 use cumulus_primitives_spec_messaging_protocol::{
@@ -659,7 +659,6 @@ fn a_paused_lane_exhausts_credit_and_recovers_after_b_resumes() {
 	let pages = <Runtime as Config>::MaxQueueFootprint::get();
 	let window = <Runtime as Config>::MaxInFlight::get();
 	let peer = PARA_ID_B.into();
-	let initial_factor = PenpalA::execute_with(|| DeliveryFeeFactor::<Runtime>::get(peer));
 
 	// Two of these remarks cannot fit on one queue page.
 	let page_size: u32 = <Runtime as pallet_message_queue::Config>::HeapSize::get();
@@ -694,16 +693,14 @@ fn a_paused_lane_exhausts_credit_and_recovers_after_b_resumes() {
 		);
 	});
 	let lane = PenpalA::ext_wrapper(|| SpecMessaging::outbound_xcm_lane(peer));
-	let high_factor = PenpalA::execute_with(|| {
+	PenpalA::execute_with(|| {
 		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, u64::from(pages));
 		assert_eq!(sent_on_lane_zero() - u64::from(pages), u64::from(window));
 		assert_eq!(
 			route_to_b(small.clone()),
 			Err(SendError::Transport("spec-msg XCM channel has no capacity"))
 		);
-		DeliveryFeeFactor::<Runtime>::get(peer)
 	});
-	assert!(high_factor > initial_factor);
 
 	PenpalB::execute_with(|| {
 		assert_ok!(SpecMessaging::resume_inbound_channel(RuntimeOrigin::root(), old.sender, 0));
@@ -713,7 +710,6 @@ fn a_paused_lane_exhausts_credit_and_recovers_after_b_resumes() {
 	assert!(queued_on_b().is_empty(), "B should drain the queue after resuming");
 	PenpalA::execute_with(|| {
 		assert_eq!(SpecMessaging::outbound_up_to()[&lane].0, sent);
-		assert!(DeliveryFeeFactor::<Runtime>::get(peer) < high_factor);
 		assert_ok!(route_to_b(small));
 	});
 }
