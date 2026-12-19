@@ -2590,14 +2590,8 @@ mod xcm_layer {
 				Enqueued::get(),
 				vec![(ch.queue(), b"xcm-1".to_vec()), (ch.queue(), b"xcm-2".to_vec())]
 			);
-			System::assert_last_event(
-				Event::<Test>::MessageConsumed {
-					source: ch.sender,
-					stream: stream(ch.num),
-					position: MessagePosition(2),
-				}
-				.into(),
-			);
+			let lane = InChannels::<Test>::get(ch.queue(), ch.num.to_be_bytes()).unwrap();
+			assert_eq!((lane.status, lane.frontier.leaf_count()), (InboundStatus::Closed, 3));
 		});
 	}
 

@@ -306,8 +306,6 @@ pub mod pallet {
 		InboundChannelClosed { channel: InChannelId },
 		/// An ack register was published at block end.
 		RegisterPublished { channel: InChannelId, up_to: MessagePosition, status: RegisterStatus },
-		/// A message was consumed in order.
-		MessageConsumed { source: ParaId, stream: StreamId, position: MessagePosition },
 		/// The receiver abandoned the lane's unconsumed tail.
 		InboundChannelForceClosed { channel: InChannelId },
 		/// The receiver raised an open inbound lane's `max_message_size`.
@@ -1116,9 +1114,8 @@ impl codec::Decode for EncodedLen {
 }
 
 struct AdmittedChannelItem {
-	/// The frontier before the item: its root and leaf count.
+	/// The frontier root before the item.
 	start: MmrRoot,
-	start_leaf_count: u64,
 	/// The channel state after the admitted prefix.
 	state: InChannelState,
 	accepted_len: usize,
@@ -1434,7 +1431,6 @@ impl<T: Config> Pallet<T> {
 		// One message adds at most one page.
 		let data_room = (T::MaxQueueFootprint::get() - ready_pages) as usize;
 		let start = state.frontier.root();
-		let start_leaf_count = state.frontier.leaf_count();
 		let max_item_msgs = T::MaxInboundMessagesPerItem::get() as usize;
 
 		let max_size = state.max_message_size.min(MaxInboundLeafSize::<T>::get());
@@ -1481,7 +1477,7 @@ impl<T: Config> Pallet<T> {
 			}
 		}
 
-		Some(AdmittedChannelItem { start, start_leaf_count, state, accepted_len, data_messages })
+		Some(AdmittedChannelItem { start, state, accepted_len, data_messages })
 	}
 
 	fn sent_count(stream: StreamId) -> u64 {
@@ -1543,14 +1539,6 @@ impl<T: Config> Pallet<T> {
 		}
 
 		let foreign_stream = channel_id.sender_data_stream(T::SelfParaId::get());
-		for position in admitted.start_leaf_count..admitted.state.frontier.leaf_count() {
-			Self::deposit_event(Event::MessageConsumed {
-				source: channel_id.sender,
-				stream: foreign_stream.1,
-				position: MessagePosition(position),
-			});
-		}
-
 		InChannels::<T>::insert(queue, channel_id.num.to_be_bytes(), &admitted.state);
 		ConsumptionOutbox::<T>::append((
 			channel_id.sender,
