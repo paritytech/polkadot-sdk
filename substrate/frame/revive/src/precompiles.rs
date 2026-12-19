@@ -161,6 +161,42 @@ impl Error {
 	}
 }
 
+/// What a function of a pre-compile does, as declared by [`Precompile::call_kind`].
+///
+/// The pallet rejects a call that its kind does not allow in the calling context. This happens
+/// after the input is decoded and before any code of the pre-compile runs.
+pub enum CallKind {
+	/// The function does not change state.
+	///
+	/// This is the only kind that can be called in a read-only context, for example behind a
+	/// `STATICCALL`.
+	ReadOnly,
+	/// The function changes state in a way a contract on Ethereum can do it as well.
+	///
+	/// An example is a token transfer from the caller, as an ERC-20 contract performs it. A call
+	/// in a read-only context fails with [`crate::Error::StateChangeDenied`].
+	Mutating,
+	/// The function changes state in a way a contract on Ethereum cannot.
+	///
+	/// Examples are spending native balance of the caller that is not attached to the call as
+	/// value, or dispatching a runtime call with the caller as origin. The pallet currently
+	/// applies the same rule as for [`Self::Mutating`].
+	NonEthSemantics,
+}
+
+impl CallKind {
+	/// Fails if a function of this kind must not be called in the context of `env`.
+	fn ensure_allowed<E: Ext>(self, env: &E) -> Result<(), Error> {
+		match self {
+			Self::ReadOnly => Ok(()),
+			Self::Mutating | Self::NonEthSemantics if env.is_read_only() => {
+				Err(CrateError::<E::T>::StateChangeDenied.into())
+			},
+			Self::Mutating | Self::NonEthSemantics => Ok(()),
+		}
+	}
+}
+
 /// Type that can be implemented in other crates to extend the list of pre-compiles.
 ///
 /// Only implement exactly one function. Either `call` or `call_with_info`.
@@ -223,6 +259,17 @@ pub trait Precompile {
 	/// unlocks.
 	const HAS_CONTRACT_INFO: bool;
 
+	/// Declares what the function selected by `input` does.
+	///
+	/// The pallet checks the returned kind against the calling context before it calls `call` or
+	/// `call_with_info`. Only a [`CallKind::ReadOnly`] function runs in a read-only context. The
+	/// pre-compile does not check for a read-only context itself.
+	///
+	/// This is a method and not an associated constant because only a `match` on the interface
+	/// is checked for completeness by the compiler. Implement it as a `match` without a wildcard
+	/// arm, so that a function added to the interface does not compile until it is classified.
+	fn call_kind(input: &Self::Interface) -> CallKind;
+
 	/// Entry point for your pre-compile when `HAS_CONTRACT_INFO = false`.
 	#[allow(unused_variables)]
 	fn call(
@@ -256,6 +303,9 @@ pub(crate) trait BuiltinPrecompile {
 	const MATCHER: BuiltinAddressMatcher;
 	const HAS_CONTRACT_INFO: bool;
 	const CODE: &[u8] = &EVM_REVERT;
+
+	/// See [`Precompile::call_kind`].
+	fn call_kind(input: &Self::Interface) -> CallKind;
 
 	fn call(
 		_address: &[u8; 20],
@@ -366,6 +416,10 @@ impl<P: Precompile> BuiltinPrecompile for P {
 	const MATCHER: BuiltinAddressMatcher = P::MATCHER.into_builtin();
 	const HAS_CONTRACT_INFO: bool = P::HAS_CONTRACT_INFO;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		Self::call_kind(input)
+	}
+
 	fn call(
 		address: &[u8; 20],
 		input: &Self::Interface,
@@ -396,7 +450,9 @@ impl<P: BuiltinPrecompile> PrimitivePrecompile for P {
 	) -> Result<Vec<u8>, Error> {
 		log::trace!(target: crate::LOG_TARGET, "pre-compile call at {:?} with {:x?}", address, input);
 		let call = decode_input::<<Self as BuiltinPrecompile>::Interface>(&input)?;
-		let res = <Self as BuiltinPrecompile>::call(address, &call, env);
+		let res = <Self as BuiltinPrecompile>::call_kind(&call)
+			.ensure_allowed(env)
+			.and_then(|()| <Self as BuiltinPrecompile>::call(address, &call, env));
 		log::trace!(target: crate::LOG_TARGET, "pre-compile call at {:?} result: {:x?}", address, res);
 		res
 	}
@@ -408,7 +464,9 @@ impl<P: BuiltinPrecompile> PrimitivePrecompile for P {
 	) -> Result<Vec<u8>, Error> {
 		log::trace!(target: crate::LOG_TARGET, "pre-compile call_with_info at {:?} with {:x?}", address, input);
 		let call = decode_input::<<Self as BuiltinPrecompile>::Interface>(&input)?;
-		let res = <Self as BuiltinPrecompile>::call_with_info(address, &call, env);
+		let res = <Self as BuiltinPrecompile>::call_kind(&call)
+			.ensure_allowed(env)
+			.and_then(|()| <Self as BuiltinPrecompile>::call_with_info(address, &call, env));
 		log::trace!(target: crate::LOG_TARGET, "pre-compile call_with_info at {:?} result: {:x?}", address, res);
 		res
 	}
@@ -633,6 +691,7 @@ pub mod run {
 	/// Convenience function to run pre-compiles for testing or benchmarking purposes.
 	///
 	/// Use [`CallSetup`] to create an appropriate environment to pass as the `ext` parameter.
+	/// The [`CallKind`] of `input` is checked against `ext` as for a call by a contract.
 	/// Panics in case the `MATCHER` of `P` does not match the passed `address`.
 	pub fn precompile<P, E>(
 		ext: &mut E,
@@ -644,6 +703,7 @@ pub mod run {
 		E: ExtWithInfo,
 	{
 		assert!(P::MATCHER.into_builtin().matches(address));
+		P::call_kind(input).ensure_allowed(ext)?;
 		if P::HAS_CONTRACT_INFO {
 			P::call_with_info(address, input, ext)
 		} else {

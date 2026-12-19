@@ -1,0 +1,54 @@
+title: 'pallet-revive: explicit precompile permissions'
+doc:
+- audience:
+  - Runtime Dev
+  - Runtime User
+  description: |-
+    Each function of a precompile now declares what it does, and the pallet enforces read-only contexts from that declaration in one place.
+
+    ## What changes
+
+    - New `pallet_revive::precompiles::CallKind` with the variants `ReadOnly`, `Mutating` and `NonEthSemantics`.
+    - New required method `Precompile::call_kind(input) -> CallKind`.
+    - The pallet checks the kind after it decoded the input and before it calls `call` or `call_with_info`. Only a `ReadOnly` function runs in a read-only context, for example behind a `STATICCALL`. Every other function fails there with `StateChangeDenied`.
+    - `NonEthSemantics` marks a function that changes state in a way a contract on Ethereum cannot, for example by spending native balance of the caller that is not attached to the call as value, or by dispatching a runtime call with the caller as origin. For now the pallet treats it like `Mutating`.
+    - All precompiles in this repository are classified and their own read-only checks are removed. Classified as `NonEthSemantics`: System `terminate` and `burn`, XCM `send` and `execute`, AssetConversion `swapExactTokensForTokens`, `swapTokensForExactTokens`, `createPool`, `addLiquidity` and `removeLiquidity`, Vesting `vestedTransfer`.
+
+    ## Porting a precompile
+
+    Every implementation of `Precompile` has to add `call_kind`. It does not compile otherwise.
+
+    1. Implement `call_kind` as a `match` on the interface without a wildcard arm. A function that is added to the interface later then does not compile until it is classified. This is why it is a method and not an associated constant.
+    2. Use `ReadOnly` only for a function that changes no state. Use `NonEthSemantics` as described above and `Mutating` for every other state change.
+    3. Remove the precompile's own check of `env.is_read_only()`. Keep `env.ensure_not_stipend_limited()` and any rule about delegate calls. The pallet does not enforce those.
+
+    ```rust
+    fn call_kind(input: &Self::Interface) -> CallKind {
+        match input {
+            IMyCalls::get(_) => CallKind::ReadOnly,
+            IMyCalls::set(_) => CallKind::Mutating,
+        }
+    }
+    ```
+
+    ## Behaviour
+
+    The same calls succeed and fail as before. The check now runs before any code of the precompile, so in a read-only context it takes precedence when a call fails for a second reason as well:
+
+    - ERC-20, XCM and AssetConversion: a state changing function that is reached by delegate call reports `StateChangeDenied` instead of `PrecompileDelegateDenied` in traces. The calling contract sees a failed call without return data in both cases.
+    - Storage: `clearStorage` and `takeStorage`, called without a delegate call, fail without return data. Before they reverted with `Storage precompile can only be called via delegate call`.
+    - ERC-20: a state changing function at a foreign asset address that maps to no asset fails without return data. Before it reverted with `Invalid foreign asset id`.
+    - Vesting: `vest`, `vestOther` and `vestedTransfer` no longer charge the weight of the dispatch before they fail.
+
+    Runtimes that only configure the precompiles of this repository need no change. No migration is needed and no weights are regenerated.
+crates:
+- name: pallet-xcm-precompiles
+  bump: major
+- name: pallet-asset-conversion-precompiles
+  bump: major
+- name: pallet-assets-precompiles
+  bump: major
+- name: pallet-revive
+  bump: major
+- name: pallet-vesting-precompiles
+  bump: major

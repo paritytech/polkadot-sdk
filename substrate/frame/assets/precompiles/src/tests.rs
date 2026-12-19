@@ -1303,6 +1303,128 @@ pub mod stipend_limited_frame {
 	}
 }
 
+mod read_only_context {
+	use super::*;
+	use alloy::{primitives::Bytes, sol_types::SolValue};
+	use frame_support::traits::fungibles::approvals::Inspect;
+	use pallet_revive::{
+		evm::CallTracer,
+		test_utils::builder::{BareCallBuilder, BareInstantiateBuilder},
+		tracing::trace,
+	};
+	use pallet_revive_fixtures::{Caller, FixtureType};
+	use test_case::test_case;
+
+	const ASSET_ID: u32 = 0;
+	const AMOUNT: u128 = 10;
+	const OWNER: u64 = 123456789;
+	const RECIPIENT: u64 = 987654321;
+
+	/// Makes the `Caller` fixture at `caller` call `token` with `data`, as a static call if
+	/// `static_call` is set. Returns whether that call succeeded, its output and the error of its
+	/// frame.
+	fn call_token_through(
+		caller: H160,
+		token: H160,
+		data: Vec<u8>,
+		static_call: bool,
+	) -> (bool, Vec<u8>, Option<String>) {
+		let (callee, data) = (token.0.into(), data.into());
+		let call = if static_call {
+			Caller::staticCallCall { _callee: callee, _data: data, _gas: u64::MAX }.abi_encode()
+		} else {
+			Caller::normalCall { _callee: callee, _value: 0, _data: data, _gas: u64::MAX }
+				.abi_encode()
+		};
+		let mut tracer = CallTracer::new(Default::default());
+		let result = trace(&mut tracer, || {
+			BareCallBuilder::<Test>::bare_call(RuntimeOrigin::signed(OWNER), caller)
+				.data(call)
+				.build_and_unwrap_result()
+		});
+		let (success, output) = <(bool, Bytes)>::abi_decode_params(&result.data).unwrap();
+		let frame = tracer.collect_trace().unwrap().calls.pop().unwrap();
+		(success, output.into(), frame.error)
+	}
+
+	/// Each function that changes state is called with a state in which it succeeds, so only the
+	/// read-only context can deny it.
+	#[test_case(FixtureType::Solc; "solc")]
+	#[test_case(FixtureType::Resolc; "resolc")]
+	fn static_call_denies_state_changes(fixture_type: FixtureType) {
+		new_test_ext().execute_with(|| {
+			let token = H160::from(set_prefix_in_address(PRECOMPILE_ADDRESS_PREFIX));
+			Balances::make_free_balance_be(&OWNER, 1_000_000_000_000_000);
+			assert_ok!(Assets::force_create(RuntimeOrigin::root(), ASSET_ID, OWNER, true, 1));
+			assert_ok!(Assets::mint(RuntimeOrigin::signed(OWNER), ASSET_ID, OWNER, AMOUNT));
+
+			let (code, _) =
+				pallet_revive_fixtures::compile_module_with_type("Caller", fixture_type).unwrap();
+			let caller = BareInstantiateBuilder::<Test>::bare_instantiate(
+				RuntimeOrigin::signed(OWNER),
+				Code::Upload(code),
+			)
+			.transaction_limits(TransactionLimits::WeightAndDeposit {
+				weight_limit: Weight::MAX,
+				deposit_limit: u128::MAX,
+			})
+			.build_and_unwrap_contract();
+			// The fixture holds the asset and an allowance from `OWNER`.
+			assert_ok!(Assets::mint(
+				RuntimeOrigin::signed(OWNER),
+				ASSET_ID,
+				caller.account_id,
+				AMOUNT
+			));
+			Balances::make_free_balance_be(&caller.account_id, 1_000);
+			assert_ok!(Assets::approve_transfer(
+				RuntimeOrigin::signed(OWNER),
+				ASSET_ID,
+				caller.account_id,
+				AMOUNT
+			));
+
+			let address_of = |account: &u64| {
+				let address = <Test as pallet_revive::Config>::AddressMapper::to_address(account);
+				alloy::primitives::Address::from(address.0)
+			};
+			let (from, to, value) =
+				(address_of(&OWNER), address_of(&RECIPIENT), U256::from(AMOUNT));
+			let received = || Assets::balance(ASSET_ID, RECIPIENT);
+			let approved = || Assets::allowance(ASSET_ID, &caller.account_id, &RECIPIENT);
+			let cases: [(Vec<u8>, &dyn Fn() -> u128); 3] = [
+				(IERC20::transferCall { to, value }.abi_encode(), &received),
+				(IERC20::approveCall { spender: to, value }.abi_encode(), &approved),
+				(IERC20::transferFromCall { from, to, value }.abi_encode(), &received),
+			];
+			for (data, state) in cases {
+				let before = state();
+				let (success, output, error) =
+					call_token_through(caller.addr, token, data.clone(), true);
+				assert!(!success);
+				assert!(output.is_empty(), "the call traps, it does not revert");
+				assert_eq!(
+					error.as_deref(),
+					Some(pallet_revive::Error::<Test>::StateChangeDenied.as_str())
+				);
+				assert_eq!(state(), before);
+
+				let (success, _, error) = call_token_through(caller.addr, token, data, false);
+				assert!(success);
+				assert_eq!(error, None);
+				assert_eq!(state(), before + AMOUNT);
+			}
+
+			// A view runs in a static call.
+			let balance_of = IERC20::balanceOfCall { account: to }.abi_encode();
+			let (success, output, error) = call_token_through(caller.addr, token, balance_of, true);
+			assert!(success);
+			assert_eq!(error, None);
+			assert_eq!(U256::abi_decode(&output).unwrap(), U256::from(2 * AMOUNT));
+		});
+	}
+}
+
 // The `Erc20TransferLogsCallback` callback (wired as `CallbackHandle` in the mock) mirrors plain
 // substrate asset operations — no precompile involved — as canonical ERC-20 `Transfer` logs
 // at the asset's precompile address. Mint = from 0x0, burn = to 0x0, per ERC-20 convention.

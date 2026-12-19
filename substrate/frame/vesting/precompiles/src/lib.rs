@@ -26,7 +26,7 @@ use frame_support::traits::{Get, LockableCurrency, VestingSchedule};
 use frame_system::pallet_prelude::BlockNumberFor;
 use pallet_revive::{
 	Config,
-	precompiles::{AddressMatcher, Error, Ext, H160, Precompile, RuntimeCosts, U256},
+	precompiles::{AddressMatcher, CallKind, Error, Ext, H160, Precompile, RuntimeCosts, U256},
 };
 use pallet_vesting::{VestingInfo, WeightInfo as _};
 use sp_runtime::traits::StaticLookup;
@@ -46,10 +46,10 @@ pub mod mock;
 #[cfg(test)]
 mod tests;
 
+/// Fails in a context in which the functions that change state must not run.
+///
+/// A read-only context does not get here: the pallet rejects it from [`Precompile::call_kind`].
 fn ensure_mutable<T: Config>(env: &impl Ext<T = T>) -> Result<(), Error> {
-	if env.is_read_only() {
-		return Err(pallet_revive::Error::<T>::StateChangeDenied.into());
-	}
 	if env.is_delegate_call() {
 		return Err(pallet_revive::Error::<T>::PrecompileDelegateDenied.into());
 	}
@@ -107,6 +107,19 @@ where
 	type Interface = IVesting::IVestingCalls;
 	const MATCHER: AddressMatcher = AddressMatcher::Fixed(NonZero::new(0x0902).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
+
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		use IVesting::IVestingCalls;
+		match input {
+			IVestingCalls::vestingBalance(_) | IVestingCalls::vestingBalanceOf(_) => {
+				CallKind::ReadOnly
+			},
+			// They only unlock balance that is already vested.
+			IVestingCalls::vest(_) | IVestingCalls::vestOther(_) => CallKind::Mutating,
+			// Moves native balance of the caller that is not attached to the call as value.
+			IVestingCalls::vestedTransfer(_) => CallKind::NonEthSemantics,
+		}
+	}
 
 	fn call(
 		_address: &[u8; 20],
