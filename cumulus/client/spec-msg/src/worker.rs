@@ -71,7 +71,7 @@ pub async fn run_archiver<Block, C, S>(
 	// until the notification is dropped or the pin cache evicts it.
 	let imports = client.every_import_notification_stream();
 	let finality = client.finality_notification_stream();
-	Archiver { client, chain: backend.blockchain(), archive, archive_pruning, stuck_at: None }
+	Archiver { client, chain: backend.blockchain(), archive, archive_pruning }
 		.run(imports, finality)
 		.await;
 }
@@ -81,8 +81,6 @@ struct Archiver<'a, Block: BlockT, C, S> {
 	client: Arc<C>,
 	archive: Arc<RwLock<Archive<Block::Hash, S>>>,
 	archive_pruning: u64,
-	/// The block whose unavailable state was last reported.
-	stuck_at: Option<Block::Hash>,
 }
 
 impl<Block, C, S> Archiver<'_, Block, C, S>
@@ -264,7 +262,11 @@ where
 			Ok(true) => match self.client.runtime_api().outbound_messages(hash) {
 				Ok(sends) => sends,
 				Err(e) if state_unavailable(&e) => {
-					self.unavailable(hash, &e);
+					log::warn!(
+						target: LOG_TARGET,
+						"State of #{} {hash:?} unavailable: {e}",
+						header.number(),
+					);
 					return Err(ImportError::Pruned);
 				},
 				Err(e) => {
@@ -274,7 +276,11 @@ where
 			},
 			Ok(false) => Vec::new(),
 			Err(e) if state_unavailable(&e) => {
-				self.unavailable(hash, &e);
+				log::warn!(
+					target: LOG_TARGET,
+					"State of #{} {hash:?} unavailable: {e}",
+					header.number(),
+				);
 				return Err(ImportError::Pruned);
 			},
 			Err(e) => {
@@ -303,20 +309,6 @@ where
 			);
 		}
 		Ok(())
-	}
-
-	/// Report unavailable state once per blocked branch tip.
-	fn unavailable(&mut self, hash: Block::Hash, e: &sp_api::ApiError) {
-		if self.stuck_at.replace(hash) == Some(hash) {
-			log::debug!(target: LOG_TARGET, "State of {hash:?} still unavailable: {e}");
-			return;
-		}
-		let number = self.chain.number(hash).ok().flatten().map(|n| n.to_string());
-		log::error!(
-			target: LOG_TARGET,
-			"Cannot archive this branch: state unavailable at block #{} ({hash:?}): {e}",
-			number.as_deref().unwrap_or("?"),
-		);
 	}
 
 	/// Only missing runtime state on a finalized walk permits replacing the checkpoint.
@@ -606,7 +598,6 @@ mod tests {
 			client: runtime.clone(),
 			archive: archive.clone(),
 			archive_pruning: ARCHIVE_PRUNING,
-			stuck_at: None,
 		};
 		futures::executor::block_on(async {
 			let run = worker.run(imports, finality);
@@ -677,7 +668,6 @@ mod tests {
 			client: client.clone(),
 			archive,
 			archive_pruning: ARCHIVE_PRUNING,
-			stuck_at: None,
 		};
 		assert!(worker.finalize(first));
 		*client.read_error.lock() = Some((missing, true));
@@ -734,7 +724,6 @@ mod tests {
 			client,
 			archive: archive.clone(),
 			archive_pruning: ARCHIVE_PRUNING,
-			stuck_at: None,
 		};
 		let (tx, imports) = tracing_unbounded("archive-imports", 8);
 		let (_final_tx, finality) = tracing_unbounded("archive-finality", 8);
@@ -766,7 +755,6 @@ mod tests {
 			client: client.clone(),
 			archive: archive.clone(),
 			archive_pruning: ARCHIVE_PRUNING,
-			stuck_at: None,
 		};
 
 		client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
@@ -794,7 +782,6 @@ mod tests {
 			client: Arc::new(Runtime::default()),
 			archive: Arc::new(RwLock::new(Archive::open(crate::MemoryStore::default()))),
 			archive_pruning: 1,
-			stuck_at: None,
 		};
 		let first = Hash::repeat_byte(1);
 		let second = Hash::repeat_byte(2);
@@ -818,7 +805,6 @@ mod tests {
 			client: client.clone(),
 			archive: archive.clone(),
 			archive_pruning: ARCHIVE_PRUNING,
-			stuck_at: None,
 		};
 		let lane = OutChannelId { recipient: 2000.into(), domain: 0, num: 1 };
 		let stream = lane.data_stream();
