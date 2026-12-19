@@ -457,7 +457,11 @@ mod benchmarks {
 			OutboundMessages::<T>::set(deep_stream(i), vec![vec![0u8]]);
 		}
 		mark_rolled_over::<T>();
-		ThisBlock::<T>::mutate_extant(|state| state.sends = d);
+		// A block that sent committed a root, which the roll-over reads with the state.
+		ThisBlock::<T>::mutate_extant(|state| {
+			state.sends = d;
+			state.committed = Some(Some(StreamsRoot(Hash::repeat_byte(1))));
+		});
 
 		// The sends were the previous block's.
 		let next = frame_system::Pallet::<T>::block_number() + 1u32.into();
