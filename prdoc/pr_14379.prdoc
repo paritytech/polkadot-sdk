@@ -1,0 +1,15 @@
+title: 'pallet-session: fix inconsistent state on genesis logic'
+doc:
+- audience: Runtime Dev
+  description: |-
+    At genesis, the session keys of an account that is not funded now take a consumer reference,
+    on top of the provider reference they already took.
+
+    Before, such keys took only a provider reference. Purging them later still released a
+    consumer reference, which could belong to another pallet.
+
+    Only the genesis build changes: accounts on existing chains are not migrated.
+
+crates:
+- name: pallet-session
+  bump: patch
