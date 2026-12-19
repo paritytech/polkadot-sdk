@@ -1,0 +1,97 @@
+title: Move the Individuality pallets, precompiles and indiv-support into the SDK
+doc:
+- audience: Runtime Dev
+  description: |-
+    Moves the Individuality pallets, precompiles and their shared library `indiv-support` from [paritytech/individuality-community](https://github.com/paritytech/individuality-community) at `8e0f4d6` into `substrate/frame/individuality/`. The code is unchanged. Runtimes and deployment tooling stay in Individuality.
+
+    ## Integration
+
+    These are new crates. Crate names, calls, storage and events are unchanged, so no migration is needed. Individuality's paseo next runtimes switch from local paths to these crates.
+
+    ## Changes
+
+    - `substrate/frame/individuality/`: 25 pallets, `indiv-support`, 4 precompile crates and the test-only `indiv-precompile-fixtures`.
+    - Manifests: `version = "0.1.0"`, excluded from the umbrella crate as chain-specific, no inherited `readme`, formatted with taplo. `indiv-pallet-members-notifier` enables the `serde` `alloc` and `derive` features itself. `indiv-precompile-fixtures` is `publish = false`.
+    - Root `Cargo.toml`: registers the 31 crates and adds `getrandom` and `spin`. `verifiable` moves from 0.1 to 0.4.1. `cumulus-zombienet-sdk-tests` stays on 0.1 through `verifiable-legacy`, because its chain spec embeds a runtime built against 0.1.
+    - `Cargo.lock`: adds the 31 crates and `verifiable` 0.4.1. No existing version changes.
+    - `.github/CODEOWNERS` and `.github/review-bot.yml`: changes to `substrate/frame/individuality/` request a review from `@paritytech/pop` and need one approval from it. The CODEOWNERS rule takes effect once the team has write access to this repository.
+    - Licensing, from #14346, which merges into this branch before the merge queue: the files name Substrate in their header and the crates are Apache-2.0.
+
+    ## Review
+
+    Before #14346, only the `Cargo.toml` files differ from the source:
+
+        git clone https://github.com/paritytech/individuality-community /tmp/indiv
+        git -C /tmp/indiv checkout 8e0f4d6
+        for d in pallets precompiles support; do
+          diff -r -x Cargo.toml /tmp/indiv/$d substrate/frame/individuality/$d
+        done
+
+    The precompile tests compile Solidity fixtures with `solc` and `resolc` from `PATH`.
+
+    ## Follow-ups
+
+    - Kitchensink benchmarks and the Coinage proof cache. This also gives the pallets a WASM build in CI.
+    - CI job for `--all-features` tests and the strict Coinage proof-cache check, triggered on `substrate/frame/individuality/**` and dependency changes.
+    - `cumulus-zombienet-sdk-tests` to `verifiable` 0.4.1.
+crates:
+- name: indiv-pallet-airdrop
+  bump: minor
+- name: indiv-pallet-alias-accounts
+  bump: minor
+- name: indiv-pallet-chunks-manager
+  bump: minor
+- name: indiv-pallet-coinage
+  bump: minor
+- name: indiv-pallet-dotns-gateway
+  bump: minor
+- name: indiv-pallet-dummy-dim
+  bump: minor
+- name: indiv-pallet-game
+  bump: minor
+- name: indiv-pallet-honour
+  bump: minor
+- name: indiv-pallet-members-notifier
+  bump: minor
+- name: indiv-pallet-members-subscriber
+  bump: minor
+- name: indiv-pallet-members
+  bump: minor
+- name: indiv-pallet-mob-rule
+  bump: minor
+- name: indiv-pallet-network-suffix
+  bump: minor
+- name: indiv-pallet-nft-claims
+  bump: minor
+- name: indiv-pallet-nft-credits
+  bump: minor
+- name: indiv-pallet-origin-restriction
+  bump: minor
+- name: indiv-pallet-people-airdrops
+  bump: minor
+- name: indiv-pallet-people-lite
+  bump: minor
+- name: indiv-pallet-people
+  bump: minor
+- name: indiv-pallet-pgas
+  bump: minor
+- name: indiv-pallet-proof-of-ink
+  bump: minor
+- name: indiv-pallet-relay-randomness
+  bump: minor
+- name: indiv-pallet-resources
+  bump: minor
+- name: indiv-pallet-scarcity
+  bump: minor
+- name: indiv-pallet-score
+  bump: minor
+- name: indiv-precompile-nft-claims
+  bump: minor
+- name: indiv-precompile-personhood
+  bump: minor
+- name: indiv-precompile-scarcity
+  bump: minor
+- name: indiv-precompile-support
+  bump: minor
+- name: indiv-support
+  bump: minor
