@@ -20,6 +20,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 alloy-consensus = { workspace = true }
 alloy-core = { workspace = true, features = ["rlp", "sol-types"] }
 alloy-trie = { workspace = true }
+aurora-engine-modexp = { workspace = true }
 codec = { features = ["derive", "max-encoded-len"], workspace = true }
 derive_more = { workspace = true, features = ["from", "try_into"] }
 environmental = { workspace = true }
@@ -29,8 +30,6 @@ hex-literal = { workspace = true }
 impl-trait-for-tuples = { workspace = true }
 k256 = { features = ["alloc", "ecdsa"], workspace = true, optional = true }
 log = { workspace = true }
-num-bigint = { workspace = true }
-num-integer = { workspace = true }
 num-traits = { workspace = true }
 paste = { workspace = true }
 polkavm = { workspace = true }
@@ -77,6 +76,7 @@ array-bytes = { workspace = true, default-features = true }
 assert_matches = { workspace = true }
 itertools = { workspace = true }
 k256 = { features = ["alloc", "ecdsa"], workspace = true }
+num-bigint = { workspace = true, default-features = true }
 pretty_assertions = { workspace = true }
 serde_json = { workspace = true }
 strum = { workspace = true, features = ["derive"] }
@@ -103,6 +103,7 @@ std = [
 	"alloy-consensus/std",
 	"alloy-core/std",
 	"alloy-trie/std",
+	"aurora-engine-modexp/std",
 	"codec/std",
 	"environmental/std",
 	"ethereum-types/std",
@@ -112,7 +113,6 @@ std = [
 	"k256?/std",
 	"log/std",
 	"num-bigint/std",
-	"num-integer/std",
 	"num-traits/std",
 	"pallet-proxy/std",
 	"pallet-revive-fixtures?/std",

@@ -180,19 +180,18 @@ fn modexp_with_empty_modulus_is_charged(caller_type: FixtureType) {
 /// Tests that the modexp precompile is charged from its benchmarks.
 ///
 /// The gas of each call must match its `RuntimeCosts::Modexp` weight and follow the charge's
-/// structure: one `num_bigint` digit is the unit of an odd exponent, a modulus between two
-/// benchmarked lengths is interpolated, a modulus up to 32 bytes pays the 32-byte benchmark, an
-/// even modulus is charged per exponent bit, and the base length does not count. A gas limit of
-/// half the charge for a 32-digit exponent lets the one-digit call through and stops the 32-digit
-/// one.
+/// structure: one exponent bit is the unit, a modulus between two benchmarked lengths is
+/// interpolated, a modulus up to 32 bytes pays the 32-byte benchmarks, an even modulus uses the
+/// even benchmarks, and the base length does not count. A gas limit of half the charge for a
+/// 1024-bit exponent lets the one-bit call through and stops the 1024-bit one.
+///
+/// The `assert_ne!` on the 1024-byte moduli needs `modexp_even_1024` strictly above
+/// `modexp_odd_1024`. The weights satisfy it because the even 1024-byte benchmark input also
+/// computes an inverse modulo a power of two of nearly the full modulus length.
 #[test_case(FixtureType::Solc)]
 #[test_case(FixtureType::Resolc)]
 fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
-	use crate::vm::NUM_BIGINT_DIGIT_BITS;
-
 	let (caller_code, _) = compile_module_with_type("Caller", caller_type).unwrap();
-	let digit_bytes = usize::try_from(NUM_BIGINT_DIGIT_BITS / 8).unwrap();
-	let second_digit = iter::once(0x01).chain(iter::repeat_n(0, digit_bytes)).collect::<Vec<_>>();
 	let odd = |len: usize| vec![0xff; len];
 	let even = |len: usize| {
 		let mut modulus = vec![0xff; len];
@@ -217,20 +216,25 @@ fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
 			|exponent: &[u8], modulus: &[u8]| gas_used_with_base(&[2], exponent, modulus);
 
 		let one_bit = gas_used(&[0x01], &odd(1024));
-		assert_eq!(one_bit, gas_used(&vec![0xff; digit_bytes], &odd(1024)), "one digit, any value");
+		assert_eq!(one_bit, gas_used(&[0x00, 0x01], &odd(1024)), "leading zeros do not count");
 		assert_eq!(one_bit, modexp_eth_gas(1, 1024, false));
-		assert!(gas_used(&second_digit, &odd(1024)) > one_bit, "a second digit costs more");
+		let eight_bits = gas_used(&[0x80], &odd(1024));
+		assert_eq!(eight_bits, gas_used(&[0xff], &odd(1024)), "one bit length, any value");
+		assert_eq!(eight_bits, modexp_eth_gas(8, 1024, false));
+		assert!(gas_used(&[0x01, 0x00], &odd(1024)) > eight_bits, "a ninth bit costs more");
 
 		let odd_32 = gas_used(&[0xff; 4], &odd(32));
 		let odd_48 = gas_used(&[0xff; 4], &odd(48));
 		let odd_128 = gas_used(&[0xff; 4], &odd(128));
 		assert!(odd_32 < odd_48 && odd_48 < odd_128, "48 bytes lies between the benchmarks");
 		assert_eq!(gas_used(&[0xff; 4], &odd(8)), odd_32, "8 bytes pays the 32-byte benchmark");
-
-		let even_32 = gas_used(&[0xff; 4], &even(32));
-		assert_eq!(even_32, modexp_eth_gas(32, 32, true));
 		assert_eq!(odd_32, modexp_eth_gas(32, 32, false));
-		assert_ne!(even_32, odd_32, "an even modulus uses the even benchmarks");
+
+		let even_1024 = gas_used(&[0xff; 4], &even(1024));
+		let odd_1024 = gas_used(&[0xff; 4], &odd(1024));
+		assert_eq!(even_1024, modexp_eth_gas(32, 1024, true));
+		assert_eq!(odd_1024, modexp_eth_gas(32, 1024, false));
+		assert_ne!(even_1024, odd_1024, "an even modulus uses the even benchmarks");
 
 		assert_eq!(
 			gas_used_with_base(&[0xff; 1024], &[0x01], &odd(1024)),
@@ -238,10 +242,10 @@ fn modexp_is_charged_from_benchmarks(caller_type: FixtureType) {
 			"the base length does not count",
 		);
 
-		let limit = modexp_eth_gas(32 * NUM_BIGINT_DIGIT_BITS, 1024, false) / 2;
-		let one_digit = modexp_input(&[2], &[0x01], &odd(1024));
-		let full = modexp_input(&[2], &vec![0xff; 32 * digit_bytes], &odd(1024));
-		assert!(modexp_static_call(caller_addr, one_digit, limit).0.success);
+		let limit = modexp_eth_gas(1024, 1024, false) / 2;
+		let one_bit = modexp_input(&[2], &[0x01], &odd(1024));
+		let full = modexp_input(&[2], &[0xff; 128], &odd(1024));
+		assert!(modexp_static_call(caller_addr, one_bit, limit).0.success);
 		assert!(!modexp_static_call(caller_addr, full, limit).0.success);
 	});
 }

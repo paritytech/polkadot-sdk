@@ -16,15 +16,12 @@
 // limitations under the License.
 
 use crate::{
-	Config,
+	Config, U256,
 	precompiles::{BuiltinAddressMatcher, Error, Ext, PrimitivePrecompile},
 	vm::RuntimeCosts,
 };
 use alloc::{vec, vec::Vec};
-use core::{marker::PhantomData, num::NonZero};
-use num_bigint::BigUint;
-use num_integer::Integer;
-use num_traits::{One, ToPrimitive, Zero};
+use core::{iter, marker::PhantomData, num::NonZero};
 use sp_runtime::{DispatchError, SaturatedConversion};
 
 /// The Modexp precompile.
@@ -39,14 +36,16 @@ use sp_runtime::{DispatchError, SaturatedConversion};
 ///
 /// See <https://eips.ethereum.org/EIPS/eip-198>.
 ///
+/// The result is computed by [`aurora_engine_modexp::modexp`] for every modulus. An empty modulus
+/// returns empty output. Otherwise the output is the result left-padded with zeros to the modulus
+/// length; a zero or one modulus returns zeros.
+///
 /// # Weight
 ///
 /// Each length is bound to 1024 bytes; a longer one is rejected before anything is charged. The
 /// call is then charged [`RuntimeCosts::Modexp`] before any arithmetic runs. Its inputs are the
 /// bit length of the exponent value, the declared modulus length and the parity of the modulus,
-/// all derived from the input bytes. The charge counts the odd-modulus exponent and the modulus
-/// length in `num_bigint` digits of the build target, each `NUM_BIGINT_DIGIT_BITS` bits wide,
-/// because the arithmetic works on whole digits. The weight covers every base length.
+/// all derived from the input bytes. The weight covers every base length.
 pub struct Modexp<T>(PhantomData<T>);
 
 impl<T: Config> PrimitivePrecompile for Modexp<T> {
@@ -70,47 +69,38 @@ impl<T: Config> PrimitivePrecompile for Modexp<T> {
 		let mut mod_len_buf = [0u8; 32];
 		read_input(&input, &mut mod_len_buf, &mut input_offset);
 
-		// reasonable assumption: this must fit within the Ethereum EVM's max stack size
-		let max_size_big = BigUint::from(1024u32);
-
-		let base_len_big = BigUint::from_bytes_be(&base_len_buf);
-		if base_len_big > max_size_big {
-			Err(DispatchError::from("unreasonably large base length"))?;
-		}
-
-		let exp_len_big = BigUint::from_bytes_be(&exp_len_buf);
-		if exp_len_big > max_size_big {
-			Err(DispatchError::from("unreasonably exponent length"))?;
-		}
-
-		let mod_len_big = BigUint::from_bytes_be(&mod_len_buf);
-		if mod_len_big > max_size_big {
-			Err(DispatchError::from("unreasonably large modulus length"))?;
-		}
-
-		// bounds check handled above
-		let base_len = base_len_big.to_usize().expect("base_len out of bounds");
-		let exp_len = exp_len_big.to_usize().expect("exp_len out of bounds");
-		let mod_len = mod_len_big.to_usize().expect("mod_len out of bounds");
+		let bounded_len = |len_buf: &[u8; 32], error: &'static str| {
+			usize::try_from(U256::from_big_endian(len_buf))
+				.ok()
+				.filter(|len| *len <= 1024)
+				.ok_or(DispatchError::from(error))
+		};
+		let base_len = bounded_len(&base_len_buf, "unreasonably large base length")?;
+		let exp_len = bounded_len(&exp_len_buf, "unreasonably exponent length")?;
+		let mod_len = bounded_len(&mod_len_buf, "unreasonably large modulus length")?;
 
 		// read the numbers themselves.
 		let mut base_buf = vec![0u8; base_len];
 		read_input(&input, &mut base_buf, &mut input_offset);
-		let base = BigUint::from_bytes_be(&base_buf);
 
 		let mut exp_buf = vec![0u8; exp_len];
 		read_input(&input, &mut exp_buf, &mut input_offset);
-		let exponent = BigUint::from_bytes_be(&exp_buf);
 
 		let mut mod_buf = vec![0u8; mod_len];
 		read_input(&input, &mut mod_buf, &mut input_offset);
-		let modulus = BigUint::from_bytes_be(&mod_buf);
 
-		// `BigUint::is_even` is true for zero, but an empty modulus never reaches `modpow`.
+		let exp_value = &exp_buf[exp_buf.iter().take_while(|byte| **byte == 0).count()..];
+		let exp_bits = exp_value.first().map_or(0, |top| {
+			exp_value
+				.len()
+				.saturated_into::<u32>()
+				.saturating_mul(8)
+				.saturating_sub(top.leading_zeros())
+		});
 		env.frame_meter_mut().charge_weight_token(RuntimeCosts::Modexp {
-			exp_bits: exponent.bits().saturated_into(),
+			exp_bits,
 			mod_len: mod_len.saturated_into(),
-			mod_is_even: mod_len != 0 && modulus.is_even(),
+			mod_is_even: mod_buf.last().is_some_and(|byte| byte % 2 == 0),
 		})?;
 
 		// if mod_len is 0 output must be empty
@@ -118,26 +108,9 @@ impl<T: Config> PrimitivePrecompile for Modexp<T> {
 			return Ok(Vec::new());
 		}
 
-		let r = if modulus.is_zero() || modulus.is_one() {
-			BigUint::zero()
-		} else {
-			base.modpow(&exponent, &modulus)
-		};
-
-		// write output to given memory, left padded and same length as the modulus.
-		let bytes = r.to_bytes_be();
-
-		// `r < modulus`, so it always fits in `mod_len` bytes.
-		if bytes.len() == mod_len {
-			Ok(bytes.to_vec())
-		} else if bytes.len() < mod_len {
-			let mut ret = Vec::with_capacity(mod_len);
-			ret.extend(core::iter::repeat(0).take(mod_len - bytes.len()));
-			ret.extend_from_slice(&bytes[..]);
-			Ok(ret)
-		} else {
-			return Err(DispatchError::from("failed").into());
-		}
+		let result = aurora_engine_modexp::modexp(&base_buf, &exp_buf, &mod_buf);
+		let padding = mod_len.checked_sub(result.len()).ok_or(DispatchError::from("failed"))?;
+		Ok(iter::repeat_n(0, padding).chain(result).collect())
 	}
 }
 
@@ -162,6 +135,9 @@ fn read_input(source: &[u8], target: &mut [u8], source_offset: &mut usize) {
 mod charge_tests;
 
 #[cfg(test)]
+mod differential_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::{
@@ -169,6 +145,8 @@ mod tests {
 		tests::Test,
 	};
 	use alloy_core::hex;
+	use num_bigint::BigUint;
+	use num_traits::Zero;
 
 	#[test]
 	fn process_consensus_tests() {
