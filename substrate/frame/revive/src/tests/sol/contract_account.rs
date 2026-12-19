@@ -90,6 +90,9 @@ const MODE_STAY: u8 = 0;
 const MODE_DIE: u8 = 1;
 /// Not a mode `AccountHolder` knows: its constructor reverts.
 const MODE_INVALID: u8 = 2;
+/// `AccountHolder.MODE_TERMINABLE`: the constructor allows `ISystem.terminate` to delete the
+/// contract.
+const MODE_TERMINABLE: u8 = 3;
 
 /// Total and inactive issuance of the native currency.
 #[derive(Debug, PartialEq, Eq)]
@@ -1096,10 +1099,21 @@ fn calling_and_dying(calls: Vec<RuntimeCall>) -> Vec<u8> {
 /// new contract make `calls`, each to its target. If `delete_first` is set, the new contract
 /// runs `SELFDESTRUCT` before it makes them.
 fn create_and_forward(value: u128, delete_first: bool, calls: Vec<(Address, Vec<u8>)>) -> Vec<u8> {
+	create_with_mode_and_forward(value, MODE_STAY, delete_first, calls)
+}
+
+/// Like [`create_and_forward`], for a contract that is created with `mode`.
+fn create_with_mode_and_forward(
+	value: u128,
+	mode: u8,
+	delete_first: bool,
+	calls: Vec<(Address, Vec<u8>)>,
+) -> Vec<u8> {
 	let (targets, data): (Vec<_>, Vec<_>) =
 		calls.into_iter().map(|(target, data)| (target, Bytes::from(data))).unzip();
 	AccountHolderFactory::createAndForwardCall {
 		value: evm(value),
+		mode,
 		beneficiary: DJANGO_ADDR.0.into(),
 		deleteFirst: delete_first,
 		targets,
@@ -1264,7 +1278,8 @@ fn contract_created_by_a_transfer_is_deleted_whatever_another_pallet_holds(
 
 /// The same for a contract that asks for its deletion in a call after the one that created it,
 /// with `SELFDESTRUCT` or through the system precompile: the call succeeds and the contract is
-/// deleted, whatever another pallet holds on its account.
+/// deleted, whatever another pallet holds on its account. The system precompile only deletes a
+/// contract that allowed it in its constructor.
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[false, true],
@@ -1289,15 +1304,21 @@ fn deletion_in_a_later_call_deletes_a_contract_whose_account_is_in_use(
 		let factory_before = get_balance(&factory_account);
 		let django_before = get_balance(&DJANGO);
 
-		let delete = if through_precompile {
+		let (mode, delete) = if through_precompile {
 			(
-				Address::from(SYSTEM_PRECOMPILE_ADDR),
-				ISystem::terminateCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+				MODE_TERMINABLE,
+				(
+					Address::from(SYSTEM_PRECOMPILE_ADDR),
+					ISystem::terminateCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+				),
 			)
 		} else {
 			(
-				Address::from(addr.0),
-				AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+				MODE_STAY,
+				(
+					Address::from(addr.0),
+					AccountHolder::dieCall { beneficiary: DJANGO_ADDR.0.into() }.abi_encode(),
+				),
 			)
 		};
 		let mut calls = vec![delete];
@@ -1306,7 +1327,7 @@ fn deletion_in_a_later_call_deletes_a_contract_whose_account_is_in_use(
 			calls.insert(0, (runtime_call_precompile(), hold));
 		}
 		let result = builder::bare_call(factory)
-			.data(create_and_forward(VALUE, false, calls))
+			.data(create_with_mode_and_forward(VALUE, mode, false, calls))
 			.build();
 		let output = result.result.unwrap();
 
@@ -2965,7 +2986,8 @@ fn deploy_terminate(
 /// weight of paying the ED on top of the weight the same termination consumes once the account
 /// holds it. This holds for `SELFDESTRUCT`, the `terminate` syscall and the `terminate` function
 /// of the `System` pre-compile. A contract without balance sends nothing and is charged nothing
-/// for it. The contract was created in an earlier transaction, so it is not deleted.
+/// for it. The contract was created in an earlier transaction, so only the pre-compile deletes
+/// it, which the contract allowed in its constructor.
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[TERMINATE_BY_PRECOMPILE, TERMINATE_BY_SELFDESTRUCT],
@@ -2986,7 +3008,7 @@ fn termination_that_pays_the_ed_of_the_beneficiary_is_charged_the_weight_of_payi
 
 		let top_up = if balance == 0 { Weight::zero() } else { ed_top_up_weight() };
 		assert_eq!(without_ed, with_ed.saturating_add(top_up));
-		assert!(get_contract_checked(&addr).is_some());
+		assert_eq!(get_contract_checked(&addr).is_none(), method == TERMINATE_BY_PRECOMPILE);
 		assert_eq!(evm_balance(&addr), 0);
 		assert_eq!(Balances::free_balance(&account_of(&beneficiary)), ED + balance);
 	});
@@ -2997,8 +3019,8 @@ fn termination_that_pays_the_ed_of_the_beneficiary_is_charged_the_weight_of_payi
 /// the contract stays, the beneficiary is not created and the origin pays no ED. `SELFDESTRUCT`
 /// and the `terminate` syscall fail the call with `OutOfGas`. The pre-compile fails its own
 /// frame, and the contract reverts when it sees the failed call. The same limit suffices once the
-/// beneficiary holds the ED. The contract was created in an earlier transaction, so it is not
-/// deleted either way.
+/// beneficiary holds the ED. The contract was created in an earlier transaction, so only the
+/// pre-compile deletes it then, which the contract allowed in its constructor.
 #[test_matrix(
 	[FixtureType::Solc, FixtureType::Resolc],
 	[TERMINATE_BY_PRECOMPILE, TERMINATE_BY_SELFDESTRUCT]
@@ -3055,6 +3077,7 @@ fn termination_without_weight_for_paying_the_ed_pays_nothing(
 
 		fund();
 		assert!(!terminate(weight_limit).unwrap().did_revert());
+		assert_eq!(get_contract_checked(&addr).is_none(), method == TERMINATE_BY_PRECOMPILE);
 		assert_eq!(evm_balance(&addr), 0);
 		assert_eq!(Balances::free_balance(&beneficiary_account), ED + BALANCE);
 	});
