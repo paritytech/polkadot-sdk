@@ -18,7 +18,10 @@
 //! The requester side of the fetch protocol. Responses are verified under the named root.
 //! Some refusals are expected, so no peer is penalized.
 
-use crate::{protocol::MAX_PAYLOAD_BYTES, LOG_TARGET};
+use crate::{
+	protocol::{MAX_DECODE_DEPTH, MAX_PAYLOAD_BYTES},
+	LOG_TARGET,
+};
 use codec::{DecodeLimit, Encode};
 use cumulus_primitives_core::ParaId;
 use cumulus_primitives_spec_messaging::{MessagePosition, MmrFrontier, StreamId, StreamsRoot};
@@ -33,9 +36,6 @@ use std::{
 	collections::{BTreeMap, HashSet},
 	sync::Arc,
 };
-
-/// Decoding depth limit for responses. They hold flat vectors; this only blocks crafted nesting.
-const MAX_DECODE_DEPTH: u32 = 16;
 
 /// How a request reaches a source's collators.
 #[async_trait::async_trait]

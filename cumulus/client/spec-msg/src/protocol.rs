@@ -84,8 +84,8 @@ const MAX_IN_FLIGHT_BYTES: usize = 64 * 1024 * 1024;
 /// The network gives up on it after [`TIMEOUT`].
 const IN_FLIGHT_TIMEOUT: Duration = Duration::from_secs(2 * TIMEOUT.as_secs());
 
-/// Decoding depth limit for requests. They are flat; this only blocks crafted nesting.
-const MAX_DECODE_DEPTH: u32 = 16;
+/// Request and response decoding depth limit. Both are flat; this only blocks crafted nesting.
+pub(crate) const MAX_DECODE_DEPTH: u32 = 16;
 
 /// The protocol config to register with the network, and the receiver of inbound requests for
 /// [`run_request_handler`].
