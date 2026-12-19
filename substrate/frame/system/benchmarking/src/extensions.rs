@@ -306,8 +306,15 @@ mod benchmarks {
 	}
 
 	/// Decodes an extrinsic with a call of about `l` bytes.
+	///
+	/// The range of `l` is kept small on purpose. A batch of empty remarks is the densest case per
+	/// byte, but only as many of them fit `DEFAULT_MAX_CALL_SIZE` as the size of the runtime call
+	/// allows (see `max_remarks` below). Past that length the batch can't grow anymore, the time
+	/// stops following the length, and a linear fit over such a range ends up with a large constant
+	/// term and a slope below the dense one. Within this range the batch stays dense for every
+	/// reasonably sized runtime call, so the slope is the worst case per byte.
 	#[benchmark]
-	fn decode_extrinsic(l: Linear<0, 100_000>) -> Result<(), BenchmarkError> {
+	fn decode_extrinsic(l: Linear<0, 10_000>) -> Result<(), BenchmarkError> {
 		let length = l as usize;
 		let remark: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 		let remark_size = remark.encoded_size();
