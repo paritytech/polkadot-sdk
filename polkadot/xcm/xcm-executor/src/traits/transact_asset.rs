@@ -16,6 +16,7 @@
 
 use crate::{AssetsInHolding, Weight};
 use core::result::Result;
+use sp_weights::WeightMeter;
 use xcm::latest::{Asset, Error as XcmError, Location, Result as XcmResult, XcmContext};
 
 /// Facility for asset transacting.
@@ -87,16 +88,26 @@ pub trait TransactAsset {
 		Err((what, XcmError::Unimplemented))
 	}
 
-	/// Identical to `deposit_asset` but returning the surplus, if any.
-	///
-	/// Return the difference between the worst-case weight and the actual weight consumed.
-	/// This can be zero most of the time unless there's some metering involved.
-	fn deposit_asset_with_surplus(
+	/// Like `deposit_asset`, with metered weight. Must stay within `meter` and record use in it,
+	/// also on failure. See [`Self::metered_weight_limit`].
+	fn deposit_asset_metered(
 		what: AssetsInHolding,
 		who: &Location,
 		context: Option<&XcmContext>,
-	) -> Result<Weight, (AssetsInHolding, XcmError)> {
-		Self::deposit_asset(what, who, context).map(|()| Weight::zero())
+		_meter: &mut WeightMeter,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
+		Self::deposit_asset(what, who, context)
+	}
+
+	/// Max metered weight one withdrawal or deposit of `what` may use; zero if none.
+	///
+	/// Metered weight is not benchmarked, as it is only known after the work, e.g. a contract
+	/// call. Only the `_metered` methods get it, from a meter the executor charges the message
+	/// for. The other methods must fail if they need some.
+	///
+	/// When composed as a tuple, the highest limit of all type-items is returned.
+	fn metered_weight_limit(_what: &Asset) -> Weight {
+		Weight::zero()
 	}
 
 	/// Withdraw the given asset from the consensus system.
@@ -116,16 +127,15 @@ pub trait TransactAsset {
 		Err(XcmError::Unimplemented)
 	}
 
-	/// Withdraw assets returning surplus.
-	///
-	/// The surplus is the difference between the worst-case weight and the actual weight consumed.
-	/// This can be zero most of the time unless there's some metering involved.
-	fn withdraw_asset_with_surplus(
+	/// Like `withdraw_asset`, with metered weight. Must stay within `meter` and record use in it,
+	/// also on failure. See [`Self::metered_weight_limit`].
+	fn withdraw_asset_metered(
 		what: &Asset,
 		who: &Location,
 		maybe_context: Option<&XcmContext>,
-	) -> Result<(AssetsInHolding, Weight), XcmError> {
-		Self::withdraw_asset(what, who, maybe_context).map(|assets| (assets, Weight::zero()))
+		_meter: &mut WeightMeter,
+	) -> Result<AssetsInHolding, XcmError> {
+		Self::withdraw_asset(what, who, maybe_context)
 	}
 
 	/// Move an `asset` `from` one location in `to` another location.
@@ -146,18 +156,16 @@ pub trait TransactAsset {
 		Err(XcmError::Unimplemented)
 	}
 
-	/// Identical to `internal_transfer_asset` but returning the surplus, if any.
-	///
-	/// The surplus is the difference between the worst-case weight and the actual
-	/// consumed weight.
-	/// This can be zero usually if there's no metering involved.
-	fn internal_transfer_asset_with_surplus(
+	/// Like `internal_transfer_asset`, with metered weight. Must stay within `meter` and record
+	/// use in it, also on failure. See [`Self::metered_weight_limit`].
+	fn internal_transfer_asset_metered(
 		asset: &Asset,
 		from: &Location,
 		to: &Location,
 		context: &XcmContext,
-	) -> Result<(Asset, Weight), XcmError> {
-		Self::internal_transfer_asset(asset, from, to, context).map(|asset| (asset, Weight::zero()))
+		_meter: &mut WeightMeter,
+	) -> Result<Asset, XcmError> {
+		Self::internal_transfer_asset(asset, from, to, context)
 	}
 
 	/// Move an `asset` `from` one location in `to` another location.
@@ -184,32 +192,67 @@ pub trait TransactAsset {
 		}
 	}
 
-	/// Identical to `transfer_asset` but returning the surplus, if any.
-	///
-	/// The surplus is the difference between the worst-case weight and the actual
-	/// consumed weight.
-	/// This can be zero usually if there's no metering involved.
-	fn transfer_asset_with_surplus(
+	/// Like `transfer_asset`, with metered weight. A fallback to withdraw and deposit may use
+	/// [`Self::metered_weight_limit`] twice.
+	fn transfer_asset_metered(
 		asset: &Asset,
 		from: &Location,
 		to: &Location,
 		context: &XcmContext,
-	) -> Result<(Asset, Weight), XcmError> {
-		match Self::internal_transfer_asset_with_surplus(asset, from, to, context) {
+		meter: &mut WeightMeter,
+	) -> Result<Asset, XcmError> {
+		match Self::internal_transfer_asset_metered(asset, from, to, context, meter) {
 			Err(XcmError::AssetNotFound | XcmError::Unimplemented) => {
-				let (credit, withdraw_surplus) =
-					Self::withdraw_asset_with_surplus(asset, from, Some(context))?;
-				let deposit_surplus = Self::deposit_asset_with_surplus(credit, to, Some(context))
-					.map_err(|(unspent, error)| {
-					// best effort try to return the assets to original owner
-					let _ = Self::deposit_asset(unspent, from, Some(context));
-					error
-				})?;
-				let total_surplus = withdraw_surplus.saturating_add(deposit_surplus);
-				Ok((asset.clone(), total_surplus))
+				let credit = Self::withdraw_asset_metered(asset, from, Some(context), meter)?;
+				Self::deposit_asset_metered(credit, to, Some(context), meter).map_err(
+					|(unspent, error)| {
+						// best effort try to return the assets to original owner
+						let _ = Self::deposit_asset_metered(unspent, from, Some(context), meter);
+						error
+					},
+				)?;
+				Ok(asset.clone())
 			},
 			result => result,
 		}
+	}
+
+	/// Take `what` out of holding for the asset trap, which records it for its claimer.
+	///
+	/// By default, `what` is deposited into the account at `trap`.
+	///
+	/// The trap has no metered weight, and messages out of weight or fees get trapped too. So an
+	/// implementation that needs metered weight (see [`Self::metered_weight_limit`]) must trap in
+	/// place, leaving the asset in the account that holds it while in holding.
+	///
+	/// When composed as a tuple, type-items are called in order until one handles `what`.
+	fn trap_asset(
+		what: AssetsInHolding,
+		trap: &Location,
+		context: Option<&XcmContext>,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
+		Self::deposit_asset(what, trap, context)
+	}
+
+	/// Bring `what` back into holding from where [`Self::trap_asset`] left it.
+	///
+	/// By default, `what` is withdrawn from the account at `trap`.
+	///
+	/// Only for the asset trap, for an asset it just took off its records. If trapped in place,
+	/// any other call would hand out what backs other claims. It should check the asset is still
+	/// held.
+	///
+	/// Unlike trapping, claiming can use metered weight, paid by the claimer. The trap passes an
+	/// empty meter if it has none.
+	///
+	/// When composed as a tuple, type-items are called in order until one handles `what`.
+	fn claim_trapped_asset(
+		what: &Asset,
+		trap: &Location,
+		context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
+	) -> Result<AssetsInHolding, XcmError> {
+		Self::withdraw_asset_metered(what, trap, context, meter)
 	}
 
 	/// An asset has been minted and the imbalance returned into holding. This should do whatever
@@ -293,13 +336,14 @@ impl TransactAsset for Tuple {
 		Err((what, XcmError::AssetNotFound))
 	}
 
-	fn deposit_asset_with_surplus(
+	fn deposit_asset_metered(
 		mut what: AssetsInHolding,
 		who: &Location,
 		context: Option<&XcmContext>,
-	) -> Result<Weight, (AssetsInHolding, XcmError)> {
+		meter: &mut WeightMeter,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
 		for_tuples!( #(
-			match Tuple::deposit_asset_with_surplus(what, who, context) {
+			match Tuple::deposit_asset_metered(what, who, context, meter) {
 				Err((unspent, XcmError::AssetNotFound)) | Err((unspent, XcmError::Unimplemented)) => {
 					what = unspent;
 					// continue
@@ -308,7 +352,7 @@ impl TransactAsset for Tuple {
 			}
 		)* );
 		tracing::trace!(
-			target: "xcm::TransactAsset::deposit_asset_with_surplus",
+			target: "xcm::TransactAsset::deposit_asset_metered",
 			?what,
 			?who,
 			?context,
@@ -338,19 +382,28 @@ impl TransactAsset for Tuple {
 		Err(XcmError::AssetNotFound)
 	}
 
-	fn withdraw_asset_with_surplus(
+	fn metered_weight_limit(what: &Asset) -> Weight {
+		let mut limit = Weight::zero();
+		for_tuples!( #(
+			limit = limit.max(Tuple::metered_weight_limit(what));
+		)* );
+		limit
+	}
+
+	fn withdraw_asset_metered(
 		what: &Asset,
 		who: &Location,
 		maybe_context: Option<&XcmContext>,
-	) -> Result<(AssetsInHolding, Weight), XcmError> {
+		meter: &mut WeightMeter,
+	) -> Result<AssetsInHolding, XcmError> {
 		for_tuples!( #(
-			match Tuple::withdraw_asset_with_surplus(what, who, maybe_context) {
+			match Tuple::withdraw_asset_metered(what, who, maybe_context, meter) {
 				Err(XcmError::AssetNotFound) | Err(XcmError::Unimplemented) => (),
 				r => return r,
 			}
 		)* );
 		tracing::trace!(
-			target: "xcm::TransactAsset::withdraw_asset_with_surplus",
+			target: "xcm::TransactAsset::withdraw_asset_metered",
 			?what,
 			?who,
 			?maybe_context,
@@ -382,25 +435,72 @@ impl TransactAsset for Tuple {
 		Err(XcmError::AssetNotFound)
 	}
 
-	fn internal_transfer_asset_with_surplus(
+	fn internal_transfer_asset_metered(
 		what: &Asset,
 		from: &Location,
 		to: &Location,
 		context: &XcmContext,
-	) -> Result<(Asset, Weight), XcmError> {
+		meter: &mut WeightMeter,
+	) -> Result<Asset, XcmError> {
 		for_tuples!( #(
-			match Tuple::internal_transfer_asset_with_surplus(what, from, to, context) {
+			match Tuple::internal_transfer_asset_metered(what, from, to, context, meter) {
 				Err(XcmError::AssetNotFound) | Err(XcmError::Unimplemented) => (),
 				r => return r,
 			}
 		)* );
 		tracing::trace!(
-			target: "xcm::TransactAsset::internal_transfer_asset_with_surplus",
+			target: "xcm::TransactAsset::internal_transfer_asset_metered",
 			?what,
 			?from,
 			?to,
 			?context,
 			"did not transfer asset",
+		);
+		Err(XcmError::AssetNotFound)
+	}
+
+	fn trap_asset(
+		mut what: AssetsInHolding,
+		trap: &Location,
+		context: Option<&XcmContext>,
+	) -> Result<(), (AssetsInHolding, XcmError)> {
+		for_tuples!( #(
+			match Tuple::trap_asset(what, trap, context) {
+				Err((unspent, XcmError::AssetNotFound)) | Err((unspent, XcmError::Unimplemented)) => {
+					what = unspent;
+					// continue
+				},
+				r => return r,
+			}
+		)* );
+		tracing::trace!(
+			target: "xcm::TransactAsset::trap_asset",
+			?what,
+			?trap,
+			?context,
+			"did not trap asset",
+		);
+		Err((what, XcmError::AssetNotFound))
+	}
+
+	fn claim_trapped_asset(
+		what: &Asset,
+		trap: &Location,
+		context: Option<&XcmContext>,
+		meter: &mut WeightMeter,
+	) -> Result<AssetsInHolding, XcmError> {
+		for_tuples!( #(
+			match Tuple::claim_trapped_asset(what, trap, context, meter) {
+				Err(XcmError::AssetNotFound) | Err(XcmError::Unimplemented) => (),
+				r => return r,
+			}
+		)* );
+		tracing::trace!(
+			target: "xcm::TransactAsset::claim_trapped_asset",
+			?what,
+			?trap,
+			?context,
+			"did not claim trapped asset",
 		);
 		Err(XcmError::AssetNotFound)
 	}
@@ -550,6 +650,43 @@ mod tests {
 		}
 	}
 
+	/// Cannot move its asset without metered weight, so traps it where it is.
+	pub struct TrapsInPlaceTransactor;
+	impl TransactAsset for TrapsInPlaceTransactor {
+		fn deposit_asset(
+			what: AssetsInHolding,
+			_who: &Location,
+			_context: Option<&XcmContext>,
+		) -> Result<(), (AssetsInHolding, XcmError)> {
+			Err((what, XcmError::FailedToTransactAsset("no metered weight")))
+		}
+
+		fn withdraw_asset(
+			_what: &Asset,
+			_who: &Location,
+			_context: Option<&XcmContext>,
+		) -> Result<AssetsInHolding, XcmError> {
+			Err(XcmError::FailedToTransactAsset("no metered weight"))
+		}
+
+		fn trap_asset(
+			_what: AssetsInHolding,
+			_trap: &Location,
+			_context: Option<&XcmContext>,
+		) -> Result<(), (AssetsInHolding, XcmError)> {
+			Ok(())
+		}
+
+		fn claim_trapped_asset(
+			what: &Asset,
+			_trap: &Location,
+			_context: Option<&XcmContext>,
+			_meter: &mut WeightMeter,
+		) -> Result<AssetsInHolding, XcmError> {
+			Ok(asset_to_holding(what.clone()))
+		}
+	}
+
 	/// Helper to convert a single Asset into AssetsInHolding for tests
 	fn asset_to_holding(asset: Asset) -> AssetsInHolding {
 		crate::test_helpers::mock_asset_to_holding(asset)
@@ -619,6 +756,74 @@ mod tests {
 				Some(&XcmContext::with_message_id([0; 32])),
 			),
 			Ok(()),
+		);
+	}
+
+	#[test]
+	fn trapping_and_claiming_default_to_the_account_of_the_trap() {
+		let asset: Asset = (Here, 1u128).into();
+		let context = XcmContext::with_message_id([0; 32]);
+
+		// Trapping does what a deposit into the trap account does.
+		type Failing = (UnimplementedTransactor, OverflowTransactor, SuccessfulTransactor);
+		assert_eq!(
+			Failing::trap_asset(asset_to_holding(asset.clone()), &Here.into(), Some(&context))
+				.map_err(|(_, e)| e),
+			Err(XcmError::Overflow)
+		);
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		assert_eq!(
+			Failing::claim_trapped_asset(&asset, &Here.into(), Some(&context), &mut meter)
+				.map(|_| ()),
+			Err(XcmError::Overflow)
+		);
+
+		type Working = (UnimplementedTransactor, NotFoundTransactor, SuccessfulTransactor);
+		assert_eq!(
+			Working::trap_asset(asset_to_holding(asset.clone()), &Here.into(), Some(&context)),
+			Ok(())
+		);
+		assert_eq!(
+			Working::claim_trapped_asset(&asset, &Here.into(), Some(&context), &mut meter)
+				.map(|claimed| claimed.assets_iter().collect::<Vec<_>>()),
+			Ok(vec![asset])
+		);
+	}
+
+	#[test]
+	fn trapping_and_claiming_can_leave_the_asset_where_it_is() {
+		type MultiTransactor = (NotFoundTransactor, TrapsInPlaceTransactor);
+		let asset: Asset = (Here, 1u128).into();
+		let context = XcmContext::with_message_id([0; 32]);
+
+		// The asset cannot be moved in or out of the account of the trap...
+		assert_eq!(
+			MultiTransactor::deposit_asset(
+				asset_to_holding(asset.clone()),
+				&Here.into(),
+				Some(&context)
+			)
+			.map_err(|(_, e)| e),
+			Err(XcmError::FailedToTransactAsset("no metered weight"))
+		);
+		assert_eq!(
+			MultiTransactor::withdraw_asset(&asset, &Here.into(), Some(&context)).map(|_| ()),
+			Err(XcmError::FailedToTransactAsset("no metered weight"))
+		);
+		// ...and is trapped and claimed all the same.
+		assert_eq!(
+			MultiTransactor::trap_asset(
+				asset_to_holding(asset.clone()),
+				&Here.into(),
+				Some(&context)
+			),
+			Ok(())
+		);
+		let mut meter = WeightMeter::with_limit(Weight::zero());
+		assert_eq!(
+			MultiTransactor::claim_trapped_asset(&asset, &Here.into(), Some(&context), &mut meter)
+				.map(|claimed| claimed.assets_iter().collect::<Vec<_>>()),
+			Ok(vec![asset])
 		);
 	}
 }

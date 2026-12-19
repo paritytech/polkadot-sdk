@@ -30,9 +30,12 @@ use frame_support::{
 	},
 };
 use sp_runtime::traits::{Saturating, Zero};
-use xcm::latest::{prelude::*, GetWeight, Weight};
+use xcm::{
+	latest::{prelude::*, GetWeight, Weight},
+	RECURSION_LIMIT,
+};
 use xcm_executor::{
-	traits::{WeightBounds, WeightTrader},
+	traits::{TransactAsset, WeightBounds, WeightTrader},
 	AssetsInHolding,
 };
 
@@ -234,6 +237,70 @@ pub trait TakeRevenue {
 /// Null implementation just burns the revenue (drops imbalance).
 impl TakeRevenue for () {
 	fn take_revenue(_revenue: AssetsInHolding) {}
+}
+
+/// A [`WeightBounds`] that weighs like `Inner` and adds a metered weight `Reserve` to messages
+/// that name an asset with a [`TransactAsset::metered_weight_limit`] in `Transactor`, the
+/// executor's `AssetTransactor`.
+///
+/// `Reserve` caps the metered weight of a message. Such an asset can only enter holding
+/// through an instruction that names it, as wildcards only match what is already there.
+pub struct WithMeteredWeightReserve<Inner, Transactor, Reserve>(
+	PhantomData<(Inner, Transactor, Reserve)>,
+);
+
+impl<C, Inner, Transactor, Reserve> WeightBounds<C>
+	for WithMeteredWeightReserve<Inner, Transactor, Reserve>
+where
+	Inner: WeightBounds<C>,
+	Transactor: TransactAsset,
+	Reserve: Get<Weight>,
+{
+	fn weight(message: &mut Xcm<C>, weight_limit: Weight) -> Result<Weight, InstructionError> {
+		Inner::weight(message, weight_limit)
+	}
+
+	fn instr_weight(instruction: &mut Instruction<C>) -> Result<Weight, XcmError> {
+		Inner::instr_weight(instruction)
+	}
+
+	fn metered_weight_reserve(message: &Xcm<C>) -> Weight {
+		if names_metered_asset::<Transactor, C>(&message.0, 0) {
+			Reserve::get()
+		} else {
+			Weight::zero()
+		}
+	}
+}
+
+/// Whether `instructions`, or a nested program, name an asset `Transactor` meters.
+fn names_metered_asset<Transactor: TransactAsset, C>(
+	instructions: &[Instruction<C>],
+	depth: u8,
+) -> bool {
+	// Too deep to execute. Counting it in is the safe answer.
+	if depth > RECURSION_LIMIT {
+		return true;
+	}
+	let any_of = |assets: &Assets| {
+		assets
+			.inner()
+			.iter()
+			.any(|asset| Transactor::metered_weight_limit(asset) != Weight::zero())
+	};
+	instructions.iter().any(|instruction| match instruction {
+		WithdrawAsset(assets) |
+		ReserveAssetDeposited(assets) |
+		ReceiveTeleportedAsset(assets) |
+		ClaimAsset { assets, .. } |
+		TransferAsset { assets, .. } |
+		TransferReserveAsset { assets, .. } |
+		ExchangeAsset { want: assets, .. } => any_of(assets),
+		SetAppendix(xcm) | SetErrorHandler(xcm) | ExecuteWithOrigin { xcm, .. } => {
+			names_metered_asset::<Transactor, C>(&xcm.0, depth + 1)
+		},
+		_ => false,
+	})
 }
 
 /// Simple fee calculator that requires payment in a single fungible at a fixed rate.
