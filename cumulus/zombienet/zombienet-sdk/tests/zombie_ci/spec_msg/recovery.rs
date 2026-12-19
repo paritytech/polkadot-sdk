@@ -196,7 +196,7 @@ const MAX_QUEUE_PAGES: u128 = 48;
 /// Penpal's `MaxInFlight`.
 const MAX_IN_FLIGHT: u64 = 128;
 
-/// Fill the remaining credit while the receiver is paused, then resume and check fee recovery.
+/// Fill the remaining credit while the receiver is paused, then resume and check credit recovery.
 pub(super) async fn backpressure_and_follow(
 	sender: &OnlineClient<PolkadotConfig>,
 	receiver: &OnlineClient<PolkadotConfig>,
@@ -206,17 +206,13 @@ pub(super) async fn backpressure_and_follow(
 	})
 	.await?;
 	fill_credit(sender, 0).await?;
-	let raised = fee_factor(sender).await?;
-	if raised <= FEE_FACTOR_ONE {
-		return Err(anyhow!("the fee factor did not rise: {raised}"));
-	}
 	let held = queued(receiver).await?;
 	if held == 0 {
 		return Err(anyhow!("{RECEIVER}'s paused queue reads as empty"));
 	}
 	log::info!(
-		"{SENDER} refuses sends with {MAX_IN_FLIGHT} in flight, fee factor {raised}; {RECEIVER} \
-		 stopped consuming at leaf {} with {held} XCMs in its paused queue",
+		"{SENDER} refuses sends with {MAX_IN_FLIGHT} in flight; {RECEIVER} stopped consuming at \
+		 leaf {} with {held} XCMs in its paused queue",
 		inbound_count(receiver).await?,
 	);
 
@@ -244,15 +240,11 @@ pub(super) async fn backpressure_and_follow(
 	log::info!("{RECEIVER} consumed all {sent} leaves and settled every XCM in its queue");
 
 	wait_for("the sender to read that its window drained", || async {
-		Ok(in_flight(sender, 0).await? <= MAX_IN_FLIGHT / 2)
+		Ok(in_flight(sender, 0).await? == 0)
 	})
 	.await?;
-	sudo(sender, send_xcm_to(RECEIVER)).await?;
-	let lowered = fee_factor(sender).await?;
-	if lowered >= raised {
-		return Err(anyhow!("the fee factor did not fall: {raised} then {lowered}"));
-	}
-	log::info!("A send with the window drained lowered the fee factor from {raised} to {lowered}");
+	let (_, ids) = submit_sudo(sender, send_xcm_to(RECEIVER), true).await?;
+	anyhow::ensure!(ids.len() == 1, "a send with the window drained was refused");
 	Ok(())
 }
 
@@ -294,23 +286,6 @@ async fn fill_credit(
 		return Err(anyhow!("the sender never refused a send"));
 	}
 	Ok(())
-}
-
-/// `FixedU128`'s one.
-const FEE_FACTOR_ONE: u128 = 1_000_000_000_000_000_000;
-
-/// The sender's delivery fee factor towards the receiver, at its best block.
-async fn fee_factor(sender: &OnlineClient<PolkadotConfig>) -> Result<u128, anyhow::Error> {
-	let query = subxt::dynamic::storage(
-		"SpecMessaging",
-		"DeliveryFeeFactor",
-		vec![Value::u128(RECEIVER.into())],
-	);
-	let value = sender.storage().at(best_hash(sender).await?).fetch(&query).await?;
-	match value {
-		Some(value) => Ok(u128::decode(&mut &value.into_encoded()[..])?),
-		None => Ok(FEE_FACTOR_ONE),
-	}
 }
 
 /// The sender's leaves on the channel that the receiver has not confirmed, at its best block.

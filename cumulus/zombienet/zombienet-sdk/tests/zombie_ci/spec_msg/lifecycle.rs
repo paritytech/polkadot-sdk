@@ -51,17 +51,12 @@ pub(super) async fn handover_and_follow(
 	check_destination(blocks, RECEIVER, &BTreeMap::from([(id.clone(), (SENDER, RECEIVER))])).await
 }
 
-async fn open_both_channels(
+async fn open_hrmp(
 	relay: &OnlineClient<PolkadotConfig>,
 	sender: &OnlineClient<PolkadotConfig>,
-	receiver: &OnlineClient<PolkadotConfig>,
 	capacity: u32,
 ) -> Result<(), anyhow::Error> {
-	let alice = dev::alice();
-	tokio::try_join!(
-		open_spec_msg_channel(sender, receiver, SENDER, RECEIVER, 0),
-		open_hrmp_channel(relay, SENDER, RECEIVER, capacity, 1024, &alice, 120),
-	)?;
+	open_hrmp_channel(relay, SENDER, RECEIVER, capacity, 1024, &dev::alice(), 120).await?;
 	wait_for_hrmp_snapshot(sender).await
 }
 
@@ -196,56 +191,37 @@ async fn spec_msg_hrmp_cutover_and_rollback() -> Result<(), anyhow::Error> {
 	let test = async {
 		let network = spawn_network(NetworkMode::Ordinary).await?;
 		let (relay, sender, receiver) = clients(&network).await?;
-		open_both_channels(&relay, &sender, &receiver, 8).await?;
+		open_hrmp(&relay, &sender, 8).await?;
 
 		let mut blocks = receiver.blocks().subscribe_finalized().await?;
 		let mut expected = BTreeMap::new();
 		let mut received = BTreeSet::new();
-		let flag = |name: &'static str| {
-			tx("SpecMessaging", name, vec![Value::u128(RECEIVER.into())]).into_value()
-		};
-		// No block boundary between A and the cutover: A is still in the sender's XCMP queue.
-		let cutover =
-			batch_all(vec![send_xcm_to(RECEIVER), flag("set_hrmp_closing"), send_xcm_to(RECEIVER)]);
+		sudo_in_block(&receiver, accept_call(SENDER, 0)).await?;
+		// No block boundary between A and the open: A is still in the sender's XCMP queue.
+		let cutover = batch_all(vec![send_xcm_to(RECEIVER), open_call(RECEIVER, 0)]);
 		let (_, ids) = submit_sudo(&sender, cutover, true).await?;
-		let [a, b] = ids.as_slice() else { return Err(anyhow!("expected two cutover sends")) };
-		anyhow::ensure!(a != b, "cutover sends have the same id");
+		let [a] = ids.as_slice() else { return Err(anyhow!("expected one send before the open")) };
 		expected.insert(a.clone(), "Sibling");
-		expected.insert(b.clone(), "SpecMsg");
+		wait_open_finalized(&sender, &receiver, SENDER, RECEIVER, 0).await?;
+		let (_, ids) = submit_sudo(&sender, send_xcm_to(RECEIVER), true).await?;
+		let [b] = ids.as_slice() else { return Err(anyhow!("expected one send after the open")) };
+		anyhow::ensure!(expected.insert(b.clone(), "SpecMsg").is_none(), "duplicate send id");
 		wait_for_routed_messages(&mut blocks, &expected, &mut received).await?;
 
-		let rollback = batch_all(vec![
-			flag("clear_hrmp_closing"),
-			send_xcm_to(RECEIVER),
-			flag("set_hrmp_closing"),
-		]);
-		let (_, ids) = submit_sudo(&sender, rollback, true).await?;
+		// Rollback: once the closed lane retires, XCM falls back to HRMP.
+		let close = tx(
+			"SpecMessaging",
+			"close_channel",
+			vec![Value::u128(RECEIVER.into()), Value::u128(0), Value::u128(0)],
+		);
+		sudo(&sender, close.into_value()).await?;
+		wait_for("the closed lane to retire", || {
+			lane_retired(&sender, &receiver, SENDER, RECEIVER, 0)
+		})
+		.await?;
+		let (_, ids) = submit_sudo(&sender, send_xcm_to(RECEIVER), true).await?;
 		let [c] = ids.as_slice() else { return Err(anyhow!("expected one rollback send")) };
 		anyhow::ensure!(expected.insert(c.clone(), "Sibling").is_none(), "duplicate send id");
-		wait_for_routed_messages(&mut blocks, &expected, &mut received).await?;
-
-		let channel = Value::named_composite([
-			("sender", Value::u128(SENDER.into())),
-			("recipient", Value::u128(RECEIVER.into())),
-		]);
-		let close = tx("Hrmp", "hrmp_close_channel", vec![channel]).into_value();
-		let origin = Value::unnamed_variant(
-			"ParachainsOrigin",
-			[Value::unnamed_variant("Parachain", [Value::u128(SENDER.into())])],
-		);
-		sudo(
-			&relay,
-			batch_all(vec![
-				tx("Utility", "dispatch_as_fallible", vec![origin, close]).into_value(),
-				tx("Hrmp", "force_process_hrmp_close", vec![Value::u128(1)]).into_value(),
-			]),
-		)
-		.await?;
-		anyhow::ensure!(!hrmp_channel_open(&relay, SENDER, RECEIVER).await?, "HRMP still open");
-
-		let (_, ids) = submit_sudo(&sender, send_xcm_to(RECEIVER), true).await?;
-		let [d] = ids.as_slice() else { return Err(anyhow!("expected one send after closure")) };
-		anyhow::ensure!(expected.insert(d.clone(), "SpecMsg").is_none(), "duplicate send id");
 		wait_for_routed_messages(&mut blocks, &expected, &mut received).await
 	};
 	tokio::time::timeout(Duration::from_secs(600), test)
@@ -257,8 +233,8 @@ async fn cutover_network(
 ) -> Result<(Network<LocalFileSystem>, OnlineClient<PolkadotConfig>), anyhow::Error> {
 	init_logger();
 	let network = spawn_network(NetworkMode::Restarts).await?;
-	let (relay, sender, receiver) = clients(&network).await?;
-	open_both_channels(&relay, &sender, &receiver, 1).await?;
+	let (relay, sender, _) = clients(&network).await?;
+	open_hrmp(&relay, &sender, 1).await?;
 
 	Ok((network, sender))
 }
@@ -303,10 +279,7 @@ async fn spec_msg_hrmp_drain_with_sender_backlog() -> Result<(), anyhow::Error> 
 			}
 		};
 		wait_for_count(1).await?;
-		let flag = tx("SpecMessaging", "set_hrmp_closing", vec![Value::u128(RECEIVER.into())]);
-		let (_, queued) =
-			submit_sudo(&sender, batch_all(vec![send_xcm_to(RECEIVER), flag.into_value()]), true)
-				.await?;
+		let (_, queued) = submit_sudo(&sender, send_xcm_to(RECEIVER), true).await?;
 		anyhow::ensure!(queued.len() == 1, "expected one queued send");
 		// Keep the sender's queued page in place while the receiver empties the relay channel.
 		source.pause().await?;
@@ -325,12 +298,6 @@ async fn spec_msg_hrmp_drain_with_sender_backlog() -> Result<(), anyhow::Error> 
 		let header = Vec::<u8>::decode_all(&mut &head.into_encoded()[..])?;
 		let sender_hash = H256::from(sp_crypto_hashing::blake2_256(&header));
 		let paired = sender.blocks().at(sender_hash).await?;
-		let closing = subxt::dynamic::storage(
-			"SpecMessaging",
-			"HrmpClosing",
-			vec![Value::u128(RECEIVER.into())],
-		);
-		anyhow::ensure!(paired.storage().fetch(&closing).await?.is_some(), "sender left cutover");
 		let status =
 			subxt::dynamic::storage("XcmpQueue", "OutboundXcmpStatus", Vec::<Value>::new());
 		let status = paired

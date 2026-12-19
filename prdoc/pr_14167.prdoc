@@ -5,16 +5,16 @@ doc:
     Open, close or accept lanes only after the deployed relay runtime checks `Requires` against
     `Provides` and every collator runs a node that appends `Provides`.
 
-    Penpal and Asset Hub Westend route sibling XCM over single-use lanes. HRMP keeps priority
-    until governance marks the channel for cutover. Lanes from one sender in the same domain
-    share an execution queue.
+    Penpal and Asset Hub Westend route sibling XCM over single-use lanes, even while an HRMP
+    channel is open. XCM falls through to HRMP only while no lane exists. Lanes from one sender in
+    the same domain share an execution queue.
 
     Run the pallet last in `PreInherents` and set it as `ConsumptionRecordSource` for PVF
     verification. Only the first block of a bundle consumes messages. Implement `SpecMsgApi`
     from `cumulus-primitives-spec-messaging-protocol` for collators.
 
-    The newest XCM lane starts at the base delivery fee and returns to it when fully
-    acknowledged. ACKs for earlier lanes leave its fee unchanged.
+    The delivery fee is the base fee plus the byte fee. `MaxInFlight` credit, not a fee factor,
+    bounds a congested channel.
 
     Run try-runtime before changing `DataHandler` or reducing queue capacity. Open and closing
     lanes must still accept their advertised message sizes.
