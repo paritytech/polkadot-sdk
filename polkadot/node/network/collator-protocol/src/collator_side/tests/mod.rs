@@ -691,6 +691,33 @@ fn decode_collation_response_v3(bytes: &[u8]) -> (CandidateReceipt, PoV, HeadDat
 	}
 }
 
+/// Sends a v3 fetch request for `output_head_data_hash` at the test scheduling parent.
+async fn send_v3_request(
+	req_v3_cfg: &mut sc_network::config::RequestResponseConfig,
+	test_state: &TestState,
+	peer: PeerId,
+	output_head_data_hash: Hash,
+) -> oneshot::Receiver<sc_network::config::OutgoingResponse> {
+	let (pending_response, rx) = oneshot::channel();
+	req_v3_cfg
+		.inbound_queue
+		.as_mut()
+		.unwrap()
+		.send(RawIncomingRequest {
+			peer,
+			payload: request_v3::CollationFetchingRequest {
+				scheduling_parent: test_state.scheduling_parent,
+				para_id: test_state.para_id,
+				output_head_data_hash,
+			}
+			.encode(),
+			pending_response,
+		})
+		.await
+		.unwrap();
+	rx
+}
+
 // Test that connecting on v1 results in disconnect.
 #[test]
 fn v1_protocol_rejected() {
@@ -753,9 +780,11 @@ fn v1_protocol_rejected() {
 /// A V4 peer is advertised a segment and fetches a NON-TIP entry by output head
 /// via the v3 request/response protocol. Non-tip entries are unreachable via the
 /// hash-keyed v2 protocol once candidates are built on demand, so this is the
-/// core capability the v3 protocol exists for.
+/// core capability the v3 protocol exists for. The output head is public, so peers
+/// outside the backing group must get no answer, while a backer we advertised to is
+/// served even after disconnecting.
 #[test]
-fn v3_fetch_by_output_head_is_served() {
+fn v3_fetch_by_output_head_is_served_only_to_backing_group() {
 	let test_state = TestState::default();
 	let local_peer_id = test_state.local_peer_id;
 	let collator_pair = test_state.collator_pair.clone();
@@ -830,27 +859,36 @@ fn v3_fetch_by_output_head_is_served() {
 			// Fetch the OLDEST (non-tip) entry of the segment by its output head.
 			let candidate = &distributed_collations[0].candidate;
 			let pov_block = &distributed_collations[0].pov_block;
+			let output_head = candidate.descriptor.para_head();
 
-			let (pending_response, rx) = oneshot::channel();
-			req_v3_cfg
-				.inbound_queue
-				.as_mut()
-				.unwrap()
-				.send(RawIncomingRequest {
-					peer,
-					payload: request_v3::CollationFetchingRequest {
-						scheduling_parent: test_state.scheduling_parent,
-						para_id: test_state.para_id,
-						output_head_data_hash: candidate.descriptor.para_head(),
-					}
-					.encode(),
-					pending_response,
+			// An unknown peer and a validator of another group are dropped unanswered.
+			let other_idx = (0..test_state.validator_peer_id.len())
+				.find(|i| {
+					!test_state
+						.current_group_validator_indices()
+						.contains(&ValidatorIndex(*i as u32))
 				})
-				.await
-				.unwrap();
+				.expect("test state has validators outside the backing group; qed");
+			let other_peer = test_state.validator_peer_id[other_idx];
+			let other_authority = test_state.session_info.discovery_keys[other_idx].clone();
+			connect_peer(
+				&mut virtual_overseer,
+				other_peer,
+				CollationVersion::V4,
+				Some(other_authority),
+			)
+			.await;
+			for outsider in [PeerId::random(), other_peer] {
+				send_v3_request(&mut req_v3_cfg, &test_state, outsider, output_head)
+					.await
+					.await
+					.unwrap_err();
+			}
 
+			// A backer we advertised to is served even if its disconnect is processed first.
+			disconnect_peer(&mut virtual_overseer, peer).await;
 			assert_matches!(
-					rx.await,
+					send_v3_request(&mut req_v3_cfg, &test_state, peer, output_head).await.await,
 					Ok(full_response) => {
 							let (receipt, pov, parent_head_data) = decode_collation_response_v3(
 									full_response.result.expect("We should have a proper answer").as_ref(),
@@ -916,26 +954,12 @@ fn v3_fetch_unknown_output_head_is_not_answered() {
 			.await;
 
 			let peer = test_state.current_group_validator_peer_ids()[0];
-			let (pending_response, rx) = oneshot::channel();
-			req_v3_cfg
-				.inbound_queue
-				.as_mut()
-				.unwrap()
-				.send(RawIncomingRequest {
-					peer,
-					payload: request_v3::CollationFetchingRequest {
-						scheduling_parent: test_state.scheduling_parent,
-						para_id: test_state.para_id,
-						output_head_data_hash: Hash::random(),
-					}
-					.encode(),
-					pending_response,
-				})
-				.await
-				.unwrap();
 
 			// The request is dropped without a response.
-			rx.await.unwrap_err();
+			send_v3_request(&mut req_v3_cfg, &test_state, peer, Hash::random())
+				.await
+				.await
+				.unwrap_err();
 
 			TestHarness { virtual_overseer, req_v2_cfg, req_v3_cfg }
 		},
