@@ -1,0 +1,72 @@
+title: Integrate speculative messaging across the parachain runtime and node
+doc:
+- audience: Runtime Dev
+  description: |-
+    Open, close or accept lanes only after the deployed relay runtime checks `Requires` against
+    `Provides` and every collator runs a node that appends `Provides`.
+
+    Penpal and Asset Hub Westend route sibling XCM over single-use lanes, even while an HRMP
+    channel is open. XCM falls through to HRMP only while no lane exists. Lanes from one sender in
+    the same domain share an execution queue.
+
+    Run the pallet last in `PreInherents` and set it as `ConsumptionRecordSource` for PVF
+    verification. Only the first block of a bundle consumes messages. Implement `SpecMsgApi`
+    from `cumulus-primitives-spec-messaging-protocol` for collators.
+
+    The delivery fee is the base fee plus the byte fee. `MaxInFlight` credit, not a fee factor,
+    bounds a congested channel.
+
+    Run try-runtime before changing `DataHandler` or reducing queue capacity. Open and closing
+    lanes must still accept their advertised message sizes.
+    If an upgrade lowers `MaxSendsPerBlock`, `outbound_messages()` still returns all sends
+    from the upgrade block.
+- audience: Node Operator
+  description: |-
+    Use `--enable-spec-msg` to archive and serve outbound messages. Collators also discover
+    source peers through the relay chain and parachain DHTs, fetch messages and attach proofs
+    for what the runtime consumed. Discovery requires litep2p, an embedded relay chain node
+    and distinct chain-spec `protocolId` values for peer chains.
+
+    By default, the archive keeps roots and register history for the latest finalized block
+    and up to 45,000 blocks behind it. Use `--spec-msg-archive-pruning <BLOCKS>` to keep more.
+    Increasing the window uses more disk space and cannot restore pruned history.
+
+    Nodes expose `parachain_spec_msg_*` Prometheus metrics for message delivery and
+    `parachain_spec_msg_discovery_*` metrics for peer discovery. Delivery means the receiver
+    enqueued the message, not that it executed. See `cumulus/client/spec-msg/src/metrics.rs` for
+    labels and queries.
+crates:
+- name: asset-hub-westend-runtime
+  bump: major
+- name: bridge-hub-common
+  bump: major
+- name: cumulus-client-bootnodes
+  bump: minor
+- name: cumulus-client-collator
+  bump: major
+- name: cumulus-client-consensus-aura
+  bump: major
+- name: cumulus-client-spec-msg
+  bump: minor
+- name: cumulus-pallet-parachain-system
+  bump: none
+- name: cumulus-pallet-spec-messaging
+  bump: minor
+- name: cumulus-primitives-core
+  bump: major
+- name: emulated-integration-tests-common
+  bump: minor
+- name: frame-benchmarking-cli
+  bump: none
+- name: parachains-common
+  bump: minor
+- name: penpal-runtime
+  bump: major
+- name: polkadot-omni-node-lib
+  bump: major
+- name: polkadot-sdk
+  bump: minor
+- name: sc-network
+  bump: minor
+- name: xcm-emulator
+  bump: minor

@@ -35,7 +35,13 @@ pub use crate::{
 	types::ProtocolName,
 };
 
-pub use litep2p::protocol::libp2p::bitswap::BitswapHandle as Litep2pBitswapHandle;
+pub use litep2p::protocol::libp2p::{
+	bitswap::BitswapHandle as Litep2pBitswapHandle,
+	kademlia::{
+		KademliaEvent as Litep2pKademliaEvent, KademliaHandle as Litep2pKademliaHandle,
+		QueryId as Litep2pKademliaQueryId,
+	},
+};
 pub use sc_network_types::{build_multiaddr, ed25519};
 use sc_network_types::{
 	multiaddr::{self, Multiaddr},
@@ -49,6 +55,7 @@ use crate::{
 };
 use codec::Encode;
 use prometheus_endpoint::Registry;
+use sc_utils::mpsc::{tracing_unbounded, TracingUnboundedReceiver, TracingUnboundedSender};
 use zeroize::Zeroize;
 
 pub use sc_network_common::{
@@ -1022,6 +1029,65 @@ pub struct Params<Block: BlockT, H: ExHashT, N: NetworkBackend<Block, H>> {
 	pub notification_metrics: NotificationMetrics,
 }
 
+/// Opens client-mode Kademlia instances on the DHTs of other chains while the network runs.
+///
+/// An instance does not answer queries and is not advertised.
+#[derive(Clone)]
+pub struct ClientKademlia {
+	tx: TracingUnboundedSender<ClientKademliaRequest>,
+}
+
+/// A request to [`ClientKademlia`].
+pub(crate) struct ClientKademliaRequest {
+	/// The instance to register.
+	pub(crate) config: litep2p::protocol::libp2p::kademlia::Config,
+	/// Its handle, sent back through `reply` once the instance runs.
+	pub(crate) handle: Litep2pKademliaHandle,
+	pub(crate) reply: futures::channel::oneshot::Sender<Litep2pKademliaHandle>,
+}
+
+impl ClientKademlia {
+	/// Open an instance on the DHT of the chain with `genesis_hash` and `fork_id`.
+	///
+	/// Unless `allow_private_ip`, the instance drops the non-global IP addresses remote peers
+	/// report.
+	///
+	/// `None` if the network has stopped, or already runs an instance on that DHT.
+	pub async fn open(
+		&self,
+		genesis_hash: &[u8],
+		fork_id: Option<&str>,
+		allow_private_ip: bool,
+	) -> Option<Litep2pKademliaHandle> {
+		use litep2p::protocol::libp2p::kademlia::{ConfigBuilder, KademliaMode};
+
+		let (config, handle) = ConfigBuilder::new()
+			.with_protocol_names(vec![crate::litep2p::discovery::kademlia_protocol_name(
+				genesis_hash,
+				fork_id,
+			)])
+			.with_mode(KademliaMode::Client)
+			.with_remote_address_mode(Self::remote_address_mode(allow_private_ip))
+			.build();
+		let (reply, handle_rx) = futures::channel::oneshot::channel();
+		self.tx.unbounded_send(ClientKademliaRequest { config, handle, reply }).ok()?;
+		handle_rx.await.ok()
+	}
+
+	/// Which addresses an instance accepts from remote peers.
+	fn remote_address_mode(
+		allow_private_ip: bool,
+	) -> litep2p::protocol::libp2p::kademlia::RemoteAddressMode {
+		use litep2p::protocol::libp2p::kademlia::RemoteAddressMode;
+
+		if allow_private_ip {
+			RemoteAddressMode::All
+		} else {
+			RemoteAddressMode::GlobalOnly
+		}
+	}
+}
+
 /// Full network configuration.
 pub struct FullNetworkConfiguration<B: BlockT + 'static, H: ExHashT, N: NetworkBackend<B, H>> {
 	/// Installed notification protocols.
@@ -1029,6 +1095,11 @@ pub struct FullNetworkConfiguration<B: BlockT + 'static, H: ExHashT, N: NetworkB
 
 	/// List of request-response protocols that the node supports.
 	pub(crate) request_response_protocols: Vec<N::RequestResponseProtocolConfig>,
+
+	/// Opens client-mode Kademlia instances on the DHTs of other chains, and the requests the
+	/// backend serves.
+	pub(crate) client_kademlia:
+		Option<(ClientKademlia, TracingUnboundedReceiver<ClientKademliaRequest>)>,
 
 	/// Network configuration.
 	pub network_config: NetworkConfiguration,
@@ -1055,6 +1126,7 @@ impl<B: BlockT + 'static, H: ExHashT, N: NetworkBackend<B, H>> FullNetworkConfig
 			peer_store_handle,
 			notification_protocols: Vec::new(),
 			request_response_protocols: Vec::new(),
+			client_kademlia: None,
 			network_config: network_config.clone(),
 			metrics_registry,
 		}
@@ -1073,6 +1145,20 @@ impl<B: BlockT + 'static, H: ExHashT, N: NetworkBackend<B, H>> FullNetworkConfig
 	/// Add a request-response protocol.
 	pub fn add_request_response_protocol(&mut self, config: N::RequestResponseProtocolConfig) {
 		self.request_response_protocols.push(config);
+	}
+
+	/// A handle that opens client-mode Kademlia instances on the DHTs of other chains while the
+	/// network runs.
+	///
+	/// Only `Litep2pNetworkBackend` serves it.
+	pub fn client_kademlia(&mut self) -> ClientKademlia {
+		self.client_kademlia
+			.get_or_insert_with(|| {
+				let (tx, rx) = tracing_unbounded("mpsc_client_kademlia", 100);
+				(ClientKademlia { tx }, rx)
+			})
+			.0
+			.clone()
 	}
 
 	/// Get handle to [`PeerStore`].
@@ -1225,6 +1311,14 @@ mod tests {
 		let kp1 = NodeKeyConfig::Ed25519(Secret::Input(sk.clone())).into_keypair().unwrap();
 		let kp2 = NodeKeyConfig::Ed25519(Secret::Input(sk)).into_keypair().unwrap();
 		assert!(secret_bytes(kp1) == secret_bytes(kp2));
+	}
+
+	#[test]
+	fn client_kademlia_uses_global_only_unless_private_ips_are_allowed() {
+		use litep2p::protocol::libp2p::kademlia::RemoteAddressMode;
+
+		assert_eq!(ClientKademlia::remote_address_mode(false), RemoteAddressMode::GlobalOnly);
+		assert_eq!(ClientKademlia::remote_address_mode(true), RemoteAddressMode::All);
 	}
 
 	#[test]

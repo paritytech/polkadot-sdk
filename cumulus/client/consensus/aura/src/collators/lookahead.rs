@@ -479,6 +479,7 @@ where
 
 			let collation_result = collator
 				.collate(
+					relay_parent,
 					&parent_header,
 					&slot_claim,
 					None,

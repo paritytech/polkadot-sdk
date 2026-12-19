@@ -23,11 +23,13 @@ use crate::{
 	chain_spec::DiskChainSpecLoader,
 	common::{
 		chain_spec::{Extensions, LoadSpec},
+		spec_msg::SpecMsgConfig,
 		NodeExtraArgs,
 	},
 };
 use chain_spec_builder::ChainSpecBuilder;
 use clap::{Command, CommandFactory, FromArgMatches, ValueEnum};
+use cumulus_client_spec_msg::ARCHIVE_PRUNING;
 use sc_chain_spec::ChainSpec;
 use sc_cli::{
 	CliConfiguration, DefaultConfigurationValues, ImportParams, KeystoreParams, NetworkParams,
@@ -360,6 +362,34 @@ pub struct Cli<Config: CliConfig> {
 	#[command(flatten)]
 	pub hop: sc_hop::HopParams,
 
+	/// Enable speculative messaging: archive and serve this chain's sends and, on a collator,
+	/// fetch and consume other chains' messages. Idle while the runtime has no `SpecMsgApi`.
+	///
+	/// Peer chains must have distinct chain-spec `protocolId`s: chains sharing one fail each
+	/// other's block-announce handshake and ban the peer, refusing fetches for about a minute.
+	///
+	/// Pruned state is fine: a node archives each block's sends while its import pins the state,
+	/// and a node whose start state is pruned seeds the archive and backfills it from its own
+	/// chain's peers.
+	///
+	/// Peers are not configured. The node follows the paras its runtime's channels name, finds
+	/// their nodes on the relay chain DHT (RFC-0008) and more on each para's own DHT. This needs
+	/// the litep2p network backend and the embedded relay chain node's network.
+	#[arg(long)]
+	pub enable_spec_msg: bool,
+
+	/// How many blocks behind the finalized one to keep spec-msg roots and register history for.
+	/// The default is also the minimum. Channel messages are not affected: they stay until a
+	/// finalized acknowledgement covers them.
+	#[arg(
+		long,
+		value_name = "BLOCKS",
+		requires = "enable_spec_msg",
+		default_value_t = ARCHIVE_PRUNING,
+		value_parser = clap::value_parser!(u64).range(ARCHIVE_PRUNING..),
+	)]
+	pub spec_msg_archive_pruning: u64,
+
 	#[arg(skip)]
 	pub(crate) _phantom: PhantomData<Config>,
 }
@@ -426,6 +456,9 @@ impl<Config: CliConfig> Cli<Config> {
 			storage_monitor: self.storage_monitor.clone(),
 			collator_reserved_slots: self.collator_reserved_slots,
 			hop: self.hop.enabled.then(|| self.hop.clone()),
+			spec_msg: self
+				.enable_spec_msg
+				.then_some(SpecMsgConfig { archive_pruning: self.spec_msg_archive_pruning }),
 		}
 	}
 
@@ -718,6 +751,45 @@ mod tests {
 			cli.statement_affinity_topics,
 			vec![sc_statement_store::Topic([0x11; 32]), sc_statement_store::Topic([0x22; 32])]
 		);
+	}
+
+	#[test]
+	fn spec_msg_archive_pruning_defaults_to_the_minimum() {
+		let parse = |args: &[&str]| {
+			let matches = Cli::<TestCliConfig>::command()
+				.version("0.0.0")
+				.try_get_matches_from(std::iter::once("node").chain(args.iter().copied()))?;
+			let cli = Cli::<TestCliConfig>::from_arg_matches(&matches)?;
+			Ok::<_, clap::Error>(
+				cli.node_extra_args().spec_msg.map(|config| config.archive_pruning),
+			)
+		};
+		let enable = "--enable-spec-msg";
+		let flag = "--spec-msg-archive-pruning";
+		for (args, blocks) in [
+			(&[enable][..], 45_000),
+			(&[enable, flag, "45000"], 45_000),
+			(&[enable, flag, "100000"], 100_000),
+		] {
+			assert_eq!(parse(args).expect("valid pruning; qed"), Some(blocks));
+		}
+		assert!(parse(&[flag, "100000"]).is_err());
+		assert!(parse(&[enable, flag, "44999"]).is_err());
+	}
+
+	#[test]
+	fn spec_msg_is_off_by_default() {
+		let matches = Cli::<TestCliConfig>::command()
+			.version("0.0.0")
+			.get_matches_from(["polkadot-omni-node"]);
+		let cli = Cli::<TestCliConfig>::from_arg_matches(&matches).expect("args parse");
+		assert!(cli.node_extra_args().spec_msg.is_none());
+
+		let matches = Cli::<TestCliConfig>::command()
+			.version("0.0.0")
+			.get_matches_from(["polkadot-omni-node", "--enable-spec-msg"]);
+		let cli = Cli::<TestCliConfig>::from_arg_matches(&matches).expect("args parse");
+		assert!(cli.node_extra_args().spec_msg.is_some());
 	}
 
 	#[test]
