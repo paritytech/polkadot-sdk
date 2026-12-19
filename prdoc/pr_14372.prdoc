@@ -1,0 +1,29 @@
+title: 'individuality: add the pallets to kitchensink and move the Coinage proof cache'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Stacked on #14346.
+
+    Adds 24 of the 25 Individuality pallets to the kitchensink runtime, so CI builds them for WASM and runs their benchmarks.
+
+    ## Changes
+
+    - `substrate/bin/node/runtime/src/individuality.rs` configures the pallets. It is taken from the `next-people-paseo` and `next-asset-hub-paseo` runtimes of individuality-community at `8e0f4d6`.
+    - We merged the People and Asset Hub runtime settings wherever possible.
+    - Kitchensink is a solo chain, so it has no XCM router and no parachain system, names assets by `u32` ids, and uses constants instead of `pallet_parameters`. `pallet_revive` keeps its current config.
+    - `pallet_assets` now uses `AssetsHolder`, because Coinage, Airdrop and Score put assets on hold.
+    - The Coinage proof cache is now made with kitchensink. Two entries depend on Coinage's pallet index (106) and were regenerated.
+
+    ## Left out
+
+    - `indiv-pallet-relay-randomness`, because it needs a parachain system. (cc: @gui1117)
+    - The pallets' transaction extensions stay out of `TxExtension`. Their benchmarks call them directly.
+
+    ## Review
+
+    The code keeps the order and names of the Paseo runtimes. To see the real differences, diff it against them with comments removed on both sides.
+
+    ## Tested
+
+    All 114 Coinage benchmarks pass with the regenerated cache (511 of 513 entries reused).
+crates: []

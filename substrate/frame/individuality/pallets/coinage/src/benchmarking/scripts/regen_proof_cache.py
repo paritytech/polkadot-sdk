@@ -19,14 +19,13 @@
 """
 Regenerate the coinage benchmark proof cache (`CACHE_ENTRIES_R2E10`).
 
-Mirrors steps 2-4 of `pallets/coinage/src/benchmarking/README.md`:
+Mirrors steps 2-4 of the `README.md` next to `proof_cache.rs`:
 
-    2. Build the R2e10 runtime (next-people-paseo) with the proof-cache
-       regeneration feature, run `frame-omni-bencher`, capture the
-       `CACHE_ENTRY:` log lines.
+    2. Build the R2e10 runtime (kitchensink) with the proof-cache
+       regeneration feature and `frame-omni-bencher`, run the benchmarks,
+       capture the `CACHE_ENTRY:` log lines.
     3. Deduplicate and sort the captured entries.
-    4. Splice the entries into `CACHE_ENTRIES_R2E10` in
-       `pallets/coinage/src/benchmarking/proof_cache.rs`.
+    4. Splice the entries into `CACHE_ENTRIES_R2E10` in `proof_cache.rs`.
 
 The unload benchmarks sample fixed alias counts, so the proofs a run needs do
 not depend on `--steps` or `--repeat`: one harvest at `--steps 2 --repeat 1`
@@ -34,11 +33,15 @@ is warm for every run.
 
 The harvest reuses matching cached proofs and generates missing proofs.
 
+`frame-omni-bencher` is built from this workspace, as the CI does. The runtime
+and the bencher have to agree on the host interface of the benchmarks, and an
+installed release of the bencher can be older than the runtime.
+
 After the script finishes, run the coinage benchmarks under `RUNTIME_LOG=warn`
 and check that no `alias proof cache miss` line appears.
 
-Example:
-    python3 pallets/coinage/src/benchmarking/scripts/regen_proof_cache.py
+Example, from the repository root:
+    python3 substrate/frame/individuality/pallets/coinage/src/benchmarking/scripts/regen_proof_cache.py
 """
 
 from __future__ import annotations
@@ -50,10 +53,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[5]
-PROOF_CACHE = REPO_ROOT / "pallets" / "coinage" / "src" / "benchmarking" / "proof_cache.rs"
+# `<root>/substrate/frame/individuality/pallets/coinage/src/benchmarking/scripts/<this file>`
+REPO_ROOT = Path(__file__).resolve().parents[8]
+PROOF_CACHE = Path(__file__).resolve().parents[1] / "proof_cache.rs"
 
-RUNTIME = "next-people-paseo"
+RUNTIME = "kitchensink"
 PALLET = "indiv_pallet_coinage"
 BENCHER = "frame-omni-bencher"
 
@@ -96,27 +100,33 @@ def run_capture(cmd: list[str], env: dict | None = None) -> str:
     return "".join(chunks)
 
 
+def profile_dir(profile: str) -> Path:
+    # The `dev` and `test` profiles share Cargo's debug directory, and `bench` shares its
+    # release directory. Any other profile has a directory of its own.
+    name = {"dev": "debug", "test": "debug", "bench": "release"}.get(profile, profile)
+    return REPO_ROOT / "target" / name
+
+
 def runtime_wasm_path(runtime: str, profile: str) -> Path:
     snake = runtime.replace("-", "_") + "_runtime"
-    # wasm-builder writes the uncompressed runtime in Cargo's shared debug directory for the
-    # `dev` and `test` profiles. Its optimised builds write the compact compressed artefact in
-    # the selected profile directory. `bench` also uses Cargo's shared release directory.
-    profile_dir = {"dev": "debug", "test": "debug", "bench": "release"}.get(profile, profile)
+    # wasm-builder writes the uncompressed runtime for the `dev` and `test` profiles. Its
+    # optimised builds write the compact compressed artefact.
     wasm_name = f"{snake}.wasm" if profile in {"dev", "test"} else f"{snake}.compact.compressed.wasm"
-    return (
-        REPO_ROOT / "target" / profile_dir / "wbuild" / f"{runtime}-runtime" / wasm_name
-    )
+    return profile_dir(profile) / "wbuild" / f"{runtime}-runtime" / wasm_name
+
+
+def bencher_path(profile: str) -> Path:
+    return profile_dir(profile) / BENCHER
 
 
 def cargo_build(runtime: str, profile: str) -> None:
-    # Plain `cargo` uses the stable toolchain pinned in rust-toolchain.toml.
     env = {k: v for k, v in os.environ.items() if k != "SKIP_WASM_BUILD"}
-    env["SKIP_PALLET_REVIVE_FIXTURES"] = "1"
     run(
         [
             "cargo", "build",
             "--profile", profile,
             "-p", f"{runtime}-runtime",
+            "-p", BENCHER,
             "--features", "runtime-benchmarks,coinage-benchmark-proof-cache-regenerate",
             "--locked",
         ],
@@ -128,12 +138,15 @@ def harvest(runtime: str, profile: str) -> set[str]:
     wasm = runtime_wasm_path(runtime, profile)
     if not wasm.exists():
         die(f"WASM not found at {wasm} — did the build succeed?")
+    bencher = bencher_path(profile)
+    if not bencher.exists():
+        die(f"{BENCHER} not found at {bencher} — run without --no-build to build it")
 
     # `RUNTIME_LOG=error` lets the `CACHE_ENTRY:` lines through; `off` would hide them.
     env = {**os.environ, "RUNTIME_LOG": "error"}
     output = run_capture(
         [
-            BENCHER, "v1", "benchmark", "pallet",
+            str(bencher), "v1", "benchmark", "pallet",
             "--runtime", str(wasm),
             "--pallet", PALLET,
             "--extrinsic", "*",
@@ -185,7 +198,7 @@ def main() -> None:
     )
     p.add_argument(
         "--no-build", action="store_true",
-        help="Skip the cargo build and use the existing WASM",
+        help="Skip the cargo build and use the existing WASM and frame-omni-bencher",
     )
     p.add_argument(
         "--no-write", action="store_true",
@@ -193,15 +206,15 @@ def main() -> None:
     )
     p.add_argument(
         "--profile", default="release",
-        help="Cargo profile for the runtime build (default: release, matching CI). "
+        help="Cargo profile for the build (default: release, matching CI). "
              "The cached proofs do not depend on the profile.",
     )
     args = p.parse_args()
 
     if args.no_build:
-        log(f"skipping build for {RUNTIME}; using existing WASM")
+        log(f"skipping build for {RUNTIME}; using existing WASM and {BENCHER}")
     else:
-        log(f"building {RUNTIME}-runtime with proof-cache regeneration feature")
+        log(f"building {RUNTIME}-runtime with proof-cache regeneration feature, and {BENCHER}")
         cargo_build(RUNTIME, args.profile)
     log(f"harvesting CACHE_ENTRY lines from {RUNTIME}")
     entries = sorted(harvest(RUNTIME, args.profile))

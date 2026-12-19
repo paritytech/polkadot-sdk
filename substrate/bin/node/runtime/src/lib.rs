@@ -156,6 +156,9 @@ pub mod assets_api;
 /// Genesis presets used by this runtime.
 pub mod genesis_config_presets;
 
+/// Configuration of the Individuality pallets.
+pub mod individuality;
+
 // Make the WASM binary available.
 #[cfg(feature = "std")]
 include!(concat!(env!("OUT_DIR"), "/wasm_binary.rs"));
@@ -1888,7 +1891,7 @@ impl pallet_assets::Config<Instance1> for Runtime {
 	type MetadataDepositPerByte = MetadataDepositPerByte;
 	type ApprovalDeposit = ApprovalDeposit;
 	type StringLimit = StringLimit;
-	type Holder = ();
+	type Holder = AssetsHolder;
 	type Freezer = ();
 	type Extra = ();
 	type CallbackHandle = (pallet_assets_precompiles::ForeignAssetId<Runtime, Instance1>,);
@@ -1897,6 +1900,13 @@ impl pallet_assets::Config<Instance1> for Runtime {
 	type RemoveItemsLimit = ConstU32<1000>;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = ();
+}
+
+// The holds on the assets of `Assets`, which the Individuality pallets need. See `Holder` of
+// `Assets`.
+impl pallet_assets_holder::Config<Instance1> for Runtime {
+	type RuntimeHoldReason = RuntimeHoldReason;
+	type RuntimeEvent = RuntimeEvent;
 }
 
 ord_parameter_types! {
@@ -3129,6 +3139,9 @@ mod runtime {
 	#[runtime::pallet_index(84)]
 	pub type AssetsFreezer = pallet_assets_freezer::Pallet<Runtime, Instance1>;
 
+	#[runtime::pallet_index(85)]
+	pub type AssetsHolder = pallet_assets_holder::Pallet<Runtime, Instance1>;
+
 	#[runtime::pallet_index(86)]
 	pub type Psm = pallet_psm::Pallet<Runtime>;
 
@@ -3167,6 +3180,78 @@ mod runtime {
 
 	#[runtime::pallet_index(100)]
 	pub type HrmpPara = pallet_hrmp_para::Pallet<Runtime>;
+
+	#[runtime::pallet_index(101)]
+	pub type NetworkSuffix = indiv_pallet_network_suffix::Pallet<Runtime>;
+
+	#[runtime::pallet_index(102)]
+	pub type ChunksManager = indiv_pallet_chunks_manager::Pallet<Runtime>;
+
+	#[runtime::pallet_index(103)]
+	pub type Members = indiv_pallet_members::Pallet<Runtime>;
+
+	#[runtime::pallet_index(104)]
+	pub type People = indiv_pallet_people::Pallet<Runtime>;
+
+	#[runtime::pallet_index(105)]
+	pub type PeopleLite = indiv_pallet_people_lite::Pallet<Runtime>;
+
+	#[runtime::pallet_index(106)]
+	pub type Coinage = indiv_pallet_coinage::Pallet<Runtime>;
+
+	#[runtime::pallet_index(107)]
+	pub type DummyDim = indiv_pallet_dummy_dim::Pallet<Runtime>;
+
+	#[runtime::pallet_index(108)]
+	pub type MobRule = indiv_pallet_mob_rule::Pallet<Runtime>;
+
+	#[runtime::pallet_index(109)]
+	pub type Score = indiv_pallet_score::Pallet<Runtime>;
+
+	#[runtime::pallet_index(110)]
+	pub type ProofOfInk = indiv_pallet_proof_of_ink::Pallet<Runtime>;
+
+	#[runtime::pallet_index(111)]
+	pub type Resources = indiv_pallet_resources::Pallet<Runtime>;
+
+	#[runtime::pallet_index(112)]
+	pub type Honour = indiv_pallet_honour::Pallet<Runtime>;
+
+	#[runtime::pallet_index(113)]
+	pub type Airdrop = indiv_pallet_airdrop::Pallet<Runtime>;
+
+	#[runtime::pallet_index(114)]
+	pub type PeopleAirdrops = indiv_pallet_people_airdrops::Pallet<Runtime>;
+
+	#[runtime::pallet_index(115)]
+	pub type Game = indiv_pallet_game::Pallet<Runtime>;
+
+	#[runtime::pallet_index(116)]
+	pub type OriginRestriction = indiv_pallet_origin_restriction::Pallet<Runtime>;
+
+	#[runtime::pallet_index(117)]
+	pub type MembersNotifier = indiv_pallet_members_notifier::Pallet<Runtime>;
+
+	#[runtime::pallet_index(118)]
+	pub type NftCredits = indiv_pallet_nft_credits::Pallet<Runtime>;
+
+	#[runtime::pallet_index(119)]
+	pub type MembersSubscriber = indiv_pallet_members_subscriber::Pallet<Runtime>;
+
+	#[runtime::pallet_index(120)]
+	pub type AliasAccounts = indiv_pallet_alias_accounts::Pallet<Runtime>;
+
+	#[runtime::pallet_index(121)]
+	pub type Pgas = indiv_pallet_pgas::Pallet<Runtime>;
+
+	#[runtime::pallet_index(122)]
+	pub type DotnsGateway = indiv_pallet_dotns_gateway::Pallet<Runtime>;
+
+	#[runtime::pallet_index(123)]
+	pub type Scarcity = indiv_pallet_scarcity::Pallet<Runtime>;
+
+	#[runtime::pallet_index(124)]
+	pub type NftClaims = indiv_pallet_nft_claims::Pallet<Runtime>;
 }
 
 /// The address format for describing accounts.
@@ -3488,6 +3573,30 @@ mod benches {
 		[pallet_verify_signature, VerifySignature]
 		[pallet_meta_tx, MetaTx]
 		[pallet_psm, Psm]
+		[indiv_pallet_airdrop, Airdrop]
+		[indiv_pallet_alias_accounts, AliasAccounts]
+		[indiv_pallet_chunks_manager, ChunksManager]
+		[indiv_pallet_coinage, Coinage]
+		[indiv_pallet_dotns_gateway, DotnsGateway]
+		[indiv_pallet_dummy_dim, DummyDim]
+		[indiv_pallet_game, Game]
+		[indiv_pallet_honour, Honour]
+		[indiv_pallet_members, Members]
+		[indiv_pallet_members_notifier, MembersNotifier]
+		[indiv_pallet_members_subscriber, MembersSubscriber]
+		[indiv_pallet_mob_rule, MobRule]
+		[indiv_pallet_network_suffix, NetworkSuffix]
+		[indiv_pallet_nft_claims, NftClaims]
+		[indiv_pallet_nft_credits, NftCredits]
+		[indiv_pallet_origin_restriction, OriginRestriction]
+		[indiv_pallet_people, People]
+		[indiv_pallet_people_airdrops, PeopleAirdrops]
+		[indiv_pallet_people_lite, PeopleLite]
+		[indiv_pallet_pgas, Pgas]
+		[indiv_pallet_proof_of_ink, ProofOfInk]
+		[indiv_pallet_resources, Resources]
+		[indiv_pallet_scarcity, Scarcity]
+		[indiv_pallet_score, Score]
 	);
 }
 
