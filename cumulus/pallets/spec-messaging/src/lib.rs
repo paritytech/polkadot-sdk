@@ -263,18 +263,6 @@ pub mod pallet {
 	pub type PausedInbound<T: Config> =
 		StorageMap<_, Twox64Concat, InboundQueueId, (), OptionQuery>;
 
-	/// The factor that multiplies the base delivery fee of [`SpecMsgRouter`]'s XCM to a sibling.
-	/// It rises while that sibling's XCM channel is congested.
-	#[pallet::storage]
-	pub type DeliveryFeeFactor<T: Config> = StorageMap<
-		_,
-		Twox64Concat,
-		ParaId,
-		sp_runtime::FixedU128,
-		ValueQuery,
-		polkadot_runtime_parachains::GetMinFeeFactor<Pallet<T>>,
-	>;
-
 	/// Captured after block initialization and consumed by the block's only messaging inherent.
 	/// Only a bundle's first block has one, so a candidate consumes in one block.
 	#[pallet::storage]
@@ -1554,7 +1542,6 @@ impl<T: Config> Pallet<T> {
 		let AdmittedRegisterRead { mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
 		let start = lossy.frontier.root();
-		xcm_transport::lower_fee_on_ack::<T>(channel_id, &state, register.up_to, sent);
 
 		if register.status == RegisterStatus::Closed {
 			OutChannels::<T>::remove(channel_id);

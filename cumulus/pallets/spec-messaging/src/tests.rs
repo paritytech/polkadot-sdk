@@ -635,8 +635,6 @@ fn a_terminal_watermark_outside_sender_history_retires_only_after_a_fresh_read()
 			assert_eq!(SpecMessaging::outbound_up_to()[&ch], ack.up_to);
 			assert_eq!(SpecMessaging::consumed_streams().registers[&ch], MessagePosition(2));
 			let written = SpecMessaging::outbound_frontiers();
-			let factor = sp_runtime::FixedU128::from_u32(2);
-			DeliveryFeeFactor::<Test>::insert(ch.recipient, factor);
 			let closed =
 				Register { status: RegisterStatus::Closed, up_to: MessagePosition(terminal) };
 			let stale = next_register(ch, &mut MmrFrontier::new(), closed);
@@ -654,7 +652,6 @@ fn a_terminal_watermark_outside_sender_history_retires_only_after_a_fresh_read()
 			assert!(!OutChannels::<Test>::contains_key(ch));
 			assert!(!SpecMessaging::outbound_up_to().contains_key(&ch));
 			assert_eq!(SpecMessaging::outbound_frontiers(), written);
-			assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), factor);
 			System::assert_has_event(
 				Event::<Test>::OutboundChannelRetired {
 					channel: ch,
@@ -2549,7 +2546,6 @@ mod xcm_layer {
 		},
 		VersionedLocation, VersionedXcm,
 	};
-	use sp_runtime::FixedU128;
 	use xcm_builder::InspectMessageQueues;
 
 	fn sibling() -> Location {
@@ -2835,8 +2831,6 @@ mod xcm_layer {
 			for _ in 0..window {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
-			let factor = || DeliveryFeeFactor::<Test>::get(first.recipient);
-			assert!(factor() > FixedU128::from_u32(1));
 			assert_err!(
 				SpecMessaging::open_channel(root.clone(), first.recipient, 0, 0),
 				Error::<Test>::UnexpectedLaneNumber
@@ -2860,7 +2854,6 @@ mod xcm_layer {
 					LossyRead { frontier: MmrFrontier::new(), payload: open_register().encode() }
 				)
 			));
-			assert_eq!(factor(), FixedU128::from_u32(1));
 			for _ in 0..window {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
@@ -2868,8 +2861,6 @@ mod xcm_layer {
 			assert!(sent_on(first.data_stream()).is_empty());
 			assert!(matches!(send_xcm::<Router>(sibling(), xcm()), Err(SendError::Transport(_))));
 
-			let raised = factor();
-			assert!(raised > FixedU128::from_u32(1));
 			let mut frontier = MmrFrontier::new();
 			frontier.append(leaf_hash_with_version(LEAF_VERSION, &open_register().encode()));
 			let data = u64::from(window);
@@ -2880,8 +2871,8 @@ mod xcm_layer {
 				let ack = Register { up_to: MessagePosition(up_to), status };
 				let read = next_register(first, &mut frontier, ack);
 				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
-				assert_eq!(factor(), raised);
 			}
+			assert!(!OutChannels::<Test>::contains_key(first));
 		});
 	}
 
@@ -2918,8 +2909,7 @@ mod xcm_layer {
 
 	fn expected_delivery_weight(len: u32) -> Weight {
 		SpecMessaging::send_weight(xcm_out(), len) +
-			<<Test as Config>::WeightInfo as WeightInfo>::outbound_xcm_lane() +
-			MockDbWeight::get().reads_writes(1, 1)
+			<<Test as Config>::WeightInfo as WeightInfo>::outbound_xcm_lane()
 	}
 
 	#[test]
@@ -3120,104 +3110,20 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn the_delivery_fee_rises_while_more_than_half_the_window_is_unconfirmed() {
+	fn the_delivery_fee_stays_at_the_base_while_the_window_fills() {
 		new_test_ext().execute_with(|| {
-			let peer = out_channel().recipient;
 			open_xcm_channel();
 			let price = || {
 				let (mut d, mut m) = (Some(sibling()), Some(xcm()));
 				Router::validate(&mut d, &mut m).unwrap().1
 			};
-			let factor = || DeliveryFeeFactor::<Test>::get(peer);
-			let (one, step) = (FixedU128::from_u32(1), FixedU128::from_rational(105, 100));
 			let base = price();
-			// `MaxInFlight` is 4: two unconfirmed sends are half of it.
-			for _ in 0..2 {
+			assert!(!base.is_none());
+			for _ in 1..MaxInFlight::get() {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
-			assert_eq!(factor(), one);
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
-			assert_eq!(factor(), step);
-			assert!(price() > base);
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
-			assert_eq!(factor(), step * step);
-
-			let mut frontier = MmrFrontier::new();
-			frontier.append(leaf_hash_with_version(LEAF_VERSION, &open_register().encode()));
-			let mut apply = |register| {
-				roll_one_block();
-				let read = next_register(xcm_out(), &mut frontier, register);
-				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
-			};
-			let ack = |up_to| Register { up_to: MessagePosition(up_to), ..open_register() };
-			apply(ack(1));
-			assert_eq!(factor(), step * step);
-			apply(ack(3));
-			assert_eq!(factor(), step);
-			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
-			assert_eq!(factor(), step);
-			// A size raise repeats `up_to`, so it confirms nothing new.
-			let raised = RegisterStatus::Open { max_message_size: 2048 };
-			apply(Register { status: raised, ..ack(3) });
-			assert_eq!(factor(), step);
-			apply(Register { status: raised, ..ack(5) });
-			assert_eq!((factor(), price()), (one, base));
+			assert_eq!(price(), base);
 		});
-	}
-
-	#[test]
-	fn draining_a_window_in_one_ack_restores_the_base_fee() {
-		use ::xcm::latest::{Instruction::Transact, OriginKind};
-
-		new_test_ext().execute_with(|| {
-			let ch = xcm_out();
-			let max_message_size = MAX_SPECULATIVE_MESSAGE_LEN;
-			opened(ch, max_message_size);
-			let status = RegisterStatus::Open { max_message_size };
-			let mut frontier = MmrFrontier::new();
-			let mut ack = Register { up_to: MessagePosition(0), status };
-			frontier.append(leaf_hash_with_version(LEAF_VERSION, &ack.encode()));
-			let large = Xcm(vec![Transact {
-				origin_kind: OriginKind::SovereignAccount,
-				fallback_max_weight: None,
-				call: vec![0; 64 * 1024].into(),
-			}]);
-			for message in [xcm(), large] {
-				for _ in 0..MaxInFlight::get() {
-					assert_ok!(send_xcm::<Router>(sibling(), message.clone()));
-				}
-				assert!(DeliveryFeeFactor::<Test>::get(ch.recipient) > FixedU128::from_u32(1));
-				roll_one_block();
-				ack.up_to.0 += u64::from(MaxInFlight::get());
-				let read = next_register(ch, &mut frontier, ack);
-				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
-				assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), FixedU128::from_u32(1));
-			}
-		});
-	}
-
-	#[test]
-	fn a_terminal_ack_lowers_the_fee_only_for_the_xcm_domain() {
-		for domain in [XCM_CHANNEL_DOMAIN, 1] {
-			new_test_ext().execute_with(|| {
-				let ch = OutChannelId { domain, ..xcm_out() };
-				want_open(ch);
-				assert_ok!(SpecMessaging::close_channel(
-					RuntimeOrigin::root(),
-					ch.recipient,
-					domain,
-					ch.num
-				));
-				let raised = FixedU128::from_rational(105, 100);
-				DeliveryFeeFactor::<Test>::insert(ch.recipient, raised);
-				let closed = Register { status: RegisterStatus::Closed, up_to: MessagePosition(1) };
-				let read = next_register(ch, &mut MmrFrontier::new(), closed);
-				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
-				let expected =
-					if domain == XCM_CHANNEL_DOMAIN { FixedU128::from_u32(1) } else { raised };
-				assert_eq!(DeliveryFeeFactor::<Test>::get(ch.recipient), expected);
-			});
-		}
 	}
 
 	#[test]
@@ -3490,13 +3396,10 @@ fn force_close_preserves_other_lanes_and_the_outbound_frontier() {
 		let stream = out_channel().data_stream();
 		let frontier = OutboundFrontier::<Test>::get(stream);
 		assert_eq!(frontier.leaf_count(), 1);
-		let premium = sp_runtime::FixedU128::from_u32(2);
-		DeliveryFeeFactor::<Test>::insert(peer, premium);
 
 		assert_ok!(SpecMessaging::force_close(RuntimeOrigin::root(), peer, 0, 0));
 		assert_ok!(SpecMessaging::force_close_inbound(RuntimeOrigin::root(), peer, 0, 0));
 		roll_one_block();
-		assert_eq!(DeliveryFeeFactor::<Test>::get(peer), premium);
 		for (id, num, exists) in [(peer, 0, false), (peer, 1, true), (other, 0, true)] {
 			assert_eq!(
 				InChannels::<Test>::contains_key(
@@ -3554,7 +3457,6 @@ fn offboarding_keeps_xcm_paused_until_resumed_and_allows_other_queues_to_drain()
 		accept(b);
 		HrmpClosing::<Test>::insert(a.sender, ());
 		HrmpClosing::<Test>::insert(b.sender, ());
-		DeliveryFeeFactor::<Test>::insert(b.sender, sp_runtime::FixedU128::from_u32(2));
 		assert_ok!(SpecMessaging::enact_messages(
 			RuntimeOrigin::none(),
 			channel_item(a, vec![data(&first)])
@@ -3577,7 +3479,6 @@ fn offboarding_keeps_xcm_paused_until_resumed_and_allows_other_queues_to_drain()
 		assert!(!InChannels::<Test>::contains_key(a.queue(), a.num.to_be_bytes()));
 		assert!(!HrmpClosing::<Test>::contains_key(a.sender));
 		assert!(HrmpClosing::<Test>::contains_key(b.sender));
-		assert!(DeliveryFeeFactor::<Test>::contains_key(b.sender));
 		assert_eq!(MessageQueue::footprint(origin_a.clone()).ready_pages, 1);
 		roll_one_block();
 		assert_ok!(SpecMessaging::enact_messages(

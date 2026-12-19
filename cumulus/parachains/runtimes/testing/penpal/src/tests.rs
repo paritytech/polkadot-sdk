@@ -37,9 +37,7 @@ use cumulus_pallet_parachain_system::{
 use cumulus_pallet_spec_messaging::{
 	AppliedRegister, OutChannelState, OutChannels, OutboundMessages,
 };
-use cumulus_primitives_core::{
-	AbridgedHrmpChannel, AggregateMessageOrigin, InboundQueueId, ParaId,
-};
+use cumulus_primitives_core::{AbridgedHrmpChannel, AggregateMessageOrigin, InboundQueueId};
 use cumulus_primitives_spec_messaging::{MessagePosition, SPMS_ENGINE_ID};
 use cumulus_primitives_spec_messaging_protocol::{
 	ChannelMessage, InChannelId, Register, RegisterStatus, MAX_SPECULATIVE_MESSAGE_LEN,
@@ -226,53 +224,6 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 			}
 		});
 	}
-}
-
-#[test]
-fn an_advancing_ack_lowers_the_next_finalized_fee_quote() {
-	use codec::Encode;
-	use cumulus_primitives_spec_messaging::{leaf_hash_with_version, MmrFrontier, LEAF_VERSION};
-	use cumulus_primitives_spec_messaging_protocol::{LossyRead, MessagingInherentData};
-
-	new_test_ext().execute_with(|| {
-		let channel = SpecMessaging::outbound_xcm_lane(SIBLING.into());
-		assert_ok!(SpecMessaging::open_channel(
-			RuntimeOrigin::root(),
-			channel.recipient,
-			channel.domain,
-			channel.num
-		));
-		let mut frontier = MmrFrontier::new();
-		let mut apply_ack = |up_to, max_message_size| {
-			let payload = Register {
-				up_to: MessagePosition(up_to),
-				status: RegisterStatus::Open { max_message_size },
-			}
-			.encode();
-			let before = frontier.clone();
-			frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
-			let read = LossyRead { frontier: before, payload };
-			assert_ok!(SpecMessaging::enact_messages(
-				RuntimeOrigin::none(),
-				MessagingInherentData { registers: [(channel, read)].into(), ..Default::default() }
-			));
-		};
-		let quote = || Assets::try_from(finalized_delivery_fee().unwrap()).unwrap();
-
-		apply_ack(0, 1024);
-		let window: u32 = <Runtime as cumulus_pallet_spec_messaging::Config>::MaxInFlight::get();
-		for _ in 0..window / 2 + 2 {
-			assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
-		}
-		let congested = quote();
-		initialize_next_block();
-		apply_ack(2, 1024);
-		let reduced = quote();
-		assert!(reduced < congested);
-		initialize_next_block();
-		apply_ack(2, 2048);
-		assert_eq!(quote(), reduced);
-	});
 }
 
 #[test]
@@ -622,8 +573,7 @@ fn sent_topics() -> Vec<u8> {
 }
 
 #[test]
-fn a_send_flood_stops_at_the_in_flight_window_in_order_and_raises_the_fee() {
-	use cumulus_pallet_spec_messaging::DeliveryFeeFactor;
+fn a_send_flood_stops_at_the_in_flight_window_in_order() {
 	new_test_ext().execute_with(|| {
 		open_spec_msg_channel();
 		frame_system::Pallet::<Runtime>::note_finished_initialize();
@@ -646,6 +596,5 @@ fn a_send_flood_stops_at_the_in_flight_window_in_order_and_raises_the_fee() {
 		}
 		sent.extend(sent_topics());
 		assert_eq!(sent, (0..window as u8).collect::<Vec<_>>(), "every accepted send, in order");
-		assert!(DeliveryFeeFactor::<Runtime>::get(ParaId::from(SIBLING)) > 1.into());
 	});
 }

@@ -18,14 +18,14 @@
 //! SCALE-encoded `VersionedXcm`. [`EnqueueToXcmQueue`] uses one queue per sender and domain.
 
 use crate::{
-	BlockStreamsRoot, Config, DeliveryFeeFactor, Error, HrmpClosing, OnSpecMsgData,
-	OutChannelState, OutChannels, OutboundMessages, Pallet, WeightInfo,
+	BlockStreamsRoot, Config, Error, HrmpClosing, OnSpecMsgData, OutChannels, OutboundMessages,
+	Pallet, WeightInfo,
 };
 use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};
 use core::marker::PhantomData;
 use cumulus_primitives_core::{ChannelStatus, GetChannelInfo};
-use cumulus_primitives_spec_messaging::{InboundQueueId, MessagePosition, StreamId};
+use cumulus_primitives_spec_messaging::{InboundQueueId, StreamId};
 use cumulus_primitives_spec_messaging_protocol::{ChannelMessage, OutChannelId};
 use frame_support::{
 	dispatch::DispatchClass,
@@ -104,8 +104,7 @@ impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crat
 /// - During HRMP cutover, a closed spec-msg channel refuses new sends so HRMP can drain.
 /// - An open channel without capacity is a hard [`SendError::Transport`]: falling through would
 ///   lose the XCM in `XcmpQueue`.
-/// - `Price` is usually `ExponentialPrice` over [`Pallet`], which tracks the channel's congestion
-///   in [`DeliveryFeeFactor`].
+/// - `Price` is usually `ExponentialPrice` over [`Pallet`], which charges the base and byte fees.
 /// - Each delivery charges its weight to the block. A send during an extrinsic returns
 ///   [`SendError::Transport`] if it would exceed the normal-class or total block weight limit. A
 ///   hook's send, such as XCM the message queue executes, goes to the mandatory class with no room
@@ -212,9 +211,8 @@ where
 	) -> Result<XcmHash, SendError> {
 		let len = encoded.len();
 		let weight = delivery_weight::<T>(channel, len as u32);
-		let (position, message_id) = send_xcm_leaf::<T>(channel, encoded, topic)
+		let message_id = send_xcm_leaf::<T>(channel, encoded, topic)
 			.map_err(|_| SendError::Transport("spec-msg XCM send failed"))?;
-		raise_fee_on_send::<T>(channel, position, len);
 		// Not a call, so nothing else charges the send and the commit it causes.
 		frame_system::Pallet::<T>::register_extra_weight_unchecked(weight, send_class::<T>());
 		Ok(message_id)
@@ -225,67 +223,27 @@ pub(super) fn send_xcm_leaf<T: Config>(
 	channel: OutChannelId,
 	encoded: Vec<u8>,
 	topic: Option<XcmHash>,
-) -> Result<(MessagePosition, XcmHash), Error<T>> {
+) -> Result<XcmHash, Error<T>> {
 	let message_id = topic.unwrap_or_else(|| sp_io::hashing::blake2_256(&encoded));
 	let position = Pallet::<T>::send(channel, encoded)?;
 	Pallet::<T>::deposit_event(crate::Event::XcmSent { channel, position, message_id });
-	Ok((position, message_id))
+	Ok(message_id)
 }
 
-/// Charge lane selection and the fee-factor update alongside the send.
+/// Charge lane selection alongside the send.
 pub fn delivery_weight<T: Config>(channel: OutChannelId, len: u32) -> Weight {
-	Pallet::<T>::send_weight(channel, len)
-		.saturating_add(T::WeightInfo::outbound_xcm_lane())
-		.saturating_add(T::DbWeight::get().reads_writes(1, 1))
+	Pallet::<T>::send_weight(channel, len).saturating_add(T::WeightInfo::outbound_xcm_lane())
 }
 
-/// The window is shared by every user of the chain, so whoever holds it past half pays more for
-/// each further send, as HRMP prices a channel's queue.
-fn is_congested<T: Config>(in_flight: u64) -> bool {
-	in_flight > u64::from(T::MaxInFlight::get() / 2)
-}
-
-fn raise_fee_on_send<T: Config>(channel: OutChannelId, sent: MessagePosition, len: usize) {
-	let up_to = OutChannels::<T>::get(channel).map_or(0, |state| state.acknowledged_up_to().0);
-	let in_flight = sent.0.saturating_add(1).saturating_sub(up_to);
-	if is_congested::<T>(in_flight) {
-		Pallet::<T>::increase_fee_factor(channel.recipient, len as u128);
-	}
-}
-
-/// A terminal register outside the sender's history shows no drop in congestion.
-pub(super) fn lower_fee_on_ack<T: Config>(
-	channel: OutChannelId,
-	state: &OutChannelState,
-	up_to: MessagePosition,
-	sent: u64,
-) {
-	if channel.domain != XCM_CHANNEL_DOMAIN ||
-		up_to.0 > sent ||
-		state.register.is_some_and(|last| up_to <= last.register.up_to)
-	{
-		return;
-	}
-	// The first Open also clears any premium left by the predecessor.
-	if up_to.0 == sent {
-		if state.want_open || channel == Pallet::<T>::outbound_xcm_lane(channel.recipient) {
-			DeliveryFeeFactor::<T>::remove(channel.recipient);
-		}
-	} else if state.want_open && !is_congested::<T>(sent - up_to.0) {
-		Pallet::<T>::decrease_fee_factor(channel.recipient);
-	}
-}
-
+/// The price stays at the base and byte fees: `MaxInFlight` credit bounds a channel instead.
 impl<T: Config> FeeTracker for Pallet<T> {
 	type Id = ParaId;
 
-	fn get_fee_factor(id: ParaId) -> FixedU128 {
-		DeliveryFeeFactor::<T>::get(id)
+	fn get_fee_factor(_: ParaId) -> FixedU128 {
+		Self::MIN_FEE_FACTOR
 	}
 
-	fn set_fee_factor(id: ParaId, val: FixedU128) {
-		DeliveryFeeFactor::<T>::insert(id, val);
-	}
+	fn set_fee_factor(_: ParaId, _: FixedU128) {}
 }
 
 /// The class a router send is charged to: a transaction's to the normal class, any other's, run by
