@@ -95,7 +95,6 @@ pub struct EthExtraImpl;
 
 impl EthExtra for EthExtraImpl {
 	type Config = Test;
-	type Call = RuntimeCall;
 	type ExtensionV0 = SignedExtra;
 	type ExtensionOtherVersions = sp_runtime::traits::InvalidVersion;
 

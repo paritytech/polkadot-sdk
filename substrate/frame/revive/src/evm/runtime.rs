@@ -25,8 +25,7 @@ use crate::{
 };
 use codec::{Decode, DecodeWithMemTracking, Encode};
 use frame_support::{
-	Parameter,
-	dispatch::{DispatchInfo, GetDispatchInfo},
+	dispatch::{CachedCall, DispatchInfo, GetDispatchInfo},
 	traits::{
 		InherentBuilder, IsSubType, SignedTransactionBuilder,
 		fungible::Balanced,
@@ -40,11 +39,14 @@ use sp_runtime::{
 	Debug, OpaqueExtrinsic, Weight,
 	generic::{self, CheckedExtrinsic, ExtrinsicFormat},
 	traits::{
-		Checkable, Dispatchable, ExtrinsicCall, ExtrinsicLike, ExtrinsicMetadata, LazyExtrinsic,
-		Pipeline, TransactionExtension,
+		Checkable, ExtrinsicCall, ExtrinsicLike, ExtrinsicMetadata, LazyExtrinsic, Pipeline,
+		TransactionExtension,
 	},
 	transaction_validity::{InvalidTransaction, TransactionValidityError},
 };
+
+/// The call held by the extrinsic of a runtime configured by `E`.
+type ExtrinsicCallOf<E> = CachedCall<CallOf<<E as EthExtra>::Config>>;
 
 /// Used to set the weight limit argument of a `eth_call` or `eth_instantiate_with_code` call.
 pub trait SetWeightLimit {
@@ -60,7 +62,7 @@ pub trait SetWeightLimit {
 pub struct UncheckedExtrinsic<Address, Signature, E: EthExtra>(
 	pub  generic::UncheckedExtrinsic<
 		Address,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -75,7 +77,7 @@ where
 {
 	type Identity = generic::UncheckedExtrinsic<
 		Address,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -83,7 +85,7 @@ where
 	fn type_info() -> scale_info::Type {
 		generic::UncheckedExtrinsic::<
 			Address,
-			E::Call,
+			ExtrinsicCallOf<E>,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -95,7 +97,7 @@ impl<Address, Signature, E: EthExtra>
 	From<
 		generic::UncheckedExtrinsic<
 			Address,
-			E::Call,
+			ExtrinsicCallOf<E>,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -105,7 +107,7 @@ impl<Address, Signature, E: EthExtra>
 	fn from(
 		utx: generic::UncheckedExtrinsic<
 			Address,
-			E::Call,
+			ExtrinsicCallOf<E>,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -128,14 +130,14 @@ impl<Address, Signature, E: EthExtra> ExtrinsicMetadata
 {
 	const VERSIONS: &'static [u8] = generic::UncheckedExtrinsic::<
 		Address,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
 	>::VERSIONS;
 	type TransactionExtensionPipelines = <generic::UncheckedExtrinsic<
 		Address,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -145,7 +147,7 @@ impl<Address, Signature, E: EthExtra> ExtrinsicMetadata
 impl<Address: TypeInfo, Signature: TypeInfo, E: EthExtra> ExtrinsicCall
 	for UncheckedExtrinsic<Address, Signature, E>
 {
-	type Call = E::Call;
+	type Call = ExtrinsicCallOf<E>;
 
 	fn call(&self) -> &Self::Call {
 		self.0.call()
@@ -166,7 +168,7 @@ where
 	// required by Checkable for `generic::UncheckedExtrinsic`
 	generic::UncheckedExtrinsic<
 		LookupSource,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -174,7 +176,7 @@ where
 			Lookup,
 			Checked = CheckedExtrinsic<
 				AccountIdOf<E::Config>,
-				E::Call,
+				ExtrinsicCallOf<E>,
 				E::ExtensionV0,
 				E::ExtensionOtherVersions,
 			>,
@@ -182,7 +184,7 @@ where
 {
 	type Checked = CheckedExtrinsic<
 		AccountIdOf<E::Config>,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
 	>;
@@ -291,7 +293,7 @@ impl<Address, Signature, E: EthExtra> LazyExtrinsic for UncheckedExtrinsic<Addre
 where
 	generic::UncheckedExtrinsic<
 		Address,
-		E::Call,
+		ExtrinsicCallOf<E>,
 		Signature,
 		E::ExtensionV0,
 		E::ExtensionOtherVersions,
@@ -307,25 +309,16 @@ pub trait EthExtra {
 	/// The Runtime configuration.
 	type Config: Config + TxConfig;
 
-	/// The call of the runtime's extrinsic: the `RuntimeCall`, or a
-	/// [`CachedCall`](frame_support::dispatch::CachedCall) of it.
-	type Call: Parameter
-		+ Dispatchable<RuntimeOrigin = <Self::Config as frame_system::Config>::RuntimeOrigin>
-		+ GetDispatchInfo
-		+ From<CallOf<Self::Config>>
-		+ IsSubType<crate::Call<Self::Config>>
-		+ 'static;
-
 	/// The Runtime's transaction extension version 0.
 	/// It should include at least:
 	/// - [`frame_system::CheckNonce`] to ensure that the nonce from the Ethereum transaction is
 	///   correct.
-	type ExtensionV0: TransactionExtension<Self::Call>;
+	type ExtensionV0: TransactionExtension<CachedCall<CallOf<Self::Config>>>;
 
 	/// The Runtime's transaction extension versions other than 0.
 	///
 	/// Use [`sp_runtime::traits::InvalidVersion`] if no other versions should be supported.
-	type ExtensionOtherVersions: Pipeline<Self::Call>;
+	type ExtensionOtherVersions: Pipeline<CachedCall<CallOf<Self::Config>>>;
 
 	/// Get the transaction extension to apply to an unsigned [`crate::Call::eth_transact`]
 	/// extrinsic.
@@ -354,7 +347,7 @@ pub trait EthExtra {
 	) -> Result<
 		CheckedExtrinsic<
 			AccountIdOf<Self::Config>,
-			Self::Call,
+			CachedCall<CallOf<Self::Config>>,
 			Self::ExtensionV0,
 			Self::ExtensionOtherVersions,
 		>,
@@ -444,7 +437,7 @@ pub trait EthExtra {
 				signer.into(),
 				Self::get_eth_extension(nonce, Zero::zero()),
 			),
-			function: Self::Call::from(call_info.call),
+			function: CachedCall::new(call_info.call),
 		})
 	}
 }
@@ -599,7 +592,7 @@ mod test {
 					payload: signed_transaction.signed_payload().clone(),
 				});
 
-				let uxt: UncheckedExtrinsic = generic::UncheckedExtrinsic::new_bare(call).into();
+				let uxt: UncheckedExtrinsic = generic::UncheckedExtrinsic::new_bare(call.into()).into();
 				let encoded_len = uxt.encoded_size();
 				let result: CheckedExtrinsic<_, _, _> = uxt.check(&TestContext {})?;
 				let (account_id, extra): (AccountId32, SignedExtra) = match result.format {
@@ -618,7 +611,7 @@ mod test {
 
 				Ok((
 					encoded_len as u32,
-					result.function,
+					result.function.into_inner(),
 					extra,
 					tx,
 					self.dry_run.unwrap().weight_required,
@@ -758,7 +751,7 @@ mod test {
 				let call = RuntimeCall::Contracts(crate::Call::eth_transact {
 					payload: vec![0u8; len as usize],
 				});
-				let uxt: UncheckedExtrinsic = generic::UncheckedExtrinsic::new_bare(call).into();
+				let uxt: UncheckedExtrinsic = generic::UncheckedExtrinsic::new_bare(call.into()).into();
 				uxt.check(&TestContext {}).map(|_| ())
 			})
 		};

@@ -54,7 +54,7 @@ use cumulus_pallet_parachain_system::RelayNumberMonotonicallyIncreases;
 use cumulus_primitives_core::{AggregateMessageOrigin, ParaId, VerifySchedulingSignature};
 use frame_support::{
 	construct_runtime, derive_impl,
-	dispatch::{CachedCall, CachedCallValidator, DispatchClass},
+	dispatch::{CachedCallValidator, DispatchClass},
 	genesis_builder_helper::{build_state, get_preset},
 	ord_parameter_types,
 	pallet_prelude::Weight,
@@ -151,7 +151,6 @@ pub struct EthExtraImpl;
 
 impl EthExtra for EthExtraImpl {
 	type Config = Runtime;
-	type Call = CachedCall<RuntimeCall>;
 	type ExtensionV0 = TxExtension;
 	type ExtensionOtherVersions = sp_runtime::traits::InvalidVersion;
 

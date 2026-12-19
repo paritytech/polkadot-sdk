@@ -3207,7 +3207,6 @@ pub struct EthExtraImpl;
 
 impl EthExtra for EthExtraImpl {
 	type Config = Runtime;
-	type Call = CachedCall<RuntimeCall>;
 	type ExtensionV0 = TxExtension;
 	type ExtensionOtherVersions = sp_runtime::traits::InvalidVersion;
 

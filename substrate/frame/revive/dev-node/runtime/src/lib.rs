@@ -26,7 +26,7 @@ extern crate alloc;
 use alloc::{vec, vec::Vec};
 use currency::*;
 use frame_support::{
-	dispatch::{CachedCall, CachedCallValidator},
+	dispatch::CachedCallValidator,
 	weights::{
 		constants::{BlockExecutionWeight, ExtrinsicBaseWeight, WEIGHT_REF_TIME_PER_SECOND},
 		Weight,
@@ -196,7 +196,6 @@ pub struct EthExtraImpl;
 
 impl EthExtra for EthExtraImpl {
 	type Config = Runtime;
-	type Call = CachedCall<RuntimeCall>;
 	type ExtensionV0 = TxExtension;
 	type ExtensionOtherVersions = sp_runtime::traits::InvalidVersion;
 
