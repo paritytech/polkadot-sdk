@@ -135,6 +135,11 @@ pub trait StakeStrategy {
 		Self::CoreStaking::total_stake(&pool_account.0).unwrap_or_default()
 	}
 
+	/// Whether the pool account is still a staker in [`Self::CoreStaking`].
+	fn is_bonded(pool_account: Pool<Self::AccountId>) -> bool {
+		Self::CoreStaking::stake(&pool_account.0).is_ok()
+	}
+
 	/// Which strategy the pool account is using.
 	///
 	/// This can be different from the [`Self::strategy_type`] of the adapter if the pool has not
@@ -401,6 +406,15 @@ impl<
 
 	fn total_balance(pool_account: Pool<Self::AccountId>) -> Option<BalanceOf<T>> {
 		Delegation::agent_balance(pool_account.into())
+	}
+
+	/// A migrated pool stays an agent until it is dissolved, even after its stash is removed from
+	/// staking.
+	fn pool_strategy(pool_account: Pool<Self::AccountId>) -> StakeStrategyType {
+		match Delegation::agent_balance(pool_account.into()) {
+			Some(_) => StakeStrategyType::Delegate,
+			None => StakeStrategyType::Transfer,
+		}
 	}
 
 	fn member_delegation_balance(member_account: Member<T::AccountId>) -> Option<BalanceOf<T>> {

@@ -2074,8 +2074,8 @@ pub mod pallet {
 		RewardPoolNotFound,
 		/// A sub pool does not exist.
 		SubPoolsNotFound,
-		/// The bonded account should only be killed by the staking system when the depositor is
-		/// withdrawing
+		/// The bonded account should only be killed by the staking system when the pool is
+		/// destroying.
 		BondedStashKilledPrematurely,
 		/// The delegation feature is unsupported.
 		DelegationUnsupported,
@@ -2269,6 +2269,11 @@ pub mod pallet {
 
 			let (mut member, mut bonded_pool, mut reward_pool) =
 				Self::get_member_with_pools(&member_account)?;
+			// ensure pool is not in an un-migrated state.
+			ensure!(
+				!Self::api_pool_needs_delegate_migration(member.pool_id),
+				Error::<T>::NotMigrated
+			);
 
 			bonded_pool.ok_to_unbond_with(&who, &member_account, &member, unbonding_points)?;
 
@@ -2292,7 +2297,10 @@ pub mod pallet {
 
 			// Unbond in the actual underlying nominator.
 			let unbonding_balance = bonded_pool.dissolve(unbonding_points);
-			T::StakeAdapter::unbond(Pool::from(bonded_pool.bonded_account()), unbonding_balance)?;
+			let pool_account = Pool::from(bonded_pool.bonded_account());
+			if T::StakeAdapter::is_bonded(pool_account.clone()) {
+				T::StakeAdapter::unbond(pool_account, unbonding_balance)?;
+			}
 
 			// Note that we lazily create the unbonding pools here if they don't already exist
 			let mut sub_pools = SubPoolsStorage::<T>::get(member.pool_id)
@@ -2412,6 +2420,11 @@ pub mod pallet {
 
 			let mut member =
 				PoolMembers::<T>::get(&member_account).ok_or(Error::<T>::PoolMemberNotFound)?;
+			// ensure pool is not in an un-migrated state.
+			ensure!(
+				!Self::api_pool_needs_delegate_migration(member.pool_id),
+				Error::<T>::NotMigrated
+			);
 			let active_era = T::StakeAdapter::current_era();
 
 			let bonded_pool = BondedPool::<T>::get(member.pool_id)
@@ -2444,18 +2457,30 @@ pub mod pallet {
 			ensure!(!withdrawn_points.is_empty(), Error::<T>::CannotWithdrawAny);
 
 			// Before calculating the `balance_to_unbond`, we call withdraw unbonded to ensure the
-			// `transferable_balance` is correct.
-			let stash_killed = T::StakeAdapter::withdraw_unbonded(
-				Pool::from(bonded_pool.bonded_account()),
-				num_slashing_spans,
-			)?;
+			// `transferable_balance` is correct. If the pool stash is already gone from staking, an
+			// earlier withdrawal released all unlocked funds to the pool and there is nothing left
+			// to withdraw.
+			let stash_killed = if T::StakeAdapter::is_bonded(Pool::from(pool_account.clone())) {
+				T::StakeAdapter::withdraw_unbonded(
+					Pool::from(pool_account.clone()),
+					num_slashing_spans,
+				)?
+			} else {
+				false
+			};
 
-			// defensive-only: the depositor puts enough funds into the stash so that it will only
-			// be destroyed when they are leaving.
+			// The stash can be removed before the depositor leaves. In a destroying pool any
+			// withdrawal may remove it.
 			ensure!(
-				!stash_killed || caller == bonded_pool.roles.depositor,
+				!stash_killed || bonded_pool.is_destroying(),
 				Error::<T>::Defensive(DefensiveError::BondedStashKilledPrematurely)
 			);
+
+			let withdraw_weight = if stash_killed {
+				T::WeightInfo::withdraw_unbonded_kill(num_slashing_spans)
+			} else {
+				T::WeightInfo::withdraw_unbonded_update(num_slashing_spans)
+			};
 
 			if stash_killed {
 				// Maybe an extra consumer left on the pool account, if so, remove it.
@@ -2502,12 +2527,14 @@ pub mod pallet {
 
 			// this can fail if the pool uses `DelegateStake` strategy and the member delegation
 			// is not claimed yet. See `Call::migrate_delegation()`.
-			T::StakeAdapter::member_withdraw(
-				Member::from(member_account.clone()),
-				Pool::from(bonded_pool.bonded_account()),
-				balance_to_unbond,
-				num_slashing_spans,
-			)?;
+			if !balance_to_unbond.is_zero() {
+				T::StakeAdapter::member_withdraw(
+					Member::from(member_account.clone()),
+					Pool::from(bonded_pool.bonded_account()),
+					balance_to_unbond,
+					num_slashing_spans,
+				)?;
+			}
 
 			Self::deposit_event(Event::<T>::Withdrawn {
 				member: member_account.clone(),
@@ -2551,13 +2578,13 @@ pub mod pallet {
 				} else {
 					bonded_pool.dec_members().put();
 					SubPoolsStorage::<T>::insert(member.pool_id, sub_pools);
-					T::WeightInfo::withdraw_unbonded_update(num_slashing_spans)
+					withdraw_weight
 				}
 			} else {
 				// we certainly don't need to delete any pools, because no one is being removed.
 				SubPoolsStorage::<T>::insert(member.pool_id, sub_pools);
 				PoolMembers::<T>::insert(&member_account, member);
-				T::WeightInfo::withdraw_unbonded_update(num_slashing_spans)
+				withdraw_weight
 			};
 
 			Ok(Some(post_info_weight.saturating_add(slash_weight)).into())
