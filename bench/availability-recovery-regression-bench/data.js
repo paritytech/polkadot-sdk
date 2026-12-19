@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797600373785,
+  "lastUpdate": 1797678778914,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "73991674+Nathy-bajo@users.noreply.github.com",
-            "name": "Nathaniel Bajo",
-            "username": "Nathy-bajo"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "1835c2b95598b02c0d04fc7d80c00479f82aceca",
-          "message": "pallet-revive eth-rpc: make SubmittedTransaction::gas() return Option<U256> (#12220)\n\ncloses #11889\n\nChange `SubmittedTransaction::gas()` to return `Option<U256>` mirroring\nthe underlying `GenericTransaction::gas` field, and skip the\n`wait_for_receipt` gas-limit assertion when no gas limit is set,\nremoving the panic that occurred on legacy/incomplete payloads.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Marian Radu <marian@parity.io>",
-          "timestamp": "2026-07-03T08:36:55Z",
-          "tree_id": "da2b3cfd040e0ca003110ebc0f4ffc190c6697de",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/1835c2b95598b02c0d04fc7d80c00479f82aceca"
-        },
-        "date": 1783073889807,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13100445949999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.193342764800002,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 10.936615392566669,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a5a726edcbab37a789283862ce2d4230528e853c",
+          "message": "pallet-revive: document an implicit assumption explicitly (#13951)\n\nThe public API method `emit_contract_log_outside_frame` allows consumers\nto emit arbitrary contract logs. However, off-chain tooling may assume a\nlog at address X is to be treated as emitted by code at address X. This\nis not something which is generally guaranteed by the runtime; runtime\ncode can already deposit the same event through frame-system anyway. But\nwe can inform future consumers that there may consumers having this\nassumption.\n\n---------\n\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-19T09:38:22Z",
+          "tree_id": "58a93ab03fa6d93ead00aba336ead6e1d91d9a02",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5a726edcbab37a789283862ce2d4230528e853c"
+        },
+        "date": 1797678732602,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.824001592633335,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13009579443333333,
             "unit": "seconds"
           }
         ]
