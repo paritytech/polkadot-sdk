@@ -1,0 +1,14 @@
+title: 'statement-store: the sender announces short hashes in the initial sync and sends only the wanted bodies'
+doc:
+- audience: Node Dev
+  description: |-
+    A full node on `statement/staging` serves the initial sync that a peer requests. It walks its
+    index by topic, announces up to 4096 short hashes of the statements due to the peer, waits for
+    the answer, and sends only the bodies that the peer asks for. The sync ends with an empty
+    announce. A peer that leaves an announce unanswered for 2 minutes is disconnected, and a peer
+    loses reputation for more than 6 requests in a minute or for an answer of the wrong length.
+    Light peers and peers on an older protocol get bodies as before, and a node without the
+    staging flag does not change.
+crates:
+- name: sc-network-statement
+  bump: minor
