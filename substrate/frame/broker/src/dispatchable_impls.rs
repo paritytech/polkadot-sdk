@@ -336,8 +336,6 @@ impl<T: Config> Pallet<T> {
 			// provisionally.
 			Self::force_unpool_region(region_id, &region, &status);
 
-			// Ensure no previous allocations exist.
-			workplan.retain(|i| (i.mask & region_id.mask).is_void());
 			if workplan
 				.try_push(ScheduleItem {
 					mask: region_id.mask,
