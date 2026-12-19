@@ -441,6 +441,12 @@ pub struct ChainSync<B: BlockT, Client> {
 	best_queued_number: NumberFor<B>,
 	/// The best block hash in our queue of blocks to import
 	best_queued_hash: B::Hash,
+	/// The client's best block as last reported through [`SyncStrategy::update_chain_info`].
+	///
+	/// Unlike `best_queued_number` it does not include blocks that are queued for import, and it
+	/// is not changed by [`Self::restart`], so it only goes down when the client's best block
+	/// really moves back.
+	client_best_number: NumberFor<B>,
 	/// Current mode (full/light)
 	mode: ChainSyncMode,
 	/// Any extra justification requests.
@@ -1027,6 +1033,30 @@ where
 	}
 
 	fn update_chain_info(&mut self, best_hash: &B::Hash, best_number: NumberFor<B>) {
+		// Only a report of where the client is now says anything about its best block having
+		// moved; any other block was just imported as the new best block before the client
+		// moved on again.
+		if *best_hash == self.client.info().best_hash {
+			if best_number < self.client_best_number {
+				info!(
+					target: LOG_TARGET,
+					"Best block moved back to #{best_number} ({best_hash:?}) from #{}: restarting sync from it",
+					self.client_best_number,
+				);
+
+				self.restart();
+				self.client_best_number = best_number;
+				return;
+			}
+
+			if best_number == self.best_queued_number && best_hash != &self.best_queued_hash {
+				// The client switched to another fork at the same height.
+				self.best_queued_hash = *best_hash;
+			}
+
+			self.client_best_number = best_number;
+		}
+
 		self.on_block_queued(best_hash, best_number);
 	}
 
@@ -1186,6 +1216,7 @@ where
 				None
 			},
 		});
+		let client_best_number = client.info().best_number;
 		let mut sync = Self {
 			client,
 			peers: HashMap::new(),
@@ -1195,6 +1226,7 @@ where
 			),
 			best_queued_hash: Default::default(),
 			best_queued_number: Zero::zero(),
+			client_best_number,
 			extra_justifications: ExtraRequests::new("justification", metrics_registry),
 			mode,
 			queue_blocks: Default::default(),

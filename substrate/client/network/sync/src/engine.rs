@@ -253,6 +253,9 @@ pub struct SyncingEngine<B: BlockT, Client> {
 	/// Genesis hash.
 	genesis_hash: B::Hash,
 
+	/// The best block the strategy and the block-announces handshake were last told about.
+	best_block: (NumberFor<B>, B::Hash),
+
 	/// Set of channels for other protocols that have subscribed to syncing events.
 	event_streams: Vec<TracingUnboundedSender<SyncEvent>>,
 
@@ -436,6 +439,7 @@ where
 				is_major_syncing: is_major_syncing.clone(),
 				service_rx,
 				genesis_hash: info.genesis_hash,
+				best_block: (info.best_number, info.best_hash),
 				important_peers,
 				default_peers_set_no_slot_connected_peers: HashSet::new(),
 				boot_node_ids,
@@ -775,16 +779,14 @@ where
 			ToServiceCommand::NewBestBlockImported(hash, number) => {
 				log::debug!(target: LOG_TARGET, "New best block imported {:?}/#{}", hash, number);
 
-				self.strategy.update_chain_info(&hash, number);
-				let _ = self.notification_service.try_set_handshake(
-					BlockAnnouncesHandshake::<B>::build(
-						self.roles,
-						number,
-						hash,
-						self.genesis_hash,
-					)
-					.encode(),
-				);
+				// Since the block was imported, finality may have moved the client's best block
+				// below it (see `follow_client_best_block`). Reporting this block then would put
+				// the abandoned fork's tip back in front of the strategy.
+				if self.client.info().best_number < number {
+					self.follow_client_best_block();
+				} else {
+					self.update_chain_info(hash, number);
+				}
 			},
 			ToServiceCommand::Status(tx) => {
 				let _ = tx.send(self.strategy.status());
@@ -805,9 +807,50 @@ where
 			},
 			ToServiceCommand::SetNoSlotPeers(peers) => self.apply_no_slot_set(peers),
 			ToServiceCommand::OnBlockFinalized(hash, header) => {
-				self.strategy.on_block_finalized(&hash, *header.number())
+				self.strategy.on_block_finalized(&hash, *header.number());
+
+				self.follow_client_best_block();
 			},
 		}
+	}
+
+	/// Bring the strategy, and the block-announces handshake, in line with the client's best
+	/// block if finality moved it to another block at or below the one they were last told
+	/// about.
+	///
+	/// Finalizing a block that is not an ancestor of the best block makes the client set the
+	/// finalized block as its best block again (`Client::apply_finality`). No block is imported
+	/// for that move, so nothing else reports it, and the strategy would keep the abandoned
+	/// fork's tip as our best block. That is what keeps a validator that was cut off stuck for
+	/// good: it announces a block no peer has, has nothing to answer peers that ask for blocks
+	/// of it, and never asks for the blocks between its real best block and it. A best block
+	/// above the last one reported is left to the `NewBestBlockImported` that comes with its
+	/// import, which may still be on its way.
+	fn follow_client_best_block(&mut self) {
+		let info = self.client.info();
+		if info.best_hash == self.best_block.1 || info.best_number > self.best_block.0 {
+			return;
+		}
+
+		log::debug!(target: LOG_TARGET, "Best block is now {:?}/#{}", info.best_hash, info.best_number);
+
+		self.update_chain_info(info.best_hash, info.best_number);
+	}
+
+	/// Tell the strategy, and the block-announces handshake, that `best_hash` is our best block.
+	fn update_chain_info(&mut self, best_hash: B::Hash, best_number: NumberFor<B>) {
+		self.best_block = (best_number, best_hash);
+
+		self.strategy.update_chain_info(&best_hash, best_number);
+		let _ = self.notification_service.try_set_handshake(
+			BlockAnnouncesHandshake::<B>::build(
+				self.roles,
+				best_number,
+				best_hash,
+				self.genesis_hash,
+			)
+			.encode(),
+		);
 	}
 
 	fn process_notification_event(&mut self, event: NotificationEvent) {
