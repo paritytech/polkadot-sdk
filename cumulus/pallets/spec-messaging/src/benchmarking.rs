@@ -188,34 +188,6 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// The XCM channel to the peer is open, so the flag is set.
-	#[benchmark]
-	fn set_hrmp_closing() -> Result<(), BenchmarkError> {
-		let origin = management_origin::<T>()?;
-		let peer = sibling::<T>(0);
-		open_outbound::<T>(Pallet::<T>::outbound_xcm_lane(peer));
-
-		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, peer);
-
-		assert!(HrmpClosing::<T>::contains_key(peer));
-		Ok(())
-	}
-
-	/// The flag is set, so the call removes an entry.
-	#[benchmark]
-	fn clear_hrmp_closing() -> Result<(), BenchmarkError> {
-		let origin = management_origin::<T>()?;
-		let peer = sibling::<T>(0);
-		HrmpClosing::<T>::insert(peer, ());
-
-		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, peer);
-
-		assert!(!HrmpClosing::<T>::contains_key(peer));
-		Ok(())
-	}
-
 	/// The flag is not set yet, so the call inserts an entry.
 	#[benchmark]
 	fn pause_inbound_channel() -> Result<(), BenchmarkError> {

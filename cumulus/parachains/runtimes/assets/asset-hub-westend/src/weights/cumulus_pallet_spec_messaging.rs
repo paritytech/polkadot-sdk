@@ -78,33 +78,6 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 			.saturating_add(T::DbWeight::get().reads(9))
 			.saturating_add(T::DbWeight::get().writes(6))
 	}
-	/// Storage: `SpecMessaging::LastOutboundLane` (r:1 w:0)
-	/// Proof: `SpecMessaging::LastOutboundLane` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	fn set_hrmp_closing() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `100`
-		//  Estimated: `3565`
-		// Minimum execution time: 13_853_000 picoseconds.
-		Weight::from_parts(14_936_000, 0)
-			.saturating_add(Weight::from_parts(0, 3565))
-			.saturating_add(T::DbWeight::get().reads(2))
-			.saturating_add(T::DbWeight::get().writes(1))
-	}
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	fn clear_hrmp_closing() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 3_937_000 picoseconds.
-		Weight::from_parts(4_572_000, 0)
-			.saturating_add(Weight::from_parts(0, 0))
-			.saturating_add(T::DbWeight::get().writes(1))
-	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
 	/// Proof: `SpecMessaging::PausedInbound` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn pause_inbound_channel() -> Weight {

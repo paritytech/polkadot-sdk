@@ -52,12 +52,6 @@ fn open_xcm_channel_a_to_b(num: u16) {
 	});
 	for _ in 0..10 {
 		if PenpalA::execute_with(|| xcm_channel_open(PARA_ID_B)) {
-			PenpalA::execute_with(|| {
-				assert_ok!(penpal_runtime::SpecMessaging::set_hrmp_closing(
-					root(),
-					PARA_ID_B.into()
-				));
-			});
 			return;
 		}
 		PenpalB::execute_with(|| {});
@@ -128,7 +122,6 @@ fn penpal_reserve_transfers_wnd_to_asset_hub_westend_over_spec_msg() {
 	});
 	let message_id = PenpalA::execute_with(|| {
 		assert!(xcm_channel_open(hub.into()));
-		assert_ok!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), hub));
 		let asset = AssetId(RelayLocation::get());
 		let debited_from = penpal_runtime::Assets::balance(RelayLocation::get(), &sender);
 		let to: Location = AccountId32 { network: None, id: beneficiary.clone().into() }.into();
@@ -196,7 +189,6 @@ fn asset_hub_westend_reserve_transfers_wnd_to_penpal_over_spec_msg() {
 	});
 	let message_id = AssetHubWestend::execute_with(|| {
 		assert!(matches!(ah::ParachainSystem::get_channel_status(peer), ChannelStatus::Ready(..)));
-		assert_ok!(ah::SpecMessaging::set_hrmp_closing(ah::RuntimeOrigin::root(), peer));
 		let asset = AssetId(RelayLocation::get());
 		let to: Location = AccountId32 { network: None, id: beneficiary.clone().into() }.into();
 		assert_ok!(ah::PolkadotXcm::transfer_assets_using_type_and_then(
@@ -220,7 +212,7 @@ fn asset_hub_westend_reserve_transfers_wnd_to_penpal_over_spec_msg() {
 				) if channel.recipient == peer => Some(message_id),
 				_ => None,
 			})
-			.expect("Asset Hub routed the transfer over spec-msg after cutover")
+			.expect("Asset Hub routed the transfer over spec-msg with HRMP open")
 	});
 	PenpalA::execute_with(|| {
 		let credited = penpal_runtime::Assets::balance(RelayLocation::get(), &beneficiary) - before;
@@ -571,7 +563,6 @@ fn two_way_xcm_advances_each_senders_own_ack() {
 	});
 	PenpalB::execute_with(|| {
 		assert!(xcm_channel_open(PARA_ID_A));
-		assert_ok!(SpecMessaging::set_hrmp_closing(root(), PARA_ID_A.into()));
 	});
 
 	let send = |dest, topic| {

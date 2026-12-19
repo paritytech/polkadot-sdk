@@ -51,8 +51,6 @@ use core::marker::PhantomData;
 /// Weight functions needed for `cumulus_pallet_spec_messaging`.
 pub trait WeightInfo {
 	fn open_channel() -> Weight;
-	fn set_hrmp_closing() -> Weight;
-	fn clear_hrmp_closing() -> Weight;
 	fn pause_inbound_channel() -> Weight;
 	fn resume_inbound_channel() -> Weight;
 	fn accept_open_channel() -> Weight;
@@ -109,31 +107,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(29_860_000, 5247)
 			.saturating_add(T::DbWeight::get().reads(12_u64))
 			.saturating_add(T::DbWeight::get().writes(7_u64))
-	}
-	/// Storage: `SpecMessaging::LastOutboundLane` (r:1 w:0)
-	/// Proof: `SpecMessaging::LastOutboundLane` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	fn set_hrmp_closing() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `139`
-		//  Estimated: `3604`
-		// Minimum execution time: 8_519_000 picoseconds.
-		Weight::from_parts(8_660_000, 3604)
-			.saturating_add(T::DbWeight::get().reads(2_u64))
-			.saturating_add(T::DbWeight::get().writes(1_u64))
-	}
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	fn clear_hrmp_closing() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 2_680_000 picoseconds.
-		Weight::from_parts(2_870_000, 0)
-			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
 	/// Proof: `SpecMessaging::PausedInbound` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -686,31 +659,6 @@ impl WeightInfo for () {
 		Weight::from_parts(29_860_000, 5247)
 			.saturating_add(RocksDbWeight::get().reads(12_u64))
 			.saturating_add(RocksDbWeight::get().writes(7_u64))
-	}
-	/// Storage: `SpecMessaging::LastOutboundLane` (r:1 w:0)
-	/// Proof: `SpecMessaging::LastOutboundLane` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	fn set_hrmp_closing() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `139`
-		//  Estimated: `3604`
-		// Minimum execution time: 8_519_000 picoseconds.
-		Weight::from_parts(8_660_000, 3604)
-			.saturating_add(RocksDbWeight::get().reads(2_u64))
-			.saturating_add(RocksDbWeight::get().writes(1_u64))
-	}
-	/// Storage: `SpecMessaging::HrmpClosing` (r:0 w:1)
-	/// Proof: `SpecMessaging::HrmpClosing` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	fn clear_hrmp_closing() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 2_680_000 picoseconds.
-		Weight::from_parts(2_870_000, 0)
-			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
 	/// Proof: `SpecMessaging::PausedInbound` (`max_values`: None, `max_size`: None, mode: `Measured`)

@@ -175,10 +175,9 @@ impl QueueFootprintQuery<InboundQueueId> for RecordingQueue {
 pub enum HrmpChannel {
 	Closed,
 	Ready,
-	Full,
 }
 
-/// HRMP channel info for the XCM router tests: every sibling is in [`HrmpState`].
+/// HRMP channel info for `XcmpQueue`: every sibling is in [`HrmpState`].
 pub struct MockHrmp;
 
 impl cumulus_primitives_core::GetChannelInfo for MockHrmp {
@@ -187,7 +186,6 @@ impl cumulus_primitives_core::GetChannelInfo for MockHrmp {
 		match HrmpState::get() {
 			HrmpChannel::Closed => ChannelStatus::Closed,
 			HrmpChannel::Ready => ChannelStatus::Ready(1024, 1024),
-			HrmpChannel::Full => ChannelStatus::Full,
 		}
 	}
 
@@ -205,7 +203,6 @@ parameter_types! {
 /// The router as a runtime would wire it, with no version negotiation.
 pub type Router = crate::SpecMsgRouter<
 	Test,
-	MockHrmp,
 	(),
 	polkadot_runtime_common::xcm_sender::ExponentialPrice<
 		FeeAssetId,

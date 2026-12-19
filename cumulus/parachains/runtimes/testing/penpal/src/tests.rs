@@ -120,10 +120,9 @@ fn open_hrmp_channel() {
 }
 
 #[test]
-fn hrmp_wins_while_a_channel_exists() {
+fn hrmp_carries_xcm_while_no_spec_msg_channel_is_open() {
 	new_test_ext().execute_with(|| {
 		open_hrmp_channel();
-		open_spec_msg_channel();
 		assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
 		assert!(OutboundMessages::<Runtime>::iter().next().is_none());
 	});
@@ -227,11 +226,10 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 }
 
 #[test]
-fn a_closing_hrmp_channel_diverts_new_xcm_while_it_drains() {
+fn an_open_spec_msg_channel_takes_new_xcm_from_an_open_hrmp_channel() {
 	new_test_ext().execute_with(|| {
 		open_hrmp_channel();
 		open_spec_msg_channel();
-		assert_ok!(SpecMessaging::set_hrmp_closing(RuntimeOrigin::root(), SIBLING.into()));
 		assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
 		let stream = SpecMessaging::outbound_xcm_lane(SIBLING.into()).data_stream();
 		assert_eq!(OutboundMessages::<Runtime>::get(stream).len(), 1);

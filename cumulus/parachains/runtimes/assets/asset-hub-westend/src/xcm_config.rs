@@ -526,7 +526,6 @@ type LocalXcmRouter = (
 	cumulus_primitives_utility::ParentAsUmp<ParachainSystem, PolkadotXcm, PriceForParentDelivery>,
 	cumulus_pallet_spec_messaging::SpecMsgRouter<
 		Runtime,
-		ParachainSystem,
 		PolkadotXcm,
 		crate::PriceForSiblingParachainDelivery<crate::SpecMessaging>,
 	>,
