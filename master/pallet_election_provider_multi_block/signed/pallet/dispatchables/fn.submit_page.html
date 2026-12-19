@@ -154,6 +154,8 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../../
 )</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Submit a single page of a solution.</p>
 <p>Must always come after <a href="../struct.Pallet.html#method.register" title="associated function pallet_election_provider_multi_block::signed::pallet::Pallet::register"><code>Pallet::register</code></a>.</p>
 <p><code>maybe_solution</code> can be set to <code>None</code> to erase the page.</p>
+<p>A page holds at most <a href="../../../pallet/trait.Config.html#associatedtype.VoterSnapshotPerBlock" title="associated type pallet_election_provider_multi_block::pallet::Config::VoterSnapshotPerBlock"><code>crate::Config::VoterSnapshotPerBlock</code></a> voters, as many as a page
+of the voter snapshot.</p>
 <p>The held deposit becomes the base deposit charged at <a href="../struct.Pallet.html#method.register" title="associated function pallet_election_provider_multi_block::signed::pallet::Pallet::register"><code>Pallet::register</code></a> plus the
 <a href="../trait.Config.html#associatedtype.DepositPerPage" title="associated type pallet_election_provider_multi_block::signed::pallet::Config::DepositPerPage"><code>Config::DepositPerPage</code></a> deposit of the stored pages. Invulnerables have no per-page
 part.</p>
