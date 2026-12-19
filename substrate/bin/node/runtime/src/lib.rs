@@ -1531,7 +1531,9 @@ impl pallet_revive::Config for Runtime {
 		VestingPrecompile<Self>,
 	);
 	type AddressMapper = pallet_revive::AccountId32Mapper<Self>;
-	type RuntimeMemory = ConstU32<{ 128 * 1024 * 1024 }>;
+	// The integrity test of `pallet_revive` requires more than 128 MiB for the block length of
+	// this runtime. A node has to provide 4096 heap pages.
+	type RuntimeMemory = ConstU32<{ 256 * 1024 * 1024 }>;
 	type PVFMemory = ConstU32<{ 512 * 1024 * 1024 }>;
 	type UploadOrigin = EnsureSigned<Self::AccountId>;
 	type InstantiateOrigin = EnsureSigned<Self::AccountId>;

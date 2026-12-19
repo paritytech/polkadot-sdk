@@ -59,8 +59,8 @@ impl Memory {
 	/// Little memory. Its sizes take as many bytes in a program as those of [`Self::LARGE`].
 	const SMALL: Self = Self { rw_data_pages: 4, stack_pages: 4 };
 
-	/// About the most memory the upload check admits: 1 MiB and 480 KiB.
-	const LARGE: Self = Self { rw_data_pages: 256, stack_pages: 120 };
+	/// The most memory the upload check admits: 512 KiB and 128 KiB.
+	const LARGE: Self = Self { rw_data_pages: 128, stack_pages: 32 };
 
 	/// What a contract compiled by resolc with the default heap and stack size declares.
 	const RESOLC: Self = Self { rw_data_pages: 33, stack_pages: 32 };

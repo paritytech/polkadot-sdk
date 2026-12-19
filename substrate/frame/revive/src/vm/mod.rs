@@ -37,18 +37,18 @@ use crate::{
 		WarmthSummary,
 	},
 	deposit_payment,
-	exec::{ExecResult, Executable, ExportedFunction, Ext},
+	exec::{ExecResult, Executable, ExportedFunction, Ext, FrameMemory},
 	frame_support::ensure,
 	limits,
 	metering::{ChargedAmount, ResourceMeter, State, Token, slope},
 	weights::WeightInfo,
 };
 use alloc::vec::Vec;
-use codec::{Decode, Encode, MaxEncodedLen};
+use codec::{Compact, CompactLen, Decode, Encode, MaxEncodedLen};
 use frame_support::dispatch::DispatchResult;
 use pallet_revive_uapi::ReturnErrorCode;
 use sp_core::{Get, H160, H256, U256};
-use sp_runtime::{DispatchError, Saturating, traits::BadOrigin};
+use sp_runtime::{DispatchError, SaturatedConversion, Saturating, traits::BadOrigin};
 
 /// Validated Vm module ready for execution.
 /// This data structure is immutable once created and stored.
@@ -217,9 +217,6 @@ impl<T: Config> Token<T> for CodeLoadToken {
 /// zeroed. It is taken once, when the frame is created, from the caller: the calling frame, or
 /// the transaction for the first frame. The frame's own weight limit is not touched, so a
 /// callee that is given little gas starts as before.
-///
-/// The benchmarks behind the charge measure memory that has left the caches, which is what the
-/// frames of a deep call stack of large contracts get.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 struct PvmMemoryToken {
@@ -377,6 +374,12 @@ impl<T: Config> CodeInfo<T> {
 		}
 	}
 
+	/// Override the recorded code length. Test-only: for code a test stores itself.
+	#[cfg(test)]
+	pub fn set_code_len(&mut self, code_len: u32) {
+		self.code_len = code_len;
+	}
+
 	/// Override the refcount. Test-only — used to engineer overflow scenarios on
 	/// `increment_refcount`.
 	#[cfg(test)]
@@ -484,26 +487,33 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 			code_len: code_info.code_len,
 			code_type: code_info.code_type,
 		})?;
-		let code = <PristineCode<T>>::get(&code_hash).ok_or(Error::<T>::CodeNotFound)?;
+		let code = if code_info.is_pvm() {
+			read_pvm_code::<T>(&code_hash, code_info.code_len)
+		} else {
+			<PristineCode<T>>::get(&code_hash)
+		}
+		.ok_or(Error::<T>::CodeNotFound)?;
 		let code = CodeBytes::new(code, code_info.code_type);
 		Ok(Self { code, code_info, code_hash })
 	}
 
 	/// Charges for the memory of PVM code only: the EVM interpreter charges for its memory as
-	/// it grows. PVM code that does not parse is not charged. It is rejected when its call is
-	/// prepared.
+	/// it grows, and the call stack counts its buffer then. PVM code that does not parse is not
+	/// charged and has no buffers. It is rejected when its call is prepared.
 	fn charge_frame_memory<S: State>(
 		&self,
 		meter: &mut ResourceMeter<T, S>,
-	) -> Result<(), DispatchError> {
-		let CodeBytes::Pvm(code) = &self.code else { return Ok(()) };
-		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else { return Ok(()) };
+	) -> Result<FrameMemory, DispatchError> {
+		let CodeBytes::Pvm(code) = &self.code else { return Ok(Default::default()) };
+		let Ok(program) = polkavm::ProgramBlob::parse(code.clone()) else {
+			return Ok(Default::default());
+		};
 		meter.charge_weight_token(PvmMemoryToken::new(
 			program.rw_data_size(),
 			u32::try_from(program.rw_data().len()).unwrap_or(u32::MAX),
 			program.stack_size(),
 		))?;
-		Ok(())
+		Ok(FrameMemory::of_pvm_code(program.stack_size(), program.rw_data_size()))
 	}
 
 	fn from_evm_init_code(code: Vec<u8>, owner: AccountIdOf<T>) -> Result<Self, DispatchError> {
@@ -542,6 +552,41 @@ impl<T: Config> Executable<T> for ContractBlob<T> {
 	fn code_info(&self) -> &CodeInfo<T> {
 		&self.code_info
 	}
+}
+
+/// Reads the PVM code stored under `code_hash` into a buffer with room for the largest blob, so
+/// that the code buffer of every frame comes from the same allocator size class, see
+/// [`limits::MEMORY_REQUIRED`]. `code_len` is the length the code info records. Returns `None`
+/// when no code of that length is stored under `code_hash`.
+fn read_pvm_code<T: Config>(code_hash: &H256, code_len: u32) -> Option<Vec<u8>> {
+	let key = <PristineCode<T>>::hashed_key_for(code_hash);
+	// The stored value is the encoded code: its compact length followed by its bytes.
+	let prefix_len: u32 = Compact::<u32>::compact_len(&code_len).saturated_into();
+	let mut code = Vec::with_capacity(code_len.max(limits::code::BLOB_BYTES) as usize);
+	code.resize(code_len as usize, 0);
+	let stored_len = sp_io::storage::read(&key, &mut code, prefix_len)?;
+	(stored_len == code_len).then_some(code)
+}
+
+/// Copies the code stored under `code_hash`, from `code_offset` on, into `buf` and returns the
+/// number of bytes it copied. The bytes are read from storage straight into `buf`: no copy of
+/// the code is held.
+pub fn read_code_slice<T: Config>(code_hash: &H256, buf: &mut [u8], code_offset: usize) -> usize {
+	let key = <PristineCode<T>>::hashed_key_for(code_hash);
+	// The stored value is the encoded code: its compact length followed by its bytes.
+	let mut prefix = [0u8; 5];
+	if sp_io::storage::read(&key, &mut prefix, 0).is_none() {
+		return 0;
+	}
+	let Ok(Compact(code_len)) = Compact::<u32>::decode(&mut &prefix[..]) else { return 0 };
+	let Some(offset) = Compact::<u32>::compact_len(&code_len)
+		.checked_add(code_offset)
+		.and_then(|offset| u32::try_from(offset).ok())
+	else {
+		return 0;
+	};
+	let stored: usize = sp_io::storage::read(&key, buf, offset).unwrap_or(0).saturated_into();
+	stored.min(buf.len())
 }
 
 /// Fallible conversion of a `ExecError` to `ReturnErrorCode`.
@@ -790,6 +835,87 @@ mod tests {
 		] {
 			assert_eq!(owed_for_the_info_write(info, blob), owed, "{case}");
 		}
+	}
+
+	#[test]
+	fn pvm_code_is_loaded_into_a_buffer_for_the_largest_blob() {
+		ExtBuilder::default().build().execute_with(|| {
+			let mut meter = TransactionMeter::<Test>::new_from_limits(Weight::MAX, u128::MAX)
+				.expect("a weight-and-deposit meter always builds");
+			let mut store = |code_len: usize, recorded_len: usize, code_type| {
+				let code: Vec<u8> = (0..code_len).map(|i| i as u8).collect();
+				let mut code_info = CodeInfo::<Test>::new(ALICE);
+				code_info.code_len = recorded_len as u32;
+				code_info.code_type = code_type;
+				let hash = H256(sp_io::hashing::keccak_256(
+					&(code_len as u64, recorded_len as u64, code_type).encode(),
+				));
+				<CodeInfoOf<Test>>::insert(hash, code_info);
+				<PristineCode<Test>>::insert(hash, code.clone());
+				let loaded = ContractBlob::<Test>::from_storage(hash, &mut meter)?;
+				assert_eq!(loaded.code.as_slice(), code, "code_len={code_len}");
+				Ok::<_, DispatchError>(match loaded.code {
+					CodeBytes::Evm(code) => code.capacity(),
+					// The buffer is not visible once PolkaVM holds it. Read it the same way.
+					CodeBytes::Pvm(_) => read_pvm_code::<Test>(&hash, recorded_len as u32)
+						.map_or(0, |code| code.capacity()),
+				})
+			};
+			let largest = limits::code::BLOB_BYTES as usize;
+
+			// The lengths around the steps of the compact length prefix, and the limits.
+			for code_len in [1, 63, 64, (1 << 14) - 1, 1 << 14, largest - 1, largest] {
+				assert_eq!(store(code_len, code_len, BytecodeType::Pvm), Ok(largest));
+			}
+			// No code is loaded for a code info that records another length than the code has.
+			for recorded_len in [0, 1023, 2048] {
+				assert_eq!(
+					store(1024, recorded_len, BytecodeType::Pvm),
+					Err(Error::<Test>::CodeNotFound.into())
+				);
+			}
+			// EVM code is small. Its buffer is sized for the code.
+			assert!(store(1024, 1024, BytecodeType::Evm).is_ok_and(|capacity| capacity < largest));
+		});
+	}
+
+	#[test]
+	fn code_slices_are_read_at_their_offset() {
+		ExtBuilder::default().build().execute_with(|| {
+			// The lengths around the steps of the compact length prefix.
+			for code_len in [0usize, 1, 63, 64, (1 << 14) - 1, 1 << 14, 100_000] {
+				let code: Vec<u8> = (0..code_len).map(|i| (i % 251) as u8).collect();
+				let hash = H256(sp_io::hashing::keccak_256(&(code_len as u64).encode()));
+				<PristineCode<Test>>::insert(hash, code.clone());
+				let offsets = [
+					0,
+					1,
+					code_len / 2,
+					code_len.saturating_sub(1),
+					code_len,
+					code_len + 1,
+					usize::MAX,
+				];
+				for (offset, len) in
+					offsets.into_iter().zip([0usize, 1, 32, code_len + 7].into_iter().cycle())
+				{
+					let mut buf = vec![0xffu8; len];
+					let copied = read_code_slice::<Test>(&hash, &mut buf, offset);
+					let expected = code.get(offset..).unwrap_or_default();
+					let expected = &expected[..expected.len().min(len)];
+					assert_eq!(copied, expected.len(), "code_len={code_len} offset={offset}");
+					assert_eq!(&buf[..copied], expected, "code_len={code_len} offset={offset}");
+					// What is not copied is left as it was.
+					assert!(buf[copied..].iter().all(|byte| *byte == 0xff));
+				}
+				// The whole code and more.
+				let mut buf = vec![0xffu8; code_len + 7];
+				assert_eq!(read_code_slice::<Test>(&hash, &mut buf, 0), code_len);
+				assert_eq!(&buf[..code_len], code);
+			}
+			// No code is stored under the hash.
+			assert_eq!(read_code_slice::<Test>(&H256::repeat_byte(7), &mut [0u8; 8], 0), 0);
+		});
 	}
 
 	#[test]
