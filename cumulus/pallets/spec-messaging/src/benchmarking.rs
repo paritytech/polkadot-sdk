@@ -52,7 +52,7 @@ fn set_outbound_frontier<T: Config>(stream: StreamId) {
 fn mark_rolled_over<T: Config>() {
 	let now = frame_system::Pallet::<T>::block_number().max(1u32.into());
 	frame_system::Pallet::<T>::set_block_number(now);
-	RolledOver::<T>::put((now, 0));
+	ThisBlock::<T>::put(BlockState { at: now, ..Default::default() });
 }
 
 /// Spread recipients over the high bits so the benchmarked streams share few tree nodes.
@@ -456,8 +456,8 @@ mod benchmarks {
 		for i in 0..d {
 			OutboundMessages::<T>::set(deep_stream(i), vec![vec![0u8]]);
 		}
-		SendsThisBlock::<T>::put(d);
 		mark_rolled_over::<T>();
+		ThisBlock::<T>::mutate_extant(|state| state.sends = d);
 
 		// The sends were the previous block's.
 		let next = frame_system::Pallet::<T>::block_number() + 1u32.into();

@@ -189,7 +189,7 @@ fn an_early_send_after_finalization_starts_at_the_committed_position() {
 		assert_eq!(SpecMessaging::append_to_stream(s, b"c".to_vec()), Ok(MessagePosition(2)));
 		SpecMessaging::on_initialize(2);
 		assert_eq!(sent_on(s), vec![b"c".to_vec()]);
-		assert_eq!(RolledOver::<Test>::get(), Some((2, 1)));
+		assert_eq!(ThisBlock::<Test>::get().map(|s| (s.at, s.drained)), Some((2, 1)));
 		SpecMessaging::on_finalize(2);
 		assert_eq!(
 			read_streams_root(&System::digest()),
@@ -2448,6 +2448,10 @@ fn the_queue_cap_cuts_the_admitted_payloads_after_each_item() {
 	});
 }
 
+fn sends_this_block() -> u32 {
+	ThisBlock::<Test>::get().map_or(0, |s| s.sends)
+}
+
 fn check_saturated_block(ordinary_first: bool) {
 	new_test_ext().execute_with(|| {
 		let mut inherent = MessagingInherentData::default();
@@ -2491,7 +2495,7 @@ fn check_saturated_block(ordinary_first: bool) {
 		}
 		assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), inherent));
 		if !ordinary_first {
-			assert_eq!(SendsThisBlock::<Test>::get(), 0);
+			assert_eq!(sends_this_block(), 0);
 			fill_ordinary();
 		}
 		let out = out_channel();
@@ -2501,7 +2505,7 @@ fn check_saturated_block(ordinary_first: bool) {
 			Error::<Test>::TooManySends
 		);
 		SpecMessaging::commit_streams_root();
-		assert_eq!(SendsThisBlock::<Test>::get(), MaxSendsPerBlock::get());
+		assert_eq!(sends_this_block(), MaxSendsPerBlock::get());
 		assert!(PendingLeafCount::<Test>::iter_keys().next().is_none());
 		assert!(PendingRegisterPublishes::<Test>::get().is_empty());
 		assert_eq!(
@@ -2513,9 +2517,12 @@ fn check_saturated_block(ordinary_first: bool) {
 			assert_eq!(OutboundFrontier::<Test>::get(stream).leaf_count(), payloads.len() as u64);
 		}
 		roll_one_block();
-		assert_eq!(RolledOver::<Test>::get(), Some((System::block_number(), leaves.len() as u32)));
+		assert_eq!(
+			ThisBlock::<Test>::get().map(|s| (s.at, s.drained)),
+			Some((System::block_number(), leaves.len() as u32))
+		);
 		assert!(SpecMessaging::outbound_messages().is_empty());
-		assert_eq!(SendsThisBlock::<Test>::get(), 0);
+		assert_eq!(sends_this_block(), 0);
 		for (stream, payloads) in leaves {
 			let mut frontier = MmrFrontier::new();
 			for payload in payloads {
@@ -2931,7 +2938,7 @@ mod xcm_layer {
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			// The block ends: its root is committed, as in the state a dry run executes on.
 			SpecMessaging::on_finalize(System::block_number());
-			assert!(BlockStreamsRoot::<Test>::exists());
+			assert!(ThisBlock::<Test>::get().is_some_and(|s| s.committed.is_some()));
 
 			Router::clear_messages();
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
@@ -2973,7 +2980,7 @@ mod xcm_layer {
 			frame_system::LastRuntimeUpgrade::<Test>::mutate_extant(|last| {
 				last.spec_name = "previous-runtime".into();
 			});
-			BlockStreamsRoot::<Test>::kill();
+			ThisBlock::<Test>::mutate_extant(|s| s.committed = None);
 			assert_err!(
 				SpecMessaging::send(
 					SpecMessaging::outbound_xcm_lane(out_channel().recipient),

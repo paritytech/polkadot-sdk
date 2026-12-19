@@ -18,8 +18,7 @@
 //! SCALE-encoded `VersionedXcm`. [`EnqueueToXcmQueue`] uses one queue per sender and domain.
 
 use crate::{
-	BlockStreamsRoot, Config, Error, OnSpecMsgData, OutChannels, OutboundMessages, Pallet,
-	WeightInfo,
+	Config, Error, OnSpecMsgData, OutChannels, OutboundMessages, Pallet, ThisBlock, WeightInfo,
 };
 use alloc::vec::Vec;
 use codec::{DecodeAll, DecodeLimit, Encode};
@@ -260,7 +259,10 @@ impl<T: Config, VersionWrapper, Price> InspectMessageQueues
 		Pallet::<T>::drain_outbound_messages();
 		// The state is the last block's, whose `on_finalize` may have committed a root: a send
 		// would then fail with `RootCommitted`, though it would not in a real block.
-		BlockStreamsRoot::<T>::kill();
+		ThisBlock::<T>::mutate_extant(|state| {
+			state.sends = 0;
+			state.committed = None;
+		});
 		// Finalization also unset the execution phase, which `Pallet::send` requires.
 		if frame_system::Pallet::<T>::execution_phase().is_none() {
 			frame_system::Pallet::<T>::note_finished_initialize();
