@@ -950,7 +950,6 @@ fn max_inherent_weight<T: Config>() -> Weight {
 		.saturating_add_proof_size(reservation)
 }
 
-/// What [`enact_weight`] charges for, so `create_inherent` can grow an inherent payload by payload.
 /// One block's send state. See [`ThisBlock`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, TypeInfo)]
 pub struct BlockState<BlockNumber> {
@@ -965,6 +964,7 @@ pub struct BlockState<BlockNumber> {
 	pub committed: Option<Option<StreamsRoot>>,
 }
 
+/// What [`enact_weight`] charges for, so `create_inherent` can grow an inherent payload by payload.
 #[derive(Clone, Copy, Default)]
 struct EnactTally {
 	channels: u32,
