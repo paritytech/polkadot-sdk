@@ -36,7 +36,7 @@ use alloc::{
 	collections::{BTreeMap, BTreeSet},
 	vec::Vec,
 };
-use codec::{Compact, DecodeAll, Encode, MaxEncodedLen};
+use codec::{Compact, Decode, DecodeAll, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
 use cumulus_primitives_core::CumulusDigestItem;
 use cumulus_primitives_spec_messaging::{
@@ -56,9 +56,11 @@ use frame_support::{
 	traits::{EnsureOrigin, Get, PreInherents},
 	BoundedVec,
 };
+use frame_system::pallet_prelude::BlockNumberFor;
 use polkadot_core_primitives::Hash;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES;
+use scale_info::TypeInfo;
 use sp_runtime::{generic::DigestItem, SaturatedConversion};
 
 pub use channel::{AppliedRegister, InChannelState, InboundStatus, OutChannelState};
@@ -203,14 +205,10 @@ pub mod pallet {
 	pub(super) type PendingLeafCount<T: Config> =
 		StorageMap<_, Twox64Concat, StreamId, u64, ValueQuery>;
 
-	/// Ordinary sends this block, across all streams.
+	/// The latest block whose roll-over has run, and its sends and commitment. Kept after the block
+	/// for the root it committed; the next block's roll-over replaces it.
 	#[pallet::storage]
-	pub type SendsThisBlock<T: Config> = StorageValue<_, u32, ValueQuery>;
-
-	/// This block's committed [`StreamsRoot`] (the `Provides` source); transient. `Some(None)` once
-	/// an idle block has committed, so a later send is rejected there too.
-	#[pallet::storage]
-	pub type BlockStreamsRoot<T: Config> = StorageValue<_, Option<StreamsRoot>, OptionQuery>;
+	pub type ThisBlock<T: Config> = StorageValue<_, BlockState<BlockNumberFor<T>>, OptionQuery>;
 
 	/// Root of the commitment-tree node cache over every outbound stream. Each commit folds the
 	/// block's touched streams into it, so it must hold every stream from the first send on.
@@ -220,10 +218,6 @@ pub mod pallet {
 	/// Inner nodes of the [`TreeRoot`] trie.
 	#[pallet::storage]
 	pub type TreeNodes<T: Config> = StorageMap<_, Twox64Concat, NodeKey, InnerNode, OptionQuery>;
-
-	/// The block whose roll-over has run and the number of streams cleared.
-	#[pallet::storage]
-	pub type RolledOver<T: Config> = StorageValue<_, (BlockNumberFor<T>, u32), OptionQuery>;
 
 	/// Sender side, per outbound channel.
 	#[pallet::storage]
@@ -361,7 +355,7 @@ pub mod pallet {
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(_n: BlockNumberFor<T>) -> Weight {
-			let drained = Self::roll_over();
+			let drained = Self::roll_over().drained;
 			T::WeightInfo::on_initialize(drained)
 				.saturating_add(T::WeightInfo::idle_commit())
 				// PreInherents reads the block weight and migration status and writes the budget.
@@ -957,6 +951,20 @@ fn max_inherent_weight<T: Config>() -> Weight {
 }
 
 /// What [`enact_weight`] charges for, so `create_inherent` can grow an inherent payload by payload.
+/// One block's send state. See [`ThisBlock`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, TypeInfo)]
+pub struct BlockState<BlockNumber> {
+	pub at: BlockNumber,
+	/// Streams the roll-over cleared. `on_initialize` charges for them even if an earlier hook's
+	/// send ran the roll-over.
+	pub drained: u32,
+	/// Ordinary sends, across all streams.
+	pub sends: u32,
+	/// The committed [`StreamsRoot`] (the `Provides` source). `Some(None)` once an idle block has
+	/// committed, so a later send is rejected there too.
+	pub committed: Option<Option<StreamsRoot>>,
+}
+
 #[derive(Clone, Copy, Default)]
 struct EnactTally {
 	channels: u32,
@@ -1088,24 +1096,25 @@ struct AdmittedRegisterRead {
 
 impl<T: Config> Pallet<T> {
 	/// An earlier hook may send before our `on_initialize` charges for the cleanup.
-	fn roll_over() -> u32 {
-		let now = frame_system::Pallet::<T>::block_number();
-		if let Some((at, drained)) = RolledOver::<T>::get() {
-			if at == now {
-				return drained;
-			}
+	fn roll_over() -> BlockState<BlockNumberFor<T>> {
+		if let Some(state) = Self::this_block() {
+			return state;
 		}
-
-		BlockStreamsRoot::<T>::kill();
 		ConsumptionOutbox::<T>::kill();
+		let at = frame_system::Pallet::<T>::block_number();
+		let state =
+			BlockState { at, drained: Self::drain_outbound_messages(), ..Default::default() };
+		ThisBlock::<T>::put(state);
+		state
+	}
 
-		let drained = Self::drain_outbound_messages();
-		RolledOver::<T>::put((now, drained));
-		drained
+	/// The state of the current block, once its roll-over has run.
+	fn this_block() -> Option<BlockState<BlockNumberFor<T>>> {
+		let now = frame_system::Pallet::<T>::block_number();
+		ThisBlock::<T>::get().filter(|state| state.at == now)
 	}
 
 	fn drain_outbound_messages() -> u32 {
-		SendsThisBlock::<T>::kill();
 		// Count streams even when the previous block's writes are still in the overlay.
 		OutboundMessages::<T>::iter_keys().drain().count() as u32
 	}
@@ -1126,8 +1135,7 @@ impl<T: Config> Pallet<T> {
 	}
 
 	fn has_pending_sends() -> bool {
-		let now = frame_system::Pallet::<T>::block_number();
-		RolledOver::<T>::get().is_some_and(|(at, _)| at == now) && !BlockStreamsRoot::<T>::exists()
+		Self::this_block().is_some_and(|state| state.committed.is_none())
 	}
 
 	/// Append an ordinary send and return its position.
@@ -1135,17 +1143,17 @@ impl<T: Config> Pallet<T> {
 		stream: StreamId,
 		payload: Vec<u8>,
 	) -> Result<MessagePosition, Error<T>> {
-		Self::roll_over();
-		let sends = SendsThisBlock::<T>::get();
-		ensure!(sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
+		let mut state = Self::roll_over();
+		ensure!(state.sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
 		let position = Self::append_leaf(stream, payload)?;
-		SendsThisBlock::<T>::put(sends + 1);
+		state.sends += 1;
+		ThisBlock::<T>::put(state);
 		Ok(position)
 	}
 
 	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
 		ensure!(payload.len() <= MAX_SPECULATIVE_MESSAGE_LEN as usize, Error::<T>::MessageTooBig);
-		ensure!(!BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
+		ensure!(Self::has_pending_sends(), Error::<T>::RootCommitted);
 		let index = PendingLeafCount::<T>::get(stream);
 		OutboundMessages::<T>::append(stream, payload);
 		PendingLeafCount::<T>::insert(stream, index + 1);
@@ -1155,8 +1163,7 @@ impl<T: Config> Pallet<T> {
 
 	/// Fold this block's sends into the [`StreamsRoot`], memoize it, and deposit the digest.
 	pub fn commit_streams_root() -> Option<StreamsRoot> {
-		Self::roll_over();
-		if let Some(committed) = BlockStreamsRoot::<T>::get() {
+		if let Some(committed) = Self::roll_over().committed {
 			return committed;
 		}
 
@@ -1164,7 +1171,7 @@ impl<T: Config> Pallet<T> {
 
 		let touched: BTreeMap<_, _> = Self::pending_frontiers().collect();
 		if touched.is_empty() {
-			BlockStreamsRoot::<T>::put(None::<StreamsRoot>);
+			ThisBlock::<T>::mutate_extant(|state| state.committed = Some(None));
 			return None;
 		}
 
@@ -1182,11 +1189,11 @@ impl<T: Config> Pallet<T> {
 					"Block {:?}: streams root not committed: {error:?}",
 					frame_system::Pallet::<T>::block_number(),
 				);
-				BlockStreamsRoot::<T>::put(None::<StreamsRoot>);
+				ThisBlock::<T>::mutate_extant(|state| state.committed = Some(None));
 				return None;
 			},
 		};
-		BlockStreamsRoot::<T>::put(Some(root));
+		ThisBlock::<T>::mutate_extant(|state| state.committed = Some(Some(root)));
 		frame_system::Pallet::<T>::deposit_log(DigestItem::Consensus(
 			SPMS_ENGINE_ID,
 			root.encode(),
@@ -1219,7 +1226,7 @@ impl<T: Config> Pallet<T> {
 
 	/// This block's committed [`StreamsRoot`], if any.
 	pub fn current_streams_root() -> Option<StreamsRoot> {
-		BlockStreamsRoot::<T>::get().flatten()
+		ThisBlock::<T>::get().and_then(|state| state.committed).flatten()
 	}
 
 	/// Publish any pending ack registers for channels modified this block.
@@ -1262,16 +1269,12 @@ impl<T: Config> Pallet<T> {
 	/// Before roll-over, it ignores the previous block's root and sends without clearing them.
 	pub fn can_send(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
 		ensure!(frame_system::Pallet::<T>::execution_phase().is_some(), Error::<T>::NotInitialized);
-		let now = frame_system::Pallet::<T>::block_number();
-		let rolled_over = RolledOver::<T>::get().is_some_and(|(at, _)| at == now);
-		ensure!(!rolled_over || !BlockStreamsRoot::<T>::exists(), Error::<T>::RootCommitted);
+		let state = Self::this_block();
+		ensure!(state.is_none_or(|s| s.committed.is_none()), Error::<T>::RootCommitted);
 
 		Self::can_send_next_block(channel, data_len)?;
-		if rolled_over {
-			ensure!(
-				SendsThisBlock::<T>::get() < T::MaxSendsPerBlock::get(),
-				Error::<T>::TooManySends
-			);
+		if let Some(state) = state {
+			ensure!(state.sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
 		}
 		Ok(())
 	}
