@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797600576958,
+  "lastUpdate": 1797678971531,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "10196091+Ank4n@users.noreply.github.com",
-            "name": "Ankan",
-            "username": "Ank4n"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "ceea8fe5116c2c721b3ee190016e98400296f4a3",
-          "message": "[Staking] Fix pendingRewards returning true for exposed validators with zero points (#12441)\n\ncloses #12435\n\n---------\n\nCo-authored-by: Paolo La Camera <paolo@parity.io>",
-          "timestamp": "2026-07-01T08:51:09Z",
-          "tree_id": "3dc52ee8fb93900eed5317194d41cf2738b6df11",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/ceea8fe5116c2c721b3ee190016e98400296f4a3"
-        },
-        "date": 1782905775802,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.23599999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.0882970374299999,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03829076497400001,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08718014427199991,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a5a726edcbab37a789283862ce2d4230528e853c",
+          "message": "pallet-revive: document an implicit assumption explicitly (#13951)\n\nThe public API method `emit_contract_log_outside_frame` allows consumers\nto emit arbitrary contract logs. However, off-chain tooling may assume a\nlog at address X is to be treated as emitted by code at address X. This\nis not something which is generally guaranteed by the runtime; runtime\ncode can already deposit the same event through frame-system anyway. But\nwe can inform future consumers that there may consumers having this\nassumption.\n\n---------\n\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-19T09:38:22Z",
+          "tree_id": "58a93ab03fa6d93ead00aba336ead6e1d91d9a02",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5a726edcbab37a789283862ce2d4230528e853c"
+        },
+        "date": 1797678924008,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.07799999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038805597364,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.07899988767399999,
             "unit": "seconds"
           }
         ]
