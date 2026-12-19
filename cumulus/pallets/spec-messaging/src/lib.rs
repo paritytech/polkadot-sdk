@@ -1,0 +1,1581 @@
+// Copyright (C) Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// 	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! # Speculative Messaging pallet
+//!
+//! Sender: accumulates outbound streams (per-stream MMR frontiers) and commits one [`StreamsRoot`]
+//! per block as an [`SPMS_ENGINE_ID`] digest; `validate_block` emits the bundle's last one as the
+//! `Provides` UMP signal. Receiver: consumes fetched inbound payloads through
+//! [`Call::enact_messages`] by recomputation into channel frontiers, writing the block's
+//! [`ConsumptionRecord`]. The inherent carries no proofs; the PoV lift binds the endpoint.
+//!
+//! Lifecycle: block `N` stages its sends and consumption; at block end
+//! [`Pallet::commit_streams_root`] publishes pending ack registers and folds the [`StreamsRoot`];
+//! the first spec-msg action of `N+1` clears the previous block's payloads and transient state.
+//!
+//! Run this pallet last in `PreInherents` so it captures the remaining block weight for the
+//! messaging inherent.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+use alloc::{
+	collections::{BTreeMap, BTreeSet},
+	vec::Vec,
+};
+use codec::{Compact, Decode, DecodeAll, Encode, MaxEncodedLen};
+use core::marker::PhantomData;
+use cumulus_primitives_core::CumulusDigestItem;
+use cumulus_primitives_spec_messaging::{
+	leaf_hash_with_version, streams_root::update_tree_leaf, ConsumptionRecord, InboundQueueId,
+	InnerNode, Interval, MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, NodeKey,
+	NodeLookup, NodeStore, ProvideConsumptionRecord, StreamId, StreamProof, StreamsRoot, TreeError,
+	TreeRootEntry, LEAF_VERSION, SPMS_ENGINE_ID,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	ChannelMessage, ConsumedStreams, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
+	Payload, Register, RegisterStatus, INHERENT_IDENTIFIER, MAX_SPECULATIVE_MESSAGE_LEN,
+};
+use frame_support::{
+	ensure,
+	inherent::InherentData,
+	pallet_prelude::Weight,
+	traits::{EnsureOrigin, Get, PreInherents},
+	BoundedVec,
+};
+use frame_system::pallet_prelude::BlockNumberFor;
+use polkadot_core_primitives::Hash;
+use polkadot_parachain_primitives::primitives::Id as ParaId;
+use polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES;
+use scale_info::TypeInfo;
+use sp_runtime::{generic::DigestItem, SaturatedConversion};
+
+pub use channel::{AppliedRegister, InChannelState, InboundStatus, OutChannelState};
+pub use pallet::*;
+
+const LOG_TARGET: &str = "runtime::spec-msg";
+
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarking;
+mod channel;
+#[cfg(test)]
+mod mock;
+#[cfg(test)]
+mod tests;
+pub mod weights;
+pub mod xcm_transport;
+
+pub use weights::WeightInfo;
+pub use xcm_transport::{EnqueueToXcmQueue, SpecMsgRouter, XCM_CHANNEL_DOMAIN};
+
+/// Admission and delivery share one execution queue per sender and domain.
+pub trait OnSpecMsgData {
+	/// Ready pages in the queue that receives [`Self::on_data`].
+	fn ready_pages(queue: InboundQueueId) -> u32;
+
+	/// Charged once per channel, including the proof of the existing tail page.
+	fn ready_pages_weight() -> Weight;
+
+	/// Whether the runtime can accept inbound channels in this domain.
+	fn handles(_domain: u8) -> bool {
+		true
+	}
+
+	/// Deliver one `Data` payload in consumption order across the queue's lanes.
+	fn on_data(queue: InboundQueueId, data: Vec<u8>);
+
+	/// Upper bound of [`Self::on_data`] for a payload of `len` bytes.
+	fn on_data_weight(len: u32) -> Weight;
+
+	/// The longest payload this handler accepts.
+	fn max_len() -> u32 {
+		u32::MAX
+	}
+}
+
+impl OnSpecMsgData for () {
+	fn ready_pages(_: InboundQueueId) -> u32 {
+		0
+	}
+
+	fn ready_pages_weight() -> Weight {
+		Weight::zero()
+	}
+
+	fn on_data(_: InboundQueueId, _: Vec<u8>) {}
+
+	fn on_data_weight(_: u32) -> Weight {
+		Weight::zero()
+	}
+}
+
+/// The receiver cannot advertise more than its queue or the fetch protocol accepts.
+struct MaxInboundLeafSize<T>(PhantomData<T>);
+
+impl<T: Config> Get<u32> for MaxInboundLeafSize<T> {
+	fn get() -> u32 {
+		MAX_SPECULATIVE_MESSAGE_LEN.min(T::DataHandler::max_len())
+	}
+}
+
+#[frame_support::pallet]
+pub mod pallet {
+	use super::*;
+	use frame_support::pallet_prelude::*;
+	use frame_system::pallet_prelude::*;
+
+	#[pallet::pallet]
+	#[pallet::without_storage_info]
+	pub struct Pallet<T>(_);
+
+	#[pallet::config]
+	pub trait Config: frame_system::Config<RuntimeEvent: From<Event<Self>>> {
+		/// This parachain's own id; consumed streams are addressed to it.
+		type SelfParaId: Get<ParaId>;
+
+		/// Maximum unacknowledged `Data` leaves per lane. `Close` needs no credit.
+		#[pallet::constant]
+		type MaxInFlight: Get<u32>;
+
+		/// Per-block cap on ordinary sends. Inherent Close signals and register publications
+		/// are charged to the operation that requires them. Sends from hooks, such as XCM the
+		/// message queue executes, skip the block-room check, so size this cap so that its
+		/// sends, one commit per stream they touch, and the next block's drain fit a block.
+		#[pallet::constant]
+		type MaxSendsPerBlock: Get<u32>;
+
+		/// Cap on streams the inherent may touch; `<= MAX_COMMITMENT_ENTRIES`. Only a bundle's
+		/// first block consumes, so this also caps a bundle.
+		#[pallet::constant]
+		type MaxTouchedStreams: Get<u32>;
+
+		/// Per-item cap on inbound messages consumed. Only a bundle's first block consumes, so this
+		/// also caps a channel's consumption per bundle.
+		#[pallet::constant]
+		type MaxInboundMessagesPerItem: Get<u32>;
+
+		/// Maximum number of ready pages in the queue shared by a sender's lanes in one domain.
+		#[pallet::constant]
+		type MaxQueueFootprint: Get<u32>;
+
+		/// Reports queue usage and receives consumed `Data` payloads.
+		type DataHandler: OnSpecMsgData;
+
+		/// Fixed block weight set aside for the runtime's other inherents.
+		type OtherInherentsWeight: Get<Weight>;
+
+		/// The migrator's `MaxServiceWeight`, reserved only while a migration is running.
+		type MigrationServiceWeight: Get<Weight>;
+
+		/// Weight information for the calls and hooks.
+		type WeightInfo: WeightInfo;
+
+		/// Privileged origin for lane management and queue control.
+		/// Open or accept a lane only after the relay runtime checks the receiver's
+		/// `Requires` against the sender's `Provides`.
+		type ChannelManagementOrigin: EnsureOrigin<Self::RuntimeOrigin>;
+	}
+
+	/// Outbound MMR frontiers, including this block's sends.
+	#[pallet::storage]
+	pub type OutboundFrontier<T: Config> =
+		StorageMap<_, Twox64Concat, StreamId, MmrFrontier, ValueQuery>;
+
+	/// Outbound payloads stay readable in the block's post-state for the archive.
+	/// Unbounded, so an upgrade that lowers `MaxSendsPerBlock` can still decode the batch.
+	#[pallet::storage]
+	pub type OutboundMessages<T: Config> =
+		StorageMap<_, Twox64Concat, StreamId, Vec<Vec<u8>>, ValueQuery>;
+
+	/// The latest block whose roll-over has run, and its sends and commitment. Kept after the block
+	/// for the root it committed; the next block's roll-over replaces it.
+	#[pallet::storage]
+	pub type ThisBlock<T: Config> = StorageValue<_, BlockState<BlockNumberFor<T>>, OptionQuery>;
+
+	/// Root of the commitment-tree node cache over every outbound stream. Each commit folds the
+	/// block's touched streams into it, so it must hold every stream from the first send on.
+	#[pallet::storage]
+	pub type TreeRoot<T: Config> = StorageValue<_, TreeRootEntry, OptionQuery>;
+
+	/// Inner nodes of the [`TreeRoot`] trie.
+	#[pallet::storage]
+	pub type TreeNodes<T: Config> = StorageMap<_, Twox64Concat, NodeKey, InnerNode, OptionQuery>;
+
+	/// Sender side, per outbound channel.
+	#[pallet::storage]
+	pub type OutChannels<T: Config> =
+		StorageMap<_, Twox64Concat, OutChannelId, OutChannelState, OptionQuery>;
+
+	/// Highest outbound lane number allocated per peer and domain, retained after lane retirement.
+	#[pallet::storage]
+	pub type LastOutboundLane<T: Config> = StorageMap<_, Twox64Concat, (ParaId, u8), u16>;
+	/// Highest inbound lane number allocated per peer and domain, retained after lane retirement.
+	#[pallet::storage]
+	pub type LastInboundLane<T: Config> = StorageMap<_, Twox64Concat, (ParaId, u8), u16>;
+
+	/// Receiver side, per inbound lane. Big-endian lane numbers keep the oldest lane first under
+	/// each queue prefix.
+	#[pallet::storage]
+	pub type InChannels<T: Config> = StorageDoubleMap<
+		_,
+		Twox64Concat,
+		InboundQueueId,
+		Identity,
+		[u8; 2],
+		InChannelState,
+		OptionQuery,
+	>;
+
+	/// Inbound queues paused through [`QueuePausedQuery`]. See
+	/// [`Pallet::pause_inbound_channel`].
+	#[pallet::storage]
+	pub type PausedInbound<T: Config> =
+		StorageMap<_, Twox64Concat, InboundQueueId, (), OptionQuery>;
+
+	/// Captured after block initialization and consumed by the block's only messaging inherent.
+	/// Only a bundle's first block has one, so a candidate consumes in one block.
+	#[pallet::storage]
+	pub type InherentBudget<T: Config> = StorageValue<_, Weight, OptionQuery>;
+
+	/// This block's consumption intervals; grouped/sorted by [`Pallet::consumption_record`],
+	/// cleared next block. Bounded by [`Config::MaxTouchedStreams`].
+	#[pallet::storage]
+	#[pallet::unbounded]
+	pub type ConsumptionOutbox<T: Config> =
+		StorageValue<_, Vec<(ParaId, StreamId, Interval)>, ValueQuery>;
+
+	/// Inbound channels whose latest register must be checked for publication at block end.
+	#[pallet::storage]
+	#[pallet::unbounded]
+	pub type PendingRegisterPublishes<T: Config> =
+		StorageValue<_, BTreeSet<InChannelId>, ValueQuery>;
+
+	#[pallet::event]
+	#[pallet::generate_deposit(pub(super) fn deposit_event)]
+	pub enum Event<T: Config> {
+		/// An outbound lane was opened.
+		ChannelOpened { channel: OutChannelId },
+		/// An inbound lane was accepted.
+		ChannelAccepted { channel: InChannelId },
+		/// An outbound channel was closed from our side.
+		ChannelClosed { channel: OutChannelId },
+		/// An inbound channel was closed from our side.
+		InboundChannelClosed { channel: InChannelId },
+		/// An ack register was published at block end.
+		RegisterPublished { channel: InChannelId, up_to: MessagePosition, status: RegisterStatus },
+		/// The receiver abandoned the lane's unconsumed tail.
+		InboundChannelForceClosed { channel: InChannelId },
+		/// The receiver raised an open inbound lane's `max_message_size`.
+		InboundMaxMessageSizeRaised { channel: InChannelId, max_message_size: u32 },
+		/// The sender stopped watching the lane without waiting for a terminal register.
+		OutboundChannelForceClosed {
+			channel: OutChannelId,
+			/// The last applied watermark, or `None` before the first ACK.
+			last_observed_up_to: Option<MessagePosition>,
+			sent: MessagePosition,
+		},
+		/// The outbound stream position of a successfully sent XCM.
+		XcmSent {
+			channel: OutChannelId,
+			position: MessagePosition,
+			/// The trailing `SetTopic` ID, or the Blake2-256 hash of the encoded `VersionedXcm`.
+			message_id: xcm::latest::XcmHash,
+		},
+		/// The peer's terminal watermark and the sender's leaf count when it applied `Closed`.
+		OutboundChannelRetired {
+			channel: OutChannelId,
+			reported_up_to: MessagePosition,
+			sent: MessagePosition,
+		},
+	}
+
+	#[pallet::error]
+	#[derive(PartialEq, Eq)]
+	pub enum Error<T> {
+		/// Leaf or `max_message_size` exceeds the supported limit.
+		MessageTooBig,
+		/// Ordinary sends reached [`Config::MaxSendsPerBlock`].
+		TooManySends,
+		/// A consume item with no payloads.
+		EmptyItem,
+		/// [`Config::MaxTouchedStreams`] exhausted.
+		TooManyStreams,
+		/// An item's payloads or frontier would violate MMR rules or exceed bounds.
+		BadFrontier,
+		/// This block's `StreamsRoot` is already committed; a later send could not be served.
+		RootCommitted,
+		/// `enact_messages` already ran this block, or the block is not its bundle's first.
+		NoInherentBudget,
+		/// A channel to this chain itself.
+		ChannelToSelf,
+		/// The channel is not open for sending.
+		NotOpen,
+		/// The send would exceed the `MaxInFlight` credit gate.
+		NoCredit,
+		/// A register read does not decode as exactly one [`Register`].
+		BadRegister,
+		/// No such channel exists.
+		UnknownChannel,
+		/// The channel is already closed from this side.
+		AlreadyClosed,
+		/// Send attempted before pallet initialization (e.g. during runtime upgrade).
+		NotInitialized,
+		/// The lane number must exceed the last allocated number.
+		UnexpectedLaneNumber,
+		/// An inherent item violated protocol admission rules.
+		NotAdmitted,
+		/// Inbound messages in one item exceed [`Config::MaxInboundMessagesPerItem`].
+		TooManyInboundMessages,
+		/// The data handler does not serve this inbound lane.
+		UnsupportedLane,
+		/// The messaging inherent exceeds this block's remaining weight allocation.
+		InherentOverweight,
+		/// The new `max_message_size` is smaller than the lane's current limit.
+		MaxMessageSizeDecreased,
+	}
+
+	#[pallet::hooks]
+	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+		fn on_initialize(_n: BlockNumberFor<T>) -> Weight {
+			let drained = Self::roll_over().drained;
+			T::WeightInfo::on_initialize(drained)
+				.saturating_add(T::WeightInfo::idle_commit())
+				// PreInherents reads the block weight and migration status and writes the budget.
+				.saturating_add(T::DbWeight::get().reads_writes(2, 1))
+		}
+
+		#[cfg(feature = "try-runtime")]
+		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+			for (queue, _, state) in InChannels::<T>::iter() {
+				if state.is_watched() {
+					ensure!(
+						state.max_message_size <= MaxInboundLeafSize::<T>::get(),
+						"spec-msg: the inbound limit is below the advertised message size"
+					);
+					// An unhandled lane's payloads would be dropped and still acknowledged.
+					ensure!(
+						T::DataHandler::handles(queue.domain),
+						"spec-msg: DataHandler does not handle a watched inbound lane"
+					);
+				}
+			}
+			Ok(Vec::new())
+		}
+
+		fn on_finalize(_n: BlockNumberFor<T>) {
+			let _ = Self::commit_streams_root();
+		}
+
+		fn integrity_test() {
+			assert!(T::MaxInFlight::get() > 0, "MaxInFlight must be positive");
+			assert!(
+				T::MaxTouchedStreams::get() <= MAX_COMMITMENT_ENTRIES,
+				"`MaxTouchedStreams` must not exceed `MAX_COMMITMENT_ENTRIES`",
+			);
+			// The stream caps must also be usable in a block with no competing work.
+			let (inherent, block) = (max_inherent_weight::<T>(), T::BlockWeights::get().max_block);
+			assert!(
+				inherent.all_lte(block),
+				"the messaging inherent the caps allow ({inherent:?}) must fit the block ({block:?})",
+			);
+			let drain = T::WeightInfo::on_initialize(T::MaxSendsPerBlock::get());
+			assert!(
+				drain.all_lte(block),
+				"draining `MaxSendsPerBlock` sends ({drain:?}) must fit the block ({block:?})",
+			);
+		}
+	}
+
+	#[pallet::call]
+	impl<T: Config> Pallet<T> {
+		/// Consume this block's fetched payloads by recomputation and record them.
+		/// Strict-on-import: any invalid item invalidates the block.
+		#[pallet::call_index(0)]
+		#[pallet::weight((enact_weight::<T>(data), DispatchClass::Mandatory))]
+		pub fn enact_messages(origin: OriginFor<T>, data: MessagingInherentData) -> DispatchResult {
+			ensure_none(origin)?;
+			Self::roll_over();
+			let limit = InherentBudget::<T>::take().ok_or(Error::<T>::NoInherentBudget)?;
+			let weight = enact_weight::<T>(&data)
+				.saturating_add(length_weight::<T>(bare_extrinsic_len(data.encoded_size() as u64)));
+
+			let mut budget = LiftBudget::default();
+
+			for (channel_id, payloads) in data.channels {
+				ensure!(!payloads.is_empty(), Error::<T>::EmptyItem);
+				ensure!(
+					payloads.len() as u32 <= T::MaxInboundMessagesPerItem::get(),
+					Error::<T>::TooManyInboundMessages
+				);
+				let bytes = Self::lift_reservation(&budget, channel_id.sender)?;
+				Self::consume_channel_item(channel_id, payloads)?;
+				budget.record(channel_id.sender, bytes);
+			}
+
+			for (channel_id, lossy) in data.registers {
+				Self::consume_register_item(channel_id, lossy)?;
+				let bytes = Self::lift_reservation(&budget, channel_id.recipient)?;
+				budget.record(channel_id.recipient, bytes);
+			}
+
+			ensure!(
+				weight.saturating_add_proof_size(budget.reserved).all_lte(limit),
+				Error::<T>::InherentOverweight
+			);
+			// Lifts are attached after the block is built, so their proof size is charged here.
+			// Extra weight is outside the call's declared weight, so weight reclaim cannot refund
+			// it.
+			frame_system::Pallet::<T>::register_extra_weight_unchecked(
+				Weight::from_parts(0, budget.reserved),
+				DispatchClass::Mandatory,
+			);
+			Ok(())
+		}
+
+		/// Open a fresh outbound lane to `recipient`, closing our previous lane in `domain` if
+		/// still open from our side.
+		#[pallet::call_index(1)]
+		#[pallet::weight(
+			T::WeightInfo::open_channel().saturating_add(commit_weight::<T>(1, 0))
+		)]
+		pub fn open_channel(
+			origin: OriginFor<T>,
+			recipient: ParaId,
+			domain: u8,
+			num: u16,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			ensure!(recipient != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
+			let channel = OutChannelId { recipient, domain, num };
+			let last = LastOutboundLane::<T>::get((recipient, domain));
+			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
+			if let Some(last) = last {
+				let previous = OutChannelId { num: last, ..channel };
+				if let Some(state) = OutChannels::<T>::get(previous).filter(|lane| lane.want_open) {
+					Self::close_outbound(previous, state)?;
+				}
+			}
+			LastOutboundLane::<T>::insert((recipient, domain), num);
+			OutChannels::<T>::insert(channel, OutChannelState { want_open: true, register: None });
+			Self::deposit_event(Event::ChannelOpened { channel });
+			Ok(())
+		}
+
+		/// Accept a fresh inbound lane from `sender` with an encoded-leaf limit of
+		/// `max_message_size`.
+		///
+		/// Accept the lane number the sender opened. A lane it never opens stays the oldest and
+		/// blocks its later lanes until `force_close_inbound`.
+		#[pallet::call_index(2)]
+		#[pallet::weight(
+			T::WeightInfo::accept_open_channel()
+				.saturating_add(commit_weight::<T>(0, 1))
+		)]
+		pub fn accept_open_channel(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+			num: u16,
+			max_message_size: u32,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			ensure!(sender != T::SelfParaId::get(), Error::<T>::ChannelToSelf);
+			ensure!(T::DataHandler::handles(domain), Error::<T>::UnsupportedLane);
+			ensure!(max_message_size <= MaxInboundLeafSize::<T>::get(), Error::<T>::MessageTooBig);
+			let channel = InChannelId { sender, domain, num };
+			let last = LastInboundLane::<T>::get((sender, domain));
+			ensure!(last.is_none_or(|n| num > n), Error::<T>::UnexpectedLaneNumber);
+			LastInboundLane::<T>::insert((sender, domain), num);
+			InChannels::<T>::insert(
+				channel.queue(),
+				channel.num.to_be_bytes(),
+				InChannelState {
+					frontier: MmrFrontier::new(),
+					status: InboundStatus::Open,
+					max_message_size,
+				},
+			);
+			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
+			Self::deposit_event(Event::ChannelAccepted { channel });
+			Ok(())
+		}
+
+		/// Raise an open inbound lane's `max_message_size`; the current size is a no-op.
+		#[pallet::call_index(11)]
+		#[pallet::weight(
+			T::WeightInfo::raise_max_message_size()
+				.saturating_add(commit_weight::<T>(0, 1))
+		)]
+		pub fn raise_max_message_size(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+			num: u16,
+			max_message_size: u32,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			ensure!(max_message_size <= MaxInboundLeafSize::<T>::get(), Error::<T>::MessageTooBig);
+			let channel = InChannelId { sender, domain, num };
+			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.ok_or(Error::<T>::UnknownChannel)?;
+			ensure!(state.status == InboundStatus::Open, Error::<T>::AlreadyClosed);
+			ensure!(
+				max_message_size >= state.max_message_size,
+				Error::<T>::MaxMessageSizeDecreased
+			);
+			if max_message_size == state.max_message_size {
+				return Ok(());
+			}
+			state.max_message_size = max_message_size;
+			InChannels::<T>::insert(channel.queue(), channel.num.to_be_bytes(), state);
+			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
+			Self::deposit_event(Event::InboundMaxMessageSizeRaised { channel, max_message_size });
+			Ok(())
+		}
+
+		/// Close an outbound channel from our side.
+		#[pallet::call_index(3)]
+		#[pallet::weight(
+			T::WeightInfo::close_channel().saturating_add(commit_weight::<T>(1, 0))
+		)]
+		pub fn close_channel(
+			origin: OriginFor<T>,
+			recipient: ParaId,
+			domain: u8,
+			num: u16,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			let channel = OutChannelId { recipient, domain, num };
+			let state = OutChannels::<T>::get(channel).ok_or(Error::<T>::UnknownChannel)?;
+			ensure!(state.want_open, Error::<T>::AlreadyClosed);
+			Self::close_outbound(channel, state)?;
+			Ok(())
+		}
+
+		/// Retire an outbound lane without waiting for the receiver or appending a close marker.
+		#[pallet::call_index(12)]
+		#[pallet::weight(T::WeightInfo::force_close())]
+		pub fn force_close(
+			origin: OriginFor<T>,
+			recipient: ParaId,
+			domain: u8,
+			num: u16,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			let channel = OutChannelId { recipient, domain, num };
+			let state = OutChannels::<T>::take(channel).ok_or(Error::<T>::UnknownChannel)?;
+			Self::deposit_event(Event::OutboundChannelForceClosed {
+				channel,
+				last_observed_up_to: state.register.map(|applied| applied.register.up_to),
+				sent: MessagePosition(Self::sent_count(channel.data_stream())),
+			});
+			Ok(())
+		}
+
+		/// Close an inbound channel from our side.
+		#[pallet::call_index(4)]
+		#[pallet::weight(
+			T::WeightInfo::close_inbound_channel()
+				.saturating_add(commit_weight::<T>(0, 1))
+		)]
+		pub fn close_inbound_channel(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+			num: u16,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			let channel = InChannelId { sender, domain, num };
+			let mut state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.ok_or(Error::<T>::UnknownChannel)?;
+			ensure!(state.status == InboundStatus::Open, Error::<T>::AlreadyClosed);
+			state.status = InboundStatus::Closing;
+			InChannels::<T>::insert(channel.queue(), channel.num.to_be_bytes(), state);
+			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
+			Self::deposit_event(Event::InboundChannelClosed { channel });
+			Ok(())
+		}
+
+		/// Abandon the unconsumed tail. XCM already in the shared queue remains eligible to
+		/// execute.
+		#[pallet::call_index(10)]
+		#[pallet::weight(
+			T::WeightInfo::force_close_inbound().saturating_add(commit_weight::<T>(0, 1))
+		)]
+		pub fn force_close_inbound(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+			num: u16,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			let channel = InChannelId { sender, domain, num };
+			InChannels::<T>::try_mutate(
+				channel.queue(),
+				channel.num.to_be_bytes(),
+				|lane| -> DispatchResult {
+					let state = lane.as_mut().ok_or(Error::<T>::UnknownChannel)?;
+					ensure!(state.is_watched(), Error::<T>::AlreadyClosed);
+					state.status = InboundStatus::Closed;
+					Ok(())
+				},
+			)?;
+			PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel));
+			Self::deposit_event(Event::InboundChannelForceClosed { channel });
+			Ok(())
+		}
+
+		/// Pause execution for every lane from this sender in the domain.
+		/// Consumption stops when the queue reaches `MaxQueueFootprint`. Idempotent.
+		#[pallet::call_index(7)]
+		#[pallet::weight((T::WeightInfo::pause_inbound_channel(), DispatchClass::Operational))]
+		pub fn pause_inbound_channel(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			PausedInbound::<T>::insert(InboundQueueId { sender, domain }, ());
+			Ok(())
+		}
+
+		/// Resume the delivery queue paused by [`Pallet::pause_inbound_channel`]. Idempotent.
+		#[pallet::call_index(8)]
+		#[pallet::weight((T::WeightInfo::resume_inbound_channel(), DispatchClass::Operational))]
+		pub fn resume_inbound_channel(
+			origin: OriginFor<T>,
+			sender: ParaId,
+			domain: u8,
+		) -> DispatchResult {
+			T::ChannelManagementOrigin::ensure_origin(origin)?;
+			PausedInbound::<T>::remove(InboundQueueId { sender, domain });
+			Ok(())
+		}
+	}
+
+	#[pallet::inherent]
+	impl<T: Config> ProvideInherent for Pallet<T> {
+		type Call = Call<T>;
+		type Error = MakeFatalError<()>;
+		const INHERENT_IDENTIFIER: InherentIdentifier =
+			cumulus_primitives_spec_messaging_protocol::INHERENT_IDENTIFIER;
+
+		fn create_inherent(inherent_data: &InherentData) -> Option<Self::Call> {
+			let data = inherent_data
+				.get_data::<MessagingInherentData>(&INHERENT_IDENTIFIER)
+				.ok()
+				.flatten()?;
+			if data.is_empty() {
+				return None;
+			}
+
+			let (other_data, other_overhead) = Self::other_inherent_bytes(inherent_data);
+			let mut weight_left = InherentBudget::<T>::get()?;
+			// Large author-side inputs can exceed the fixed reserve, even before framing.
+			let excess = other_data.saturating_sub(T::OtherInherentsWeight::get().proof_size());
+			weight_left = weight_left.saturating_sub(Weight::from_parts(0, excess));
+			let length_limit = u64::from(
+				T::BlockLength::get()
+					.max
+					.get(DispatchClass::Mandatory)
+					.saturating_sub(frame_system::Pallet::<T>::block_size()),
+			)
+			.saturating_sub(other_data)
+			.saturating_sub(other_overhead);
+			let mut trim = InherentTrim {
+				lifts: LiftBudget::default(),
+				weight_left,
+				length_limit,
+				entry_bytes: 0,
+				tally: EnactTally::default(),
+			};
+			let number = frame_system::Pallet::<T>::block_number().saturated_into::<u64>();
+			let mut filtered = MessagingInherentData::default();
+			let mut deferred = Vec::new();
+
+			// Give ACKs first use of half the stream slots.
+			let register_slots = T::MaxTouchedStreams::get() / 2;
+			for (id, read) in rotated_items(data.registers, number) {
+				if trim.lifts.touched >= register_slots {
+					deferred.push((id, read));
+				} else if trim.take_register::<T>(id, &read) {
+					filtered.registers.insert(id, read);
+				}
+			}
+			for (id, payloads) in rotated_items(data.channels, number) {
+				if let Some(prefix) = trim.channel_prefix::<T>(id, payloads) {
+					filtered.channels.insert(id, prefix);
+				}
+			}
+			for (id, read) in deferred {
+				if trim.lifts.touched >= T::MaxTouchedStreams::get() {
+					break;
+				}
+				if trim.take_register::<T>(id, &read) {
+					filtered.registers.insert(id, read);
+				}
+			}
+			if filtered.is_empty() {
+				None
+			} else {
+				Some(Call::enact_messages { data: filtered })
+			}
+		}
+
+		fn is_inherent(call: &Self::Call) -> bool {
+			matches!(call, Call::enact_messages { .. })
+		}
+	}
+}
+
+impl<T: Config> PreInherents for Pallet<T> {
+	fn pre_inherents() {
+		use frame_support::migrations::MultiStepMigrator;
+		let weights = T::BlockWeights::get();
+		if !CumulusDigestItem::find_block_bundle_info(&frame_system::Pallet::<T>::digest())
+			.map_or(true, |info| info.index == 0)
+		{
+			InherentBudget::<T>::kill();
+			return;
+		}
+		let mut available = weights
+			.max_block
+			.saturating_sub(frame_system::Pallet::<T>::block_weight().total())
+			.saturating_sub(T::OtherInherentsWeight::get())
+			.saturating_sub(
+				weights.get(frame_support::dispatch::DispatchClass::Mandatory).base_extrinsic,
+			);
+		if T::MultiBlockMigrator::ongoing() {
+			available = available.saturating_sub(T::MigrationServiceWeight::get());
+		}
+		InherentBudget::<T>::put(available);
+	}
+}
+
+fn bare_extrinsic_len(data_len: u64) -> u64 {
+	let body = data_len + 3;
+	body + Compact(body).encoded_size() as u64
+}
+
+/// What `CheckWeight` books for an extrinsic's length on top of its call.
+fn length_weight<T: Config>(len: u64) -> Weight {
+	frame_system::Pallet::<T>::decode_extrinsic_weight(len.saturated_into())
+		.saturating_add_proof_size(len)
+}
+
+struct InherentTrim {
+	lifts: LiftBudget,
+	tally: EnactTally,
+	entry_bytes: u64,
+	weight_left: Weight,
+	length_limit: u64,
+}
+
+impl InherentTrim {
+	fn fits<T: Config>(&self, tally: &EnactTally, proof: u64, entry: u64) -> bool {
+		let len = tally.bare_extrinsic_len(self.entry_bytes + entry);
+		let proof = self.lifts.reserved.saturating_add(proof);
+		tally
+			.weight::<T>()
+			.saturating_add(length_weight::<T>(len))
+			.saturating_add_proof_size(proof)
+			.all_lte(self.weight_left) &&
+			len <= self.length_limit
+	}
+
+	fn take_register<T: Config>(&mut self, channel_id: OutChannelId, lossy: &LossyRead) -> bool {
+		if Pallet::<T>::admit_register_read(channel_id, lossy).is_err() {
+			return false;
+		}
+		let Ok(bytes) = Pallet::<T>::lift_reservation(&self.lifts, channel_id.recipient) else {
+			return false;
+		};
+		let entry = (channel_id, lossy).encoded_size() as u64;
+		let item = EnactTally { registers: self.tally.registers.saturating_add(1), ..self.tally };
+		if !self.fits::<T>(&item, bytes, entry) {
+			return false;
+		}
+		self.entry_bytes += entry;
+		self.tally = item;
+		self.lifts.record(channel_id.recipient, bytes);
+		true
+	}
+
+	fn channel_prefix<T: Config>(
+		&mut self,
+		channel_id: InChannelId,
+		mut payloads: Vec<Payload>,
+	) -> Option<Vec<Payload>> {
+		let accepted_len = Pallet::<T>::admit_channel_item(channel_id, &payloads)?.accepted_len;
+		let bytes = Pallet::<T>::lift_reservation(&self.lifts, channel_id.sender).ok()?;
+		// Any prefix of an admitted prefix is admitted, so trimming to the budget is safe.
+		let mut key_and_payloads = channel_id.encoded_size() as u64;
+		let mut item = EnactTally { channels: self.tally.channels.saturating_add(1), ..self.tally };
+		let mut keep = 0;
+		for payload in &payloads[..accepted_len] {
+			let next = key_and_payloads + payload.encoded_size() as u64;
+			let entry = next + Compact(keep as u32 + 1).encoded_size() as u64;
+			let mut next_item = item;
+			next_item.add_payload::<T>(payload);
+			if !self.fits::<T>(&next_item, bytes, entry) {
+				break;
+			}
+			key_and_payloads = next;
+			item = next_item;
+			keep += 1;
+		}
+		if keep == 0 {
+			return None;
+		}
+		payloads.truncate(keep);
+		self.entry_bytes += key_and_payloads + Compact(keep as u32).encoded_size() as u64;
+		self.tally = item;
+		self.lifts.record(channel_id.sender, bytes);
+		Some(payloads)
+	}
+}
+
+/// Scramble the starting key so runtime trimming does not rotate in step with the node's offers.
+/// The hash keeps fixed strides of block numbers, such as bundle starts, from favouring one key.
+fn rotated_items<K, V>(items: BTreeMap<K, V>, number: u64) -> Vec<(K, V)> {
+	let mut items: Vec<_> = items.into_iter().collect();
+	if !items.is_empty() {
+		let mixed = u64::from_le_bytes(sp_io::hashing::twox_64(&number.to_le_bytes()));
+		let start = (mixed % items.len() as u64) as usize;
+		items.rotate_left(start);
+	}
+	items
+}
+
+/// The commit benchmarks share a fixed cost, so charge their largest intercept once.
+fn commit_weight<T: Config>(sends: u32, publishes: u32) -> Weight {
+	let send_base = T::WeightInfo::commit_sends(0);
+	let update_base = T::WeightInfo::commit_publishes(0);
+	let retire_base = T::WeightInfo::commit_retires(0);
+	let base = send_base.max(update_base).max(retire_base);
+	let sends = T::WeightInfo::commit_sends(sends).saturating_sub(send_base);
+	let updates = T::WeightInfo::commit_publishes(publishes).saturating_sub(update_base);
+	let retires = T::WeightInfo::commit_retires(publishes).saturating_sub(retire_base);
+	base.saturating_add(sends).saturating_add(updates.max(retires))
+}
+
+/// Weight of one `enact_messages`, with the end-of-block work it causes: one register publish per
+/// channel item and at most one send per register read.
+fn enact_weight<T: Config>(data: &MessagingInherentData) -> Weight {
+	let mut tally = EnactTally {
+		channels: data.channels.len() as u32,
+		registers: data.registers.len() as u32,
+		..Default::default()
+	};
+	for payload in data.channels.values().flatten() {
+		tally.add_payload::<T>(payload);
+	}
+	tally.weight::<T>()
+}
+
+/// The mandatory base weight plus the bare extrinsic framing outside the encoded items.
+fn inherent_overhead<T: Config>() -> Weight {
+	// Reserve space for the extrinsic and map length prefixes, version byte and call indices.
+	let framing = 4 * Compact::<u32>::max_encoded_len() + 3;
+	T::BlockWeights::get()
+		.get(frame_support::dispatch::DispatchClass::Mandatory)
+		.base_extrinsic
+		.saturating_add_proof_size(framing as u64)
+}
+
+/// Maximum encoded size of the items for a given split between channels and registers.
+fn max_inherent_item_bytes<T: Config>(channels: u32, registers: u32) -> u64 {
+	let channel = <(
+		InChannelId,
+		BoundedVec<BoundedVec<u8, MaxInboundLeafSize<T>>, T::MaxInboundMessagesPerItem>,
+	)>::max_encoded_len();
+	let register = Register::max_encoded_len();
+	let read = OutChannelId::max_encoded_len() +
+		MmrFrontier::max_encoded_len() +
+		Compact(register as u32).encoded_size() +
+		register;
+	u64::from(channels)
+		.saturating_mul(channel as u64)
+		.saturating_add(u64::from(registers) * read as u64)
+}
+
+/// The most an `enact_messages` within the caps can weigh, with its extrinsic bytes, which the
+/// block length limit bounds too, and its lift reservation.
+fn max_inherent_weight<T: Config>() -> Weight {
+	let streams = T::MaxTouchedStreams::get();
+	let per_item = T::MaxInboundMessagesPerItem::get();
+	let max_leaf = MaxInboundLeafSize::<T>::get();
+	let length = *<T as frame_system::Config>::BlockLength::get()
+		.max
+		.get(frame_support::dispatch::DispatchClass::Mandatory);
+	let reservation = Compact(MAX_COMMITMENT_ENTRIES).encoded_size() as u64 +
+		u64::from(streams) *
+			(lift_len() + ParaId::max_encoded_len() + Compact::<u32>::max_encoded_len()) as u64;
+	let mut worst = Weight::zero();
+	// Registers and channels are charged differently: take the worst split of the streams.
+	for registers in 0..=streams {
+		let channels = streams - registers;
+		let payloads = channels.saturating_mul(per_item);
+		let tally = EnactTally {
+			channels,
+			payloads,
+			bytes: payloads.saturating_mul(max_leaf).min(length),
+			handler: T::DataHandler::on_data_weight(max_leaf).saturating_mul(payloads.into()),
+			registers,
+		};
+		let item_bytes = max_inherent_item_bytes::<T>(channels, registers).min(u64::from(length));
+		worst = worst.max(tally.weight::<T>().saturating_add_proof_size(item_bytes));
+	}
+	worst
+		.saturating_add(inherent_overhead::<T>())
+		.saturating_add(frame_system::Pallet::<T>::decode_extrinsic_weight(length as usize))
+		.saturating_add_proof_size(reservation)
+}
+
+/// One block's send state. See [`ThisBlock`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, TypeInfo)]
+pub struct BlockState<BlockNumber> {
+	pub at: BlockNumber,
+	/// Streams the roll-over cleared. `on_initialize` charges for them even if an earlier hook's
+	/// send ran the roll-over.
+	pub drained: u32,
+	/// Ordinary sends, across all streams.
+	pub sends: u32,
+	/// The committed [`StreamsRoot`] (the `Provides` source). `Some(None)` once an idle block has
+	/// committed, so a later send is rejected there too.
+	pub committed: Option<Option<StreamsRoot>>,
+}
+
+/// What [`enact_weight`] charges for, so `create_inherent` can grow an inherent payload by payload.
+#[derive(Clone, Copy, Default)]
+struct EnactTally {
+	channels: u32,
+	payloads: u32,
+	bytes: u32,
+	handler: Weight,
+	registers: u32,
+}
+
+impl EnactTally {
+	/// Wire length including the bare version, pallet and call indices.
+	fn bare_extrinsic_len(&self, entry_bytes: u64) -> u64 {
+		let maps = (Compact(self.channels), Compact(self.registers)).encoded_size() as u64;
+		bare_extrinsic_len(entry_bytes + maps)
+	}
+
+	fn add_payload<T: Config>(&mut self, payload: &Payload) {
+		let len = payload.len() as u32;
+		self.payloads = self.payloads.saturating_add(1);
+		self.bytes = self.bytes.saturating_add(len);
+		self.handler = self.handler.saturating_add(T::DataHandler::on_data_weight(len));
+	}
+
+	fn weight<T: Config>(&self) -> Weight {
+		let Self { channels, payloads, bytes, handler, registers } = *self;
+		// Every benchmark's base holds the inherent's fixed cost, and the payload and byte bases
+		// one channel's too: `enact_channels`, or `enact_registers` without channels, charges them
+		// once.
+		let registers_weight = T::WeightInfo::enact_registers(registers);
+		let enact = if channels == 0 {
+			registers_weight
+		} else {
+			// The payload benchmark counts the messages beyond the first of each channel.
+			let payloads = T::WeightInfo::enact_payloads(payloads.saturating_sub(channels))
+				.saturating_sub(T::WeightInfo::enact_payloads(0));
+			let bytes =
+				T::WeightInfo::enact_bytes(bytes).saturating_sub(T::WeightInfo::enact_bytes(0));
+			T::WeightInfo::enact_channels(channels)
+				.saturating_add(payloads)
+				.saturating_add(bytes)
+				.saturating_add(registers_weight.saturating_sub(T::WeightInfo::enact_registers(0)))
+		};
+		let footprints = T::DataHandler::ready_pages_weight().saturating_mul(channels.into());
+		enact
+			.saturating_add(handler)
+			.saturating_add(footprints)
+			.saturating_add(commit_weight::<T>(registers, channels))
+	}
+}
+
+/// The proof bytes one lift reserves; its `advances` is empty.
+fn lift_len() -> usize {
+	1 + MmrExtensionProof::max_encoded_len() + StreamProof::max_encoded_len()
+}
+
+/// The inherent's touched streams and sources, and the proof bytes it reserved for their lifts.
+#[derive(Default)]
+struct LiftBudget {
+	touched: u32,
+	sources: BTreeSet<ParaId>,
+	reserved: u64,
+}
+
+impl LiftBudget {
+	fn record(&mut self, source: ParaId, bytes: u64) {
+		self.touched += 1;
+		self.sources.insert(source);
+		self.reserved = self.reserved.saturating_add(bytes);
+	}
+}
+
+/// [`TreeNodes`] with writes buffered until [`Self::flush`], so a failed fold writes nothing and a
+/// node on several touched paths is written once.
+struct TreeNodeOverlay<T>(BTreeMap<NodeKey, InnerNode>, PhantomData<T>);
+
+impl<T> Default for TreeNodeOverlay<T> {
+	fn default() -> Self {
+		Self(BTreeMap::new(), PhantomData)
+	}
+}
+
+impl<T: Config> TreeNodeOverlay<T> {
+	fn flush(self) {
+		for (key, node) in self.0 {
+			TreeNodes::<T>::insert(key, node);
+		}
+	}
+}
+
+impl<T: Config> NodeLookup for TreeNodeOverlay<T> {
+	fn get_node(&self, key: &NodeKey) -> Option<InnerNode> {
+		self.0.get(key).copied().or_else(|| TreeNodes::<T>::get(key))
+	}
+}
+
+impl<T: Config> NodeStore for TreeNodeOverlay<T> {
+	fn set_node(&mut self, key: NodeKey, node: InnerNode) {
+		self.0.insert(key, node);
+	}
+}
+
+/// Decodes to the length of an inherent's raw data, so other inherents can be sized without
+/// knowing their types.
+struct EncodedLen(usize);
+
+impl codec::Decode for EncodedLen {
+	fn decode<I: codec::Input>(input: &mut I) -> Result<Self, codec::Error> {
+		Ok(Self(input.remaining_len()?.unwrap_or(0)))
+	}
+}
+
+struct AdmittedChannelItem {
+	/// The frontier root before the item.
+	start: MmrRoot,
+	/// The channel state after the admitted prefix.
+	state: InChannelState,
+	accepted_len: usize,
+	data_messages: Vec<Vec<u8>>,
+}
+
+struct AdmittedRegisterRead {
+	state: OutChannelState,
+	sent: u64,
+	register: Register,
+	read_pos: MessagePosition,
+	/// The frontier after the read.
+	end: MmrFrontier,
+}
+
+impl<T: Config> Pallet<T> {
+	/// An earlier hook may send before our `on_initialize` charges for the cleanup.
+	fn roll_over() -> BlockState<BlockNumberFor<T>> {
+		if let Some(state) = Self::this_block() {
+			return state;
+		}
+		ConsumptionOutbox::<T>::kill();
+		let at = frame_system::Pallet::<T>::block_number();
+		let state =
+			BlockState { at, drained: Self::drain_outbound_messages(), ..Default::default() };
+		ThisBlock::<T>::put(state);
+		state
+	}
+
+	/// The state of the current block, once its roll-over has run.
+	fn this_block() -> Option<BlockState<BlockNumberFor<T>>> {
+		let now = frame_system::Pallet::<T>::block_number();
+		ThisBlock::<T>::get().filter(|state| state.at == now)
+	}
+
+	fn drain_outbound_messages() -> u32 {
+		// Count streams even when the previous block's writes are still in the overlay.
+		OutboundMessages::<T>::iter_keys().drain().count() as u32
+	}
+
+	fn has_pending_sends() -> bool {
+		Self::this_block().is_some_and(|state| state.committed.is_none())
+	}
+
+	/// Append an ordinary send and return its position.
+	pub(crate) fn append_to_stream(
+		stream: StreamId,
+		payload: Vec<u8>,
+	) -> Result<MessagePosition, Error<T>> {
+		let mut state = Self::roll_over();
+		ensure!(state.sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
+		let position = Self::append_leaf(stream, payload)?;
+		state.sends += 1;
+		ThisBlock::<T>::put(state);
+		Ok(position)
+	}
+
+	fn append_leaf(stream: StreamId, payload: Vec<u8>) -> Result<MessagePosition, Error<T>> {
+		ensure!(payload.len() <= MAX_SPECULATIVE_MESSAGE_LEN as usize, Error::<T>::MessageTooBig);
+		ensure!(Self::has_pending_sends(), Error::<T>::RootCommitted);
+		let mut frontier = OutboundFrontier::<T>::get(stream);
+		let position = MessagePosition(frontier.leaf_count());
+		frontier.append(leaf_hash_with_version(LEAF_VERSION, &payload));
+		OutboundFrontier::<T>::insert(stream, frontier);
+		OutboundMessages::<T>::append(stream, payload);
+		Ok(position)
+	}
+
+	/// Fold this block's sends into the [`StreamsRoot`], memoize it, and deposit the digest.
+	pub fn commit_streams_root() -> Option<StreamsRoot> {
+		if let Some(committed) = Self::roll_over().committed {
+			return committed;
+		}
+
+		Self::publish_pending_registers();
+
+		let touched: BTreeMap<_, _> = OutboundMessages::<T>::iter_keys()
+			.map(|stream| (stream, OutboundFrontier::<T>::get(stream).root().0))
+			.collect();
+		if touched.is_empty() {
+			ThisBlock::<T>::mutate_extant(|state| state.committed = Some(None));
+			return None;
+		}
+
+		let roots = touched.iter().map(|(stream, root)| (*stream, *root));
+		let root = match Self::fold_into_tree(roots) {
+			Ok(root) => root,
+			Err(error) => {
+				// Fail closed: a root from a corrupt cache would not commit the real stream roots.
+				log::error!(
+					target: LOG_TARGET,
+					"Block {:?}: streams root not committed: {error:?}",
+					frame_system::Pallet::<T>::block_number(),
+				);
+				ThisBlock::<T>::mutate_extant(|state| state.committed = Some(None));
+				return None;
+			},
+		};
+		ThisBlock::<T>::mutate_extant(|state| state.committed = Some(Some(root)));
+		frame_system::Pallet::<T>::deposit_log(DigestItem::Consensus(
+			SPMS_ENGINE_ID,
+			root.encode(),
+		));
+		log::debug!(
+			target: LOG_TARGET,
+			"Block {:?}: committed streams root {root:?} over {} touched streams",
+			frame_system::Pallet::<T>::block_number(),
+			touched.len(),
+		);
+
+		Some(root)
+	}
+
+	/// Fold the touched streams' roots into the node cache and return the new [`StreamsRoot`].
+	/// On error, nothing is written.
+	fn fold_into_tree(
+		touched: impl Iterator<Item = (StreamId, Hash)>,
+	) -> Result<StreamsRoot, TreeError> {
+		let mut entry = TreeRoot::<T>::get();
+		let mut nodes = TreeNodeOverlay::<T>::default();
+		let mut root = None;
+		for (stream, stream_root) in touched {
+			root = Some(update_tree_leaf(&mut entry, stream, stream_root, &mut nodes)?);
+		}
+		nodes.flush();
+		TreeRoot::<T>::set(entry);
+		Ok(root.expect("callers pass at least one touched stream; qed"))
+	}
+
+	/// This block's committed [`StreamsRoot`], if any.
+	pub fn current_streams_root() -> Option<StreamsRoot> {
+		ThisBlock::<T>::get().and_then(|state| state.committed).flatten()
+	}
+
+	/// Publish any pending ack registers for channels modified this block.
+	fn publish_pending_registers() {
+		for channel in PendingRegisterPublishes::<T>::take() {
+			if let Some(state) = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes()) {
+				let current = Register {
+					up_to: MessagePosition(state.frontier.leaf_count()),
+					status: state.register_status(),
+				};
+				Self::append_leaf(channel.ack_stream(), current.encode())
+					.expect(
+						"a register fits `MAX_SPECULATIVE_MESSAGE_LEN` and the root is not committed yet; qed",
+					);
+				Self::deposit_event(Event::RegisterPublished {
+					channel,
+					up_to: current.up_to,
+					status: current.status,
+				});
+				if state.status == InboundStatus::Closed {
+					InChannels::<T>::remove(channel.queue(), channel.num.to_be_bytes());
+				}
+			}
+		}
+	}
+
+	/// Weight of `send` for `data_len` bytes on `channel`, with the end-of-block work it
+	/// causes. Callers charge it before the send: `send` is not a call. The commit folds a stream
+	/// once per block, so only the stream's first send of the block pays for the fold.
+	pub fn send_weight(channel: OutChannelId, data_len: u32) -> Weight {
+		let send = T::WeightInfo::send(data_len);
+		if Self::has_pending_sends() && OutboundMessages::<T>::contains_key(channel.data_stream()) {
+			send
+		} else {
+			send.saturating_add(commit_weight::<T>(1, 0))
+		}
+	}
+
+	/// Whether `send` would accept `data_len` bytes on `channel` now.
+	/// Before roll-over, it ignores the previous block's root and sends without clearing them.
+	pub fn can_send(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
+		ensure!(frame_system::Pallet::<T>::execution_phase().is_some(), Error::<T>::NotInitialized);
+		let state = Self::this_block();
+		ensure!(state.is_none_or(|s| s.committed.is_none()), Error::<T>::RootCommitted);
+
+		Self::can_send_next_block(channel, data_len)?;
+		if let Some(state) = state {
+			ensure!(state.sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
+		}
+		Ok(())
+	}
+
+	/// Check only the encoded size, open lane and remaining credit for a send in the next block.
+	fn can_send_next_block(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
+		// The `Data` leaf is a variant byte, the compact length and the bytes.
+		let len = u32::try_from(data_len).map_err(|_| Error::<T>::MessageTooBig)?;
+		let leaf_len = (data_len as u64)
+			.saturating_add(1)
+			.saturating_add(Compact(len).encoded_size() as u64);
+		ensure!(leaf_len <= u64::from(MAX_SPECULATIVE_MESSAGE_LEN), Error::<T>::MessageTooBig);
+
+		let state = OutChannels::<T>::get(channel).ok_or(Error::<T>::NotOpen)?;
+		let max_size = state.send_size_limit().ok_or(Error::<T>::NotOpen)?;
+		ensure!(leaf_len <= u64::from(max_size), Error::<T>::MessageTooBig);
+
+		let sent = Self::sent_count(channel.data_stream());
+		let up_to = state.acknowledged_up_to().0;
+		ensure!(sent.saturating_sub(up_to) < T::MaxInFlight::get() as u64, Error::<T>::NoCredit);
+
+		Ok(())
+	}
+
+	pub(crate) fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
+		Self::can_send(channel, data.len())?;
+		Self::append_to_stream(channel.data_stream(), ChannelMessage::Data(data).encode())
+	}
+
+	/// Append `Close` to an outbound lane that is still open from our side and mark it closed.
+	fn close_outbound(channel: OutChannelId, mut state: OutChannelState) -> Result<(), Error<T>> {
+		state.want_open = false;
+		Self::append_to_stream(channel.data_stream(), ChannelMessage::Close.encode())?;
+		OutChannels::<T>::insert(channel, state);
+		Self::deposit_event(Event::ChannelClosed { channel });
+		Ok(())
+	}
+
+	pub fn outbound_xcm_lane(peer: ParaId) -> OutChannelId {
+		OutChannelId {
+			recipient: peer,
+			domain: XCM_CHANNEL_DOMAIN,
+			num: LastOutboundLane::<T>::get((peer, XCM_CHANNEL_DOMAIN)).unwrap_or_default(),
+		}
+	}
+
+	/// Checks the stream cap for touching one more stream of `source`, and returns the proof bytes
+	/// the candidate attaches for it after the block is built. A block touches a stream at most
+	/// once, and its sources stay within `MAX_COMMITMENT_ENTRIES` because `MaxTouchedStreams` does.
+	fn lift_reservation(budget: &LiftBudget, source: ParaId) -> Result<u64, Error<T>> {
+		ensure!(budget.touched < T::MaxTouchedStreams::get(), Error::<T>::TooManyStreams);
+		let mut bytes = lift_len();
+		if budget.sources.is_empty() {
+			bytes += Compact(MAX_COMMITMENT_ENTRIES).encoded_size();
+		}
+		if !budget.sources.contains(&source) {
+			bytes += ParaId::max_encoded_len() + Compact::<u32>::max_encoded_len();
+		}
+		Ok(bytes as u64)
+	}
+
+	fn other_inherent_bytes(inherent_data: &InherentData) -> (u64, u64) {
+		use cumulus_primitives_parachain_inherent as para;
+
+		// Allow for the extrinsic wrapper and collection prefixes beyond the raw input.
+		const FRAMING_ALLOWANCE: u64 = 32;
+		// Parachain-system can flatten HRMP senders and replace even a tiny message with a hash.
+		const BYTES_PER_INBOUND_MESSAGE: u64 = 40;
+		let validation = inherent_data
+			.get_data::<para::ParachainInherentData>(&para::INHERENT_IDENTIFIER)
+			.ok()
+			.flatten()
+			.or_else(|| {
+				inherent_data
+					.get_data::<para::v0::ParachainInherentData>(
+						&para::PARACHAIN_INHERENT_IDENTIFIER_V0,
+					)
+					.ok()
+					.flatten()
+					.map(Into::into)
+			});
+		let message_overhead = validation.map_or(0, |data| {
+			let messages = data.downward_messages.len() +
+				data.horizontal_messages.values().map(Vec::len).sum::<usize>();
+			messages as u64 * BYTES_PER_INBOUND_MESSAGE
+		});
+		inherent_data
+			.identifiers()
+			.filter(|id| **id != INHERENT_IDENTIFIER)
+			.filter_map(|id| inherent_data.get_data::<EncodedLen>(id).ok().flatten())
+			.fold((0u64, message_overhead), |(data, overhead), len| {
+				(data.saturating_add(len.0 as u64), overhead.saturating_add(FRAMING_ALLOWANCE))
+			})
+	}
+
+	/// Admit a prefix of payloads for an inbound channel. Authoring may shorten the admitted prefix
+	/// to fit the block budget. Import requires every supplied payload to be admitted.
+	fn admit_channel_item(
+		channel_id: InChannelId,
+		payloads: &[Payload],
+	) -> Option<AdmittedChannelItem> {
+		let queue = channel_id.queue();
+		let num = channel_id.num.to_be_bytes();
+		if InChannels::<T>::iter_key_prefix(queue).next()? != num {
+			return None;
+		}
+		let mut state = InChannels::<T>::get(queue, num)?;
+		let ready_pages = T::DataHandler::ready_pages(queue);
+		if !state.is_watched() || ready_pages >= T::MaxQueueFootprint::get() {
+			return None;
+		}
+		// One message adds at most one page.
+		let data_room = (T::MaxQueueFootprint::get() - ready_pages) as usize;
+		let start = state.frontier.root();
+		let max_item_msgs = T::MaxInboundMessagesPerItem::get() as usize;
+
+		let max_size = state.max_message_size.min(MaxInboundLeafSize::<T>::get());
+		let mut accepted_len = 0;
+		let mut data_messages = Vec::new();
+
+		for payload in payloads.iter().take(max_item_msgs) {
+			if payload.len() > MAX_SPECULATIVE_MESSAGE_LEN as usize {
+				break;
+			}
+			let Ok(msg) = ChannelMessage::decode_all(&mut &payload[..]) else {
+				break;
+			};
+
+			let pending_data = match msg {
+				ChannelMessage::Data(data) => {
+					if payload.len() > max_size as usize || data_messages.len() >= data_room {
+						break;
+					}
+					Some(data)
+				},
+				ChannelMessage::Close => {
+					state.status = InboundStatus::Closed;
+					None
+				},
+			};
+
+			if state
+				.frontier
+				.try_append(leaf_hash_with_version(LEAF_VERSION, payload))
+				.is_err()
+			{
+				break;
+			}
+
+			if let Some(data) = pending_data {
+				data_messages.push(data);
+			}
+			accepted_len += 1;
+
+			if state.status == InboundStatus::Closed {
+				// A close is the final leaf on this lane.
+				break;
+			}
+		}
+
+		Some(AdmittedChannelItem { start, state, accepted_len, data_messages })
+	}
+
+	fn sent_count(stream: StreamId) -> u64 {
+		OutboundFrontier::<T>::get(stream).leaf_count()
+	}
+
+	fn admit_register_read(
+		channel_id: OutChannelId,
+		lossy: &LossyRead,
+	) -> Result<AdmittedRegisterRead, Error<T>> {
+		let Some(state) = OutChannels::<T>::get(channel_id) else {
+			return Err(Error::<T>::UnknownChannel);
+		};
+		let cursor = state.register_cursor().ok_or(Error::<T>::NotAdmitted)?;
+		let payload = &lossy.payload;
+		let register =
+			Register::decode_all(&mut &payload[..]).map_err(|_| Error::<T>::BadRegister)?;
+
+		let mut frontier = lossy.frontier.clone();
+		let read_pos = MessagePosition(frontier.leaf_count());
+		frontier
+			.try_append(leaf_hash_with_version(LEAF_VERSION, payload))
+			.map_err(|_| Error::<T>::BadFrontier)?;
+
+		ensure!(read_pos >= cursor, Error::<T>::NotAdmitted);
+		let sent = Self::sent_count(channel_id.data_stream());
+		// A final register retires the lane even if either peer lost state and the
+		// watermark falls outside the sender's history.
+		if register.status != RegisterStatus::Closed {
+			ensure!(register.up_to >= state.acknowledged_up_to(), Error::<T>::NotAdmitted);
+			ensure!(register.up_to.0 <= sent, Error::<T>::NotAdmitted);
+		}
+
+		if let (Some(previous), RegisterStatus::Open { max_message_size }) =
+			(state.register, register.status)
+		{
+			match previous.register.status {
+				RegisterStatus::Open { max_message_size: prev } if max_message_size >= prev => {},
+				_ => return Err(Error::<T>::BadRegister),
+			}
+		}
+		Ok(AdmittedRegisterRead { state, sent, register, read_pos, end: frontier })
+	}
+
+	/// Consume an inbound channel item in `enact_messages`.
+	fn consume_channel_item(
+		channel_id: InChannelId,
+		payloads: Vec<Payload>,
+	) -> Result<(), Error<T>> {
+		let admitted =
+			Self::admit_channel_item(channel_id, &payloads).ok_or(Error::<T>::NotAdmitted)?;
+		ensure!(admitted.accepted_len == payloads.len(), Error::<T>::NotAdmitted);
+
+		let queue = channel_id.queue();
+		for data in admitted.data_messages {
+			T::DataHandler::on_data(queue, data);
+		}
+
+		let foreign_stream = channel_id.sender_data_stream(T::SelfParaId::get());
+		InChannels::<T>::insert(queue, channel_id.num.to_be_bytes(), &admitted.state);
+		ConsumptionOutbox::<T>::append((
+			channel_id.sender,
+			foreign_stream.1,
+			Interval { start: admitted.start, end: admitted.state.frontier },
+		));
+		PendingRegisterPublishes::<T>::mutate(|set| set.insert(channel_id));
+		Ok(())
+	}
+
+	/// Consume a register read item in `enact_messages`.
+	fn consume_register_item(channel_id: OutChannelId, lossy: LossyRead) -> Result<(), Error<T>> {
+		let AdmittedRegisterRead { mut state, sent, register, read_pos, end } =
+			Self::admit_register_read(channel_id, &lossy)?;
+		let start = lossy.frontier.root();
+
+		if register.status == RegisterStatus::Closed {
+			OutChannels::<T>::remove(channel_id);
+			Self::deposit_event(Event::OutboundChannelRetired {
+				channel: channel_id,
+				reported_up_to: register.up_to,
+				sent: MessagePosition(sent),
+			});
+		} else {
+			if register.status == RegisterStatus::Closing && state.want_open {
+				Self::append_leaf(channel_id.data_stream(), ChannelMessage::Close.encode())?;
+				state.want_open = false;
+			}
+			state.register = Some(AppliedRegister { position: read_pos, register });
+			OutChannels::<T>::insert(channel_id, state);
+		}
+		let foreign_ack = channel_id.peer_ack_stream(T::SelfParaId::get());
+		ConsumptionOutbox::<T>::append((foreign_ack.0, foreign_ack.1, Interval { start, end }));
+		Ok(())
+	}
+
+	/// This block's outbound sends per stream, in [`StreamId`] order.
+	pub fn outbound_messages() -> Vec<(StreamId, Vec<Vec<u8>>)> {
+		let mut messages: Vec<_> = OutboundMessages::<T>::iter().collect();
+		messages.sort_by_key(|(stream, _)| *stream);
+		messages
+	}
+
+	pub fn outbound_frontiers() -> Vec<(StreamId, MmrFrontier)> {
+		let mut frontiers: Vec<_> = OutboundFrontier::<T>::iter().collect();
+		frontiers.sort_by_key(|(stream, _)| *stream);
+		frontiers
+	}
+
+	/// Last applied ACK for each outbound lane.
+	pub fn outbound_up_to() -> BTreeMap<OutChannelId, MessagePosition> {
+		OutChannels::<T>::iter()
+			.map(|(lane, state)| (lane, state.acknowledged_up_to()))
+			.collect()
+	}
+
+	/// The inbound streams and registers the node should fetch.
+	pub fn consumed_streams() -> ConsumedStreams {
+		let mut consumed = ConsumedStreams::default();
+		let mut previous = None;
+		for (queue, num, state) in InChannels::<T>::iter() {
+			if previous.replace(queue) == Some(queue) {
+				continue;
+			}
+			if state.is_watched() &&
+				T::DataHandler::ready_pages(queue) < T::MaxQueueFootprint::get()
+			{
+				let channel = InChannelId {
+					sender: queue.sender,
+					domain: queue.domain,
+					num: u16::from_be_bytes(num),
+				};
+				consumed.channels.insert(channel, state.frontier);
+			}
+		}
+		for (channel, state) in OutChannels::<T>::iter() {
+			if let Some(cursor) = state.register_cursor() {
+				consumed.registers.insert(channel, cursor);
+			}
+		}
+		consumed
+	}
+
+	/// This block's consumption record.
+	pub fn consumption_record() -> ConsumptionRecord {
+		let outbox = ConsumptionOutbox::<T>::get();
+		let mut record = ConsumptionRecord::default();
+		for (source, stream, interval) in outbox {
+			record.entries.entry(source).or_default().push((stream, interval));
+		}
+		// No dedup: a duplicate must reach requires synthesis and fail there.
+		for streams in record.entries.values_mut() {
+			streams.sort_by_key(|(stream, _)| *stream);
+		}
+		record
+	}
+}
+
+impl<T: Config> ProvideConsumptionRecord for Pallet<T> {
+	const ENABLED: bool = true;
+
+	fn consumption_record() -> ConsumptionRecord {
+		Self::consumption_record()
+	}
+}
