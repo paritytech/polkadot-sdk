@@ -18,7 +18,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 32.0.0
 //! DATE: 2026-12-19, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `8d0675a8fb95`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
+//! HOSTNAME: `ad244dbbf060`, CPU: `Intel(R) Xeon(R) CPU @ 2.60GHz`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: 1024
 
 // Executed Command:
@@ -58,20 +58,18 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:1)
 	/// Proof: `SpecMessaging::ThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:1 w:1)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:1)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn open_channel() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1822`
 		//  Estimated: `5287`
-		// Minimum execution time: 43_283_000 picoseconds.
-		Weight::from_parts(45_788_000, 0)
+		// Minimum execution time: 55_035_000 picoseconds.
+		Weight::from_parts(58_037_000, 0)
 			.saturating_add(Weight::from_parts(0, 5287))
-			.saturating_add(T::DbWeight::get().reads(7))
+			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(6))
 	}
 	/// Storage: `SpecMessaging::PausedInbound` (r:0 w:1)
@@ -80,8 +78,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_290_000 picoseconds.
-		Weight::from_parts(4_776_000, 0)
+		// Minimum execution time: 4_236_000 picoseconds.
+		Weight::from_parts(4_823_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
@@ -91,8 +89,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 4_279_000 picoseconds.
-		Weight::from_parts(4_782_000, 0)
+		// Minimum execution time: 4_221_000 picoseconds.
+		Weight::from_parts(4_766_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
@@ -108,8 +106,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `212`
 		//  Estimated: `3677`
-		// Minimum execution time: 23_432_000 picoseconds.
-		Weight::from_parts(25_072_000, 0)
+		// Minimum execution time: 23_156_000 picoseconds.
+		Weight::from_parts(25_027_000, 0)
 			.saturating_add(Weight::from_parts(0, 3677))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -122,8 +120,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1563`
 		//  Estimated: `5028`
-		// Minimum execution time: 23_710_000 picoseconds.
-		Weight::from_parts(25_249_000, 0)
+		// Minimum execution time: 23_503_000 picoseconds.
+		Weight::from_parts(25_023_000, 0)
 			.saturating_add(Weight::from_parts(0, 5028))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -132,38 +130,32 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:1)
 	/// Proof: `SpecMessaging::ThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:1 w:1)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:1)
+	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
-	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn close_channel() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1684`
 		//  Estimated: `5149`
-		// Minimum execution time: 30_600_000 picoseconds.
-		Weight::from_parts(32_418_000, 0)
+		// Minimum execution time: 42_596_000 picoseconds.
+		Weight::from_parts(44_659_000, 0)
 			.saturating_add(Weight::from_parts(0, 5149))
-			.saturating_add(T::DbWeight::get().reads(5))
+			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(4))
 	}
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:0)
-	/// Proof: `SpecMessaging::ThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:1 w:0)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	fn force_close() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1762`
-		//  Estimated: `5227`
-		// Minimum execution time: 24_988_000 picoseconds.
-		Weight::from_parts(26_518_000, 0)
-			.saturating_add(Weight::from_parts(0, 5227))
-			.saturating_add(T::DbWeight::get().reads(4))
+		//  Measured:  `1717`
+		//  Estimated: `5182`
+		// Minimum execution time: 18_590_000 picoseconds.
+		Weight::from_parts(20_035_000, 0)
+			.saturating_add(Weight::from_parts(0, 5182))
+			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
 	/// Storage: `SpecMessaging::InChannels` (r:1 w:1)
@@ -174,8 +166,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1563`
 		//  Estimated: `5028`
-		// Minimum execution time: 23_652_000 picoseconds.
-		Weight::from_parts(25_098_000, 0)
+		// Minimum execution time: 23_597_000 picoseconds.
+		Weight::from_parts(25_104_000, 0)
 			.saturating_add(Weight::from_parts(0, 5028))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -188,8 +180,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1563`
 		//  Estimated: `5028`
-		// Minimum execution time: 22_334_000 picoseconds.
-		Weight::from_parts(23_836_000, 0)
+		// Minimum execution time: 22_166_000 picoseconds.
+		Weight::from_parts(23_813_000, 0)
 			.saturating_add(Weight::from_parts(0, 5028))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -200,8 +192,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `42`
 		//  Estimated: `3507`
-		// Minimum execution time: 6_536_000 picoseconds.
-		Weight::from_parts(7_024_000, 0)
+		// Minimum execution time: 6_474_000 picoseconds.
+		Weight::from_parts(6_983_000, 0)
 			.saturating_add(Weight::from_parts(0, 3507))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -228,11 +220,11 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `298 + c * (1579 ±0)`
 		//  Estimated: `1782 + c * (6530 ±0)`
-		// Minimum execution time: 79_057_000 picoseconds.
-		Weight::from_parts(22_606_089, 0)
+		// Minimum execution time: 77_908_000 picoseconds.
+		Weight::from_parts(21_283_687, 0)
 			.saturating_add(Weight::from_parts(0, 1782))
-			// Standard Error: 22_882
-			.saturating_add(Weight::from_parts(62_161_605, 0).saturating_mul(c.into()))
+			// Standard Error: 21_448
+			.saturating_add(Weight::from_parts(60_953_830, 0).saturating_mul(c.into()))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().reads((3_u64).saturating_mul(c.into())))
 			.saturating_add(T::DbWeight::get().writes(4))
@@ -262,11 +254,11 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1837`
 		//  Estimated: `7777`
-		// Minimum execution time: 76_264_000 picoseconds.
-		Weight::from_parts(82_054_581, 0)
+		// Minimum execution time: 74_752_000 picoseconds.
+		Weight::from_parts(80_365_934, 0)
 			.saturating_add(Weight::from_parts(0, 7777))
-			// Standard Error: 9_975
-			.saturating_add(Weight::from_parts(8_910_718, 0).saturating_mul(n.into()))
+			// Standard Error: 7_640
+			.saturating_add(Weight::from_parts(8_447_471, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(9))
 			.saturating_add(T::DbWeight::get().writes(7))
 	}
@@ -293,11 +285,11 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1837`
 		//  Estimated: `7777`
-		// Minimum execution time: 76_300_000 picoseconds.
-		Weight::from_parts(69_350_510, 0)
+		// Minimum execution time: 75_761_000 picoseconds.
+		Weight::from_parts(68_073_956, 0)
 			.saturating_add(Weight::from_parts(0, 7777))
 			// Standard Error: 5
-			.saturating_add(Weight::from_parts(4_009, 0).saturating_mul(b.into()))
+			.saturating_add(Weight::from_parts(3_706, 0).saturating_mul(b.into()))
 			.saturating_add(T::DbWeight::get().reads(9))
 			.saturating_add(T::DbWeight::get().writes(7))
 	}
@@ -307,9 +299,7 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 	/// Proof: `SpecMessaging::InherentBudget` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:14 w:14)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:14 w:0)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:14 w:14)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
@@ -322,13 +312,13 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `238 + r * (1580 ±0)`
 		//  Estimated: `1725 + r * (4055 ±0)`
-		// Minimum execution time: 10_036_000 picoseconds.
-		Weight::from_parts(17_231_964, 0)
+		// Minimum execution time: 10_410_000 picoseconds.
+		Weight::from_parts(16_669_615, 0)
 			.saturating_add(Weight::from_parts(0, 1725))
-			// Standard Error: 28_308
-			.saturating_add(Weight::from_parts(59_598_804, 0).saturating_mul(r.into()))
+			// Standard Error: 26_247
+			.saturating_add(Weight::from_parts(68_845_321, 0).saturating_mul(r.into()))
 			.saturating_add(T::DbWeight::get().reads(3))
-			.saturating_add(T::DbWeight::get().reads((4_u64).saturating_mul(r.into())))
+			.saturating_add(T::DbWeight::get().reads((3_u64).saturating_mul(r.into())))
 			.saturating_add(T::DbWeight::get().writes(2))
 			.saturating_add(T::DbWeight::get().writes((3_u64).saturating_mul(r.into())))
 			.saturating_add(Weight::from_parts(0, 4055).saturating_mul(r.into()))
@@ -344,11 +334,11 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `95 + d * (22 ±0)`
 		//  Estimated: `3560 + d * (2498 ±0)`
-		// Minimum execution time: 11_504_000 picoseconds.
-		Weight::from_parts(10_404_310, 0)
+		// Minimum execution time: 11_402_000 picoseconds.
+		Weight::from_parts(10_584_901, 0)
 			.saturating_add(Weight::from_parts(0, 3560))
-			// Standard Error: 679
-			.saturating_add(Weight::from_parts(1_555_654, 0).saturating_mul(d.into()))
+			// Standard Error: 801
+			.saturating_add(Weight::from_parts(1_485_375, 0).saturating_mul(d.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(d.into())))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -361,29 +351,27 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:0)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:0)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeRoot` (r:1 w:1)
 	/// Proof: `SpecMessaging::TreeRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeNodes` (r:848 w:848)
 	/// Proof: `SpecMessaging::TreeNodes` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:0 w:16)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// The range of component `k` is `[0, 16]`.
 	fn commit_sends(k: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1258 + k * (9034 ±0)`
-		//  Estimated: `23483 + k * (139290 ±11)`
-		// Minimum execution time: 9_013_000 picoseconds.
-		Weight::from_parts(25_249_391, 0)
-			.saturating_add(Weight::from_parts(0, 23483))
-			// Standard Error: 232_707
-			.saturating_add(Weight::from_parts(455_121_788, 0).saturating_mul(k.into()))
+		//  Measured:  `1213 + k * (9015 ±0)`
+		//  Estimated: `23440 + k * (139271 ±11)`
+		// Minimum execution time: 9_034_000 picoseconds.
+		Weight::from_parts(9_377_000, 0)
+			.saturating_add(Weight::from_parts(0, 23440))
+			// Standard Error: 180_048
+			.saturating_add(Weight::from_parts(446_913_114, 0).saturating_mul(k.into()))
 			.saturating_add(T::DbWeight::get().reads(11))
 			.saturating_add(T::DbWeight::get().reads((55_u64).saturating_mul(k.into())))
 			.saturating_add(T::DbWeight::get().writes(9))
-			.saturating_add(T::DbWeight::get().writes((55_u64).saturating_mul(k.into())))
-			.saturating_add(Weight::from_parts(0, 139290).saturating_mul(k.into()))
+			.saturating_add(T::DbWeight::get().writes((53_u64).saturating_mul(k.into())))
+			.saturating_add(Weight::from_parts(0, 139271).saturating_mul(k.into()))
 	}
 	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:1)
 	/// Proof: `SpecMessaging::ThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
@@ -391,12 +379,10 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:16 w:0)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:16 w:16)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeRoot` (r:1 w:1)
 	/// Proof: `SpecMessaging::TreeRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeNodes` (r:728 w:728)
@@ -406,15 +392,15 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1893 + p * (9673 ±0)`
 		//  Estimated: `43953 + p * (120130 ±7)`
-		// Minimum execution time: 8_851_000 picoseconds.
-		Weight::from_parts(86_390_570, 0)
+		// Minimum execution time: 8_899_000 picoseconds.
+		Weight::from_parts(49_498_630, 0)
 			.saturating_add(Weight::from_parts(0, 43953))
-			// Standard Error: 362_212
-			.saturating_add(Weight::from_parts(417_121_620, 0).saturating_mul(p.into()))
+			// Standard Error: 334_104
+			.saturating_add(Weight::from_parts(415_144_113, 0).saturating_mul(p.into()))
 			.saturating_add(T::DbWeight::get().reads(18))
-			.saturating_add(T::DbWeight::get().reads((49_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().reads((48_u64).saturating_mul(p.into())))
 			.saturating_add(T::DbWeight::get().writes(17))
-			.saturating_add(T::DbWeight::get().writes((48_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().writes((47_u64).saturating_mul(p.into())))
 			.saturating_add(Weight::from_parts(0, 120130).saturating_mul(p.into()))
 	}
 	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:1)
@@ -423,12 +409,10 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 	/// Proof: `SpecMessaging::PendingRegisterPublishes` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::InChannels` (r:16 w:16)
 	/// Proof: `SpecMessaging::InChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:16 w:16)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
-	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutboundFrontier` (r:16 w:16)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:17 w:16)
+	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeRoot` (r:1 w:1)
 	/// Proof: `SpecMessaging::TreeRoot` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::TreeNodes` (r:728 w:728)
@@ -438,38 +422,36 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1893 + p * (9673 ±0)`
 		//  Estimated: `43953 + p * (120130 ±7)`
-		// Minimum execution time: 8_961_000 picoseconds.
-		Weight::from_parts(82_208_911, 0)
+		// Minimum execution time: 9_025_000 picoseconds.
+		Weight::from_parts(53_226_579, 0)
 			.saturating_add(Weight::from_parts(0, 43953))
-			// Standard Error: 688_399
-			.saturating_add(Weight::from_parts(429_702_099, 0).saturating_mul(p.into()))
+			// Standard Error: 450_499
+			.saturating_add(Weight::from_parts(424_247_678, 0).saturating_mul(p.into()))
 			.saturating_add(T::DbWeight::get().reads(18))
-			.saturating_add(T::DbWeight::get().reads((49_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().reads((48_u64).saturating_mul(p.into())))
 			.saturating_add(T::DbWeight::get().writes(17))
-			.saturating_add(T::DbWeight::get().writes((49_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().writes((48_u64).saturating_mul(p.into())))
 			.saturating_add(Weight::from_parts(0, 120130).saturating_mul(p.into()))
 	}
 	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:1)
 	/// Proof: `SpecMessaging::ThisBlock` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `SpecMessaging::OutChannels` (r:1 w:0)
 	/// Proof: `SpecMessaging::OutChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::PendingLeafCount` (r:1 w:1)
-	/// Proof: `SpecMessaging::PendingLeafCount` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:0)
+	/// Storage: `SpecMessaging::OutboundFrontier` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundFrontier` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `SpecMessaging::OutboundMessages` (r:2 w:1)
+	/// Storage: `SpecMessaging::OutboundMessages` (r:1 w:1)
 	/// Proof: `SpecMessaging::OutboundMessages` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// The range of component `b` is `[0, 102392]`.
 	fn send(b: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `1684`
-		//  Estimated: `7624`
-		// Minimum execution time: 55_795_000 picoseconds.
-		Weight::from_parts(43_282_896, 0)
-			.saturating_add(Weight::from_parts(0, 7624))
-			// Standard Error: 7
-			.saturating_add(Weight::from_parts(5_200, 0).saturating_mul(b.into()))
-			.saturating_add(T::DbWeight::get().reads(6))
+		//  Estimated: `5149`
+		// Minimum execution time: 43_096_000 picoseconds.
+		Weight::from_parts(31_460_696, 0)
+			.saturating_add(Weight::from_parts(0, 5149))
+			// Standard Error: 5
+			.saturating_add(Weight::from_parts(4_057, 0).saturating_mul(b.into()))
+			.saturating_add(T::DbWeight::get().reads(4))
 			.saturating_add(T::DbWeight::get().writes(3))
 	}
 	/// Storage: `SpecMessaging::ThisBlock` (r:1 w:1)
@@ -482,8 +464,8 @@ impl<T: frame_system::Config> cumulus_pallet_spec_messaging::WeightInfo for Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `40`
 		//  Estimated: `3505`
-		// Minimum execution time: 8_760_000 picoseconds.
-		Weight::from_parts(9_542_000, 0)
+		// Minimum execution time: 8_837_000 picoseconds.
+		Weight::from_parts(9_611_000, 0)
 			.saturating_add(Weight::from_parts(0, 3505))
 			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(1))
