@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797599189672,
+  "lastUpdate": 1797678034861,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163511,6 +163511,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2853131377,
             "range": "± 11906225",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "cyrill@parity.io",
+            "name": "xermicus",
+            "username": "xermicus"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a5a726edcbab37a789283862ce2d4230528e853c",
+          "message": "pallet-revive: document an implicit assumption explicitly (#13951)\n\nThe public API method `emit_contract_log_outside_frame` allows consumers\nto emit arbitrary contract logs. However, off-chain tooling may assume a\nlog at address X is to be treated as emitted by code at address X. This\nis not something which is generally guaranteed by the runtime; runtime\ncode can already deposit the same event through frame-system anyway. But\nwe can inform future consumers that there may consumers having this\nassumption.\n\n---------\n\nSigned-off-by: xermicus <cyrill@parity.io>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-19T09:38:22Z",
+          "tree_id": "58a93ab03fa6d93ead00aba336ead6e1d91d9a02",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5a726edcbab37a789283862ce2d4230528e853c"
+        },
+        "date": 1797677988710,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21320143,
+            "range": "± 188921",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 22534661,
+            "range": "± 230434",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23934558,
+            "range": "± 218158",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 28023626,
+            "range": "± 168687",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 62983590,
+            "range": "± 608728",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 404871608,
+            "range": "± 5611383",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2656111821,
+            "range": "± 111079274",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 18597101,
+            "range": "± 275636",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 19308470,
+            "range": "± 285756",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 20457857,
+            "range": "± 219597",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 24698836,
+            "range": "± 389686",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 64446906,
+            "range": "± 2120346",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 375490416,
+            "range": "± 4427600",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2827489374,
+            "range": "± 39448297",
             "unit": "ns/iter"
           }
         ]
