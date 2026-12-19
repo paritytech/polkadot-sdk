@@ -32,7 +32,7 @@ use peer_steering::{score, PeerSteering};
 use peers_topology::{DhtAffinity, PeersTopology, PeersTopologyConfig};
 use sc_network::{types::ProtocolName, NetworkPeers};
 use sc_network_types::PeerId;
-use sp_statement_store::{Hash, Statement, SubmitResult, Topic};
+use sp_statement_store::{Hash, InvalidReason, Statement, SubmitResult, Topic};
 use std::{
 	cell::RefCell,
 	collections::{HashMap, HashSet},
@@ -341,13 +341,16 @@ impl DhtOrchestrator {
 	// === Post-submit hook ===
 
 	/// Score peer on the outcome of importing a statement it sent: a valid statement rewards it, an
-	/// invalid one punishes it, a resend of a removed and banned statement (`KnownExpired`) costs
-	/// it a little, and our-side outcomes (`Rejected`, `InternalError`) leave it untouched.
+	/// invalid one punishes it, a resend of a removed and banned statement (`KnownExpired`) or one
+	/// that expired in transit costs it a little, and our-side outcomes (`Rejected`,
+	/// `InternalError`) leave it untouched.
 	pub(crate) fn on_statement_imported(&mut self, peer: PeerId, result: &SubmitResult) {
 		let change = match result {
 			SubmitResult::New | SubmitResult::Known => score::GOOD_ACTION,
+			SubmitResult::KnownExpired | SubmitResult::Invalid(InvalidReason::AlreadyExpired) => {
+				score::WASTEFUL_ACTION
+			},
 			SubmitResult::Invalid(_) => score::BAD_ACTION,
-			SubmitResult::KnownExpired => score::WASTEFUL_ACTION,
 			SubmitResult::Rejected(_) | SubmitResult::InternalError(_) => return,
 		};
 		self.peer_steering.update_score(peer, change);
@@ -506,7 +509,7 @@ mod tests {
 		test_helpers::{filter_over, nz, peer, statement_on, topic, topology_config},
 	};
 	use peer_steering::{DISCONNECT_PAUSE, UNREACHABLE_AFTER, UNREACHABLE_RETRY_AFTER};
-	use sp_statement_store::{InvalidReason, RejectionReason};
+	use sp_statement_store::RejectionReason;
 
 	fn orchestrator() -> DhtOrchestrator {
 		DhtOrchestrator::new(
@@ -1172,6 +1175,18 @@ mod tests {
 		let peer_score = orchestrator.peer_steering.score_of(&peer);
 		assert_eq!(peer_score, Some(score::WASTEFUL_ACTION));
 		assert!(peer_score.is_some_and(|value| score::BAD_ACTION < value && value < 0));
+	}
+
+	#[test]
+	fn statement_expired_in_transit_costs_the_sender_a_little() {
+		let mut orchestrator = orchestrator_with(1, topology_config(20, 3));
+		let peer = peer(2);
+		orchestrator.on_substream_opened(peer);
+
+		orchestrator
+			.on_statement_imported(peer, &SubmitResult::Invalid(InvalidReason::AlreadyExpired));
+
+		assert_eq!(orchestrator.peer_steering.score_of(&peer), Some(score::WASTEFUL_ACTION));
 	}
 
 	#[test]

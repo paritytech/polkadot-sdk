@@ -1,0 +1,11 @@
+title: 'statement-store: stop penalizing statements that expired in transit'
+doc:
+- audience: Node Dev
+  description: |-
+    A gossiped statement that is rejected on import with `InvalidReason::AlreadyExpired` no longer
+    costs the relaying peer `INVALID_STATEMENT` reputation (or `BAD_ACTION` in the DHT peer
+    steering). Such statements may have expired in transit, so the sender keeps only the initial
+    per-statement cost, the same as `KnownExpired`. All other invalid statements are still penalized.
+crates:
+- name: sc-network-statement
+  bump: patch
