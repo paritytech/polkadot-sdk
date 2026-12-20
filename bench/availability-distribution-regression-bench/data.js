@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797678842835,
+  "lastUpdate": 1797771469155,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "563c6e582c27cd7d73e5d6465abe71c51a2ed6fe",
-          "message": "approval-voting: removed unused v1 version (#12450)\n\nIt has been 2.5 years since validators on all networks were switched to\nusing v2 version of approval voting, so remove version 1, since no-one\nis using it and it is not needed anymore.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-07-03T07:50:48Z",
-          "tree_id": "a039961d020d56e4d3153eb46ca3c35ebbe754d8",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/563c6e582c27cd7d73e5d6465abe71c51a2ed6fe"
-        },
-        "date": 1783071228456,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023849327626666663,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010200480686666647,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007747103533333332,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1439995490400001,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.00966564389333332,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9a385e0ccf140fd5adad136f59bd5f1f1645ae71",
+          "message": "pallet-nfts: keep the collection attribute count in sync (#14314)\n\nThe attribute count of a collection now follows every attribute.\n- a mint with `MintType::HolderOf` counts the `UsedToClaim` attribute.\n- a mint with `MintType::HolderOf` takes the attribute deposit for the\n`UsedToClaim` attribute from the caller. The caller can clear the\nattribute with `clear_attribute` once the item is burned or the\ncollection that it was used to claim in is destroyed.\n- new weight function `WeightInfo::mint_holder_of` for a mint with\n`MintType::HolderOf`.\n- `cancel_item_attributes_approval` decrements the count for the\nattributes it removes, and checks the witness while it removes them.\n- `destroy` checks the attribute witness while it removes the\nattributes. The witness can be more than the attribute count of the\ncollection.\n- new multi-block migration\n`migration::recount_attributes::RecountAttributes` to recalculate the\nattribute counter for every collection.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-20T11:26:59Z",
+          "tree_id": "e273407ea0ba2c573d90e3e00a4ed3b680fdb0b1",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a385e0ccf140fd5adad136f59bd5f1f1645ae71"
+        },
+        "date": 1797771433170,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14801812819333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010140511286666654,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.00797107164,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02402732426,
             "unit": "seconds"
           }
         ]
