@@ -760,6 +760,32 @@ fn a_failed_second_page_resumes_at_the_verified_prefix() {
 }
 
 #[test]
+fn a_rollback_retries_a_failed_page_even_with_a_cached_tail_from_another_fork() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget { max_bytes: 2 * 1024 * 1024, ..Budget::default() });
+	let old = vec![vec![1; 64 * 1024]; 17];
+	let mut ahead = lanes(1, false);
+	ahead.channels.insert(in_id(0), frontier_at(&old, 1));
+	let first = sender.author(vec![(lane(0), old)]);
+	block_on(receiver.on_root(source(), first, &ahead));
+	assert!(receiver.is_settled(&source(), &first, &ahead));
+
+	// Rolling back to zero leaves the old fork's last payload just past the first page.
+	sender.fork_at(0, Model::default());
+	let leaves = vec![vec![2; 64 * 1024]; 17];
+	let root = sender.author(vec![(lane(0), leaves.clone())]);
+	let wants = lanes(1, false);
+	*sender.refuse_range_once_at.lock() = Some(MessagePosition(16));
+	block_on(receiver.on_root(source(), root, &wants));
+	assert!(!receiver.is_settled(&source(), &root, &wants));
+
+	block_on(receiver.on_root(source(), root, &wants));
+	let data = offer(&receiver, &view_of(wants));
+	assert_eq!(data.channels[&in_id(0)], leaves);
+	assert_requires(&receiver, &[Chain::default().enact(&data)], root);
+}
+
+#[test]
 fn a_round_stops_at_either_channel_buffer_limit() {
 	for (size, count, per_page) in [
 		(

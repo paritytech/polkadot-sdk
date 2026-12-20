@@ -106,6 +106,8 @@ impl SourcePool {
 
 	pub fn insert_payloads(&mut self, stream: StreamId, start: u64, payloads: Vec<Vec<u8>>) {
 		let stored = self.payloads.entry(stream).or_default();
+		// After a rollback, filling a gap can make another fork's tail look contiguous.
+		stored.split_off(&start);
 		for (i, payload) in payloads.into_iter().enumerate() {
 			stored.insert(start + i as u64, payload);
 		}
