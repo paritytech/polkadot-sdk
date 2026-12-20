@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797678034861,
+  "lastUpdate": 1797770882961,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163619,6 +163619,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2827489374,
             "range": "± 39448297",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9a385e0ccf140fd5adad136f59bd5f1f1645ae71",
+          "message": "pallet-nfts: keep the collection attribute count in sync (#14314)\n\nThe attribute count of a collection now follows every attribute.\n- a mint with `MintType::HolderOf` counts the `UsedToClaim` attribute.\n- a mint with `MintType::HolderOf` takes the attribute deposit for the\n`UsedToClaim` attribute from the caller. The caller can clear the\nattribute with `clear_attribute` once the item is burned or the\ncollection that it was used to claim in is destroyed.\n- new weight function `WeightInfo::mint_holder_of` for a mint with\n`MintType::HolderOf`.\n- `cancel_item_attributes_approval` decrements the count for the\nattributes it removes, and checks the witness while it removes them.\n- `destroy` checks the attribute witness while it removes the\nattributes. The witness can be more than the attribute count of the\ncollection.\n- new multi-block migration\n`migration::recount_attributes::RecountAttributes` to recalculate the\nattribute counter for every collection.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-20T11:26:59Z",
+          "tree_id": "e273407ea0ba2c573d90e3e00a4ed3b680fdb0b1",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a385e0ccf140fd5adad136f59bd5f1f1645ae71"
+        },
+        "date": 1797770837369,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20535530,
+            "range": "± 288505",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20614609,
+            "range": "± 147081",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22331991,
+            "range": "± 265234",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26414338,
+            "range": "± 370654",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 64382712,
+            "range": "± 3728655",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 379513760,
+            "range": "± 9272034",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2809865725,
+            "range": "± 109785499",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17611338,
+            "range": "± 449014",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17330038,
+            "range": "± 165294",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18219128,
+            "range": "± 102917",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22769559,
+            "range": "± 193183",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 62841870,
+            "range": "± 875196",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 362471439,
+            "range": "± 3215860",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2841172540,
+            "range": "± 42717118",
             "unit": "ns/iter"
           }
         ]
