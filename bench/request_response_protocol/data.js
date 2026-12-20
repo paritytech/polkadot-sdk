@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797770882961,
+  "lastUpdate": 1797782735140,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163727,6 +163727,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2841172540,
             "range": "± 42717118",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "936bfbdd3cd2e75774f1d8fc9fb2efb0dd1104a7",
+          "message": "pallet-asset-conversion: quotes check the pool can take the input asset (#14370)\n\nThe quote fucntions now check that the pool account can take in the\nasset being sold, and return `None` if it can't, e.g. when the pool's\nasset account is blocked. A swap pays its input into the pool account,\nso with this check a quote is only given for a swap that can actually go\nthrough.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-20T14:36:00Z",
+          "tree_id": "79adf8bdf789329b0c778779f7897c4a48503266",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/936bfbdd3cd2e75774f1d8fc9fb2efb0dd1104a7"
+        },
+        "date": 1797782689408,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19918492,
+            "range": "± 148651",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20540247,
+            "range": "± 190415",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22116120,
+            "range": "± 209211",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26352512,
+            "range": "± 376132",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60947544,
+            "range": "± 524391",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 371243623,
+            "range": "± 4085685",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2922754636,
+            "range": "± 234692962",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17247224,
+            "range": "± 251079",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17422846,
+            "range": "± 110901",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17992732,
+            "range": "± 136608",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22944456,
+            "range": "± 210424",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63167020,
+            "range": "± 960542",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 373481058,
+            "range": "± 5761509",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2838809122,
+            "range": "± 20692382",
             "unit": "ns/iter"
           }
         ]
