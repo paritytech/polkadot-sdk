@@ -999,8 +999,8 @@ impl<T: Config> Pallet<T> {
 				T::Currency::hold(&HoldReason::Keys.into(), account, deposit)?;
 			}
 
-			let assertion = frame_system::Pallet::<T>::inc_consumers(account).is_ok();
-			debug_assert!(assertion, "can_inc_consumer() returned true; no change since; qed");
+			// One more consumer.
+			frame_system::Pallet::<T>::inc_consumers(account)?;
 		}
 
 		Ok(())
