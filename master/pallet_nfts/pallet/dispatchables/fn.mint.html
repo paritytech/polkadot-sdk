@@ -163,7 +163,9 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 item_id from that collection needs to be provided within the witness data object. If
 the mint price is set, then it should be additionally confirmed in the <code>witness_data</code>.</li>
 </ul>
-<p>Note: the deposit will be taken from the <code>origin</code> and not the <code>owner</code> of the <code>item</code>.</p>
+<p>Note: the deposit will be taken from the <code>origin</code> and not the <code>owner</code> of the <code>item</code>.
+When the mint type is <code>HolderOf(collection_id)</code>, the <code>origin</code> also pays the deposit for
+the <code>UsedToClaim</code> attribute of the owned item.</p>
 <p>Emits <code>Issued</code> event when successful.</p>
 <p>Weight: <code>O(1)</code></p>
 <h2 id="warning-doc-only"><a class="doc-anchor" href="#warning-doc-only">§</a>Warning: Doc-Only</h2>

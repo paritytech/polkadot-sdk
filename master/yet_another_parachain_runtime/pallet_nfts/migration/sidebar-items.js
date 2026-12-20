@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["v1"]};
+window.SIDEBAR_ITEMS = {"mod":["recount_attributes","v1"]};
