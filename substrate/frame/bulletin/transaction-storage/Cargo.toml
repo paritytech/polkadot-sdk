@@ -17,30 +17,26 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
 array-bytes = { optional = true, workspace = true }
-bulletin-transaction-storage-primitives = { workspace = true }
+bulletin-transaction-storage-primitives.workspace = true
 codec = { workspace = true }
 impl-trait-for-tuples = { workspace = true }
-pallet-bulletin-transaction-storage-runtime-api = { workspace = true }
+pallet-bulletin-transaction-storage-runtime-api.workspace = true
 scale-info = { features = ["derive"], workspace = true }
 tracing = { workspace = true }
-
-frame = { workspace = true, default-features = false, features = [
-	"runtime",
-] }
-sp-transaction-storage-proof = { workspace = true, default-features = false }
+frame = { workspace = true, features = ["runtime"], default-features = false }
+sp-transaction-storage-proof.workspace = true
+sp-transaction-storage-proof.default-features = false
 
 [dev-dependencies]
-bulletin-pallets-common = { workspace = true }
+bulletin-pallets-common = { path = "../common", default-features = false }
 
 [features]
 default = ["std"]
 runtime-benchmarks = [
 	"array-bytes",
-	"bulletin-pallets-common/runtime-benchmarks",
 	"frame/runtime-benchmarks",
 ]
 std = [
-	"bulletin-pallets-common/std",
 	"bulletin-transaction-storage-primitives/std",
 	"codec/std",
 	"frame/std",
@@ -50,6 +46,5 @@ std = [
 	"tracing/std",
 ]
 try-runtime = [
-	"bulletin-pallets-common/try-runtime",
 	"frame/try-runtime",
 ]

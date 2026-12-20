@@ -13,16 +13,16 @@ homepage.workspace = true
 workspace = true
 
 [dependencies]
-binary-merkle-tree = { workspace = true }
+binary-merkle-tree.workspace = true
 blake2b_simd = { workspace = true }
 codec = { workspace = true, features = ["derive", "max-encoded-len"] }
 hash-db = { workspace = true }
 hash256-std-hasher = { workspace = true }
 jam-codec = { workspace = true, features = ["derive"] }
 jam-types = { workspace = true }
-polkadot-parachain-primitives = { workspace = true }
+polkadot-parachain-primitives.workspace = true
 primitive-types = { workspace = true, features = ["codec"] }
-sp-crypto-hashing = { workspace = true }
+sp-crypto-hashing.workspace = true
 
 [features]
 default = []
