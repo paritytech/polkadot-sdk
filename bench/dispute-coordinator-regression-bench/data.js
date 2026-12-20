@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797679035553,
+  "lastUpdate": 1797771651274,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "6fc92492006c250f726c6bf57865793d5005a7fd",
-          "message": "Cumulus v3: `find_parent()` adjustments (#12296)\n\nImplements the main changes discussed in\nhttps://github.com/paritytech/polkadot-sdk/issues/11624\n\nAdjusts the `find_parent()` logic in order to also support V3 candidates\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-06-30T10:54:40Z",
-          "tree_id": "cf8c1beaf343fc5c7c5362e8165129165f71f271",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/6fc92492006c250f726c6bf57865793d5005a7fd"
-        },
-        "date": 1782823135077,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010239896069999994,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.00262494504,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009404100749999986,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.00930104130999999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9a385e0ccf140fd5adad136f59bd5f1f1645ae71",
+          "message": "pallet-nfts: keep the collection attribute count in sync (#14314)\n\nThe attribute count of a collection now follows every attribute.\n- a mint with `MintType::HolderOf` counts the `UsedToClaim` attribute.\n- a mint with `MintType::HolderOf` takes the attribute deposit for the\n`UsedToClaim` attribute from the caller. The caller can clear the\nattribute with `clear_attribute` once the item is burned or the\ncollection that it was used to claim in is destroyed.\n- new weight function `WeightInfo::mint_holder_of` for a mint with\n`MintType::HolderOf`.\n- `cancel_item_attributes_approval` decrements the count for the\nattributes it removes, and checks the witness while it removes them.\n- `destroy` checks the attribute witness while it removes the\nattributes. The witness can be more than the attribute count of the\ncollection.\n- new multi-block migration\n`migration::recount_attributes::RecountAttributes` to recalculate the\nattribute counter for every collection.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-20T11:26:59Z",
+          "tree_id": "e273407ea0ba2c573d90e3e00a4ed3b680fdb0b1",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a385e0ccf140fd5adad136f59bd5f1f1645ae71"
+        },
+        "date": 1797771614947,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025834087699999992,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009473617899999988,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010404828959999992,
             "unit": "seconds"
           }
         ]
