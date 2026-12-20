@@ -86,6 +86,9 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	/// configurations for the collection are cleared. Finally, it emits the `Destroyed` event upon
 	/// successful destruction.
 	///
+	/// On error the storage may be left changed: attributes are removed before the witness check
+	/// fails. Use storage transaction.
+	///
 	/// # Errors
 	///
 	/// This function returns a dispatch error in the following cases:
@@ -109,7 +112,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				ensure!(collection_details.owner == check_owner, Error::<T, I>::NoPermission);
 			}
 			ensure!(collection_details.items == 0, Error::<T, I>::CollectionNotEmpty);
-			ensure!(collection_details.attributes == witness.attributes, Error::<T, I>::BadWitness);
+			ensure!(collection_details.attributes <= witness.attributes, Error::<T, I>::BadWitness);
 			ensure!(
 				collection_details.item_metadatas == witness.item_metadatas,
 				Error::<T, I>::BadWitness
@@ -119,7 +122,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				Error::<T, I>::BadWitness
 			);
 
+			let mut item_metadatas: u32 = 0;
 			for (_, metadata) in ItemMetadataOf::<T, I>::drain_prefix(&collection) {
+				item_metadatas.saturating_inc();
+				ensure!(item_metadatas <= witness.item_metadatas, Error::<T, I>::BadWitness);
 				if let Some(depositor) = metadata.deposit.account {
 					T::Currency::unreserve(&depositor, metadata.deposit.amount);
 				}
@@ -128,7 +134,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			CollectionMetadataOf::<T, I>::remove(&collection);
 			Self::clear_roles(&collection)?;
 
+			let mut attributes: u32 = 0;
 			for (_, (_, deposit)) in Attribute::<T, I>::drain_prefix((&collection,)) {
+				attributes.saturating_inc();
+				ensure!(attributes <= witness.attributes, Error::<T, I>::BadWitness);
 				if !deposit.amount.is_zero() {
 					if let Some(account) = deposit.account {
 						T::Currency::unreserve(&account, deposit.amount);
@@ -146,7 +155,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			Ok(DestroyWitness {
 				item_metadatas: collection_details.item_metadatas,
 				item_configs: collection_details.item_configs,
-				attributes: collection_details.attributes,
+				attributes,
 			})
 		})
 	}
