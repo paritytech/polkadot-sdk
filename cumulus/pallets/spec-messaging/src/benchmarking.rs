@@ -461,13 +461,12 @@ mod benchmarks {
 	/// Clear one payload entry per stream without reading the payloads.
 	#[benchmark(pov_mode = Measured)]
 	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
+		mark_rolled_over::<T>();
 		for i in 0..d {
 			queue_send::<T>(deep_stream(i));
 		}
-		mark_rolled_over::<T>();
 		// A block that sent committed a root, which the roll-over reads with the state.
 		ThisBlock::<T>::mutate_extant(|state| {
-			state.sends = d;
 			state.committed = Some(Some(StreamsRoot(Hash::repeat_byte(1))));
 		});
 
@@ -489,11 +488,11 @@ mod benchmarks {
 	fn commit_sends(k: Linear<0, 16>) {
 		let sends: Vec<StreamId> = (0..k).map(deep_stream).collect();
 		build_deep_tree::<T>(&sends);
+		mark_rolled_over::<T>();
 		for stream in &sends {
 			set_outbound_frontier::<T>(*stream);
 			queue_send::<T>(*stream);
 		}
-		mark_rolled_over::<T>();
 
 		#[block]
 		{
