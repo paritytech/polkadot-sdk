@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797678971531,
+  "lastUpdate": 1797771590024,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "c8c3e3f1d9d535e9c29f2cd505ef79266a821bed",
-          "message": "[Release|CI/CD] Publish release draft as empty when body length exceeds github requirements (#12526)\n\nThis PR fixes a following issue:\nWhen release draft body is too long and exceeds GitHub requirements of\n125000 chars, Create Release Draft job fails and draft is not published.\nWhich leads to manual creation of the draft and manual attachment of all\nthe artefacts that we publish.\n\nWith this fix, job should not fail, but publish a draft with some\nwarning message and all the artefacts attached to the draft.\n\ncloses: https://github.com/paritytech/release-engineering/issues/297",
-          "timestamp": "2026-07-01T12:25:32Z",
-          "tree_id": "f8b2dc4d03a25857f115a283dc96d74c21c322b7",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/c8c3e3f1d9d535e9c29f2cd505ef79266a821bed"
-        },
-        "date": 1782915395715,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.164,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.0811479637759999,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038283550336,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.07899988767399999,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9a385e0ccf140fd5adad136f59bd5f1f1645ae71",
+          "message": "pallet-nfts: keep the collection attribute count in sync (#14314)\n\nThe attribute count of a collection now follows every attribute.\n- a mint with `MintType::HolderOf` counts the `UsedToClaim` attribute.\n- a mint with `MintType::HolderOf` takes the attribute deposit for the\n`UsedToClaim` attribute from the caller. The caller can clear the\nattribute with `clear_attribute` once the item is burned or the\ncollection that it was used to claim in is destroyed.\n- new weight function `WeightInfo::mint_holder_of` for a mint with\n`MintType::HolderOf`.\n- `cancel_item_attributes_approval` decrements the count for the\nattributes it removes, and checks the witness while it removes them.\n- `destroy` checks the attribute witness while it removes the\nattributes. The witness can be more than the attribute count of the\ncollection.\n- new multi-block migration\n`migration::recount_attributes::RecountAttributes` to recalculate the\nattribute counter for every collection.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-20T11:26:59Z",
+          "tree_id": "e273407ea0ba2c573d90e3e00a4ed3b680fdb0b1",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/9a385e0ccf140fd5adad136f59bd5f1f1645ae71"
+        },
+        "date": 1797771554277,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.10399999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038751296062000014,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08225127030599994,
             "unit": "seconds"
           }
         ]
