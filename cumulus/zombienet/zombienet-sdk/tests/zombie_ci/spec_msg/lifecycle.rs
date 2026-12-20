@@ -51,19 +51,15 @@ pub(super) async fn handover_and_follow(
 	check_destination(blocks, RECEIVER, &BTreeMap::from([(id.clone(), (SENDER, RECEIVER))])).await
 }
 
-async fn open_hrmp(
+pub(super) async fn open_hrmp(
 	relay: &OnlineClient<PolkadotConfig>,
 	sender: &OnlineClient<PolkadotConfig>,
+	from: u32,
+	to: u32,
 	capacity: u32,
 ) -> Result<(), anyhow::Error> {
-	open_hrmp_channel(relay, SENDER, RECEIVER, capacity, 1024, &dev::alice(), 120).await?;
-	wait_for_hrmp_snapshot(sender).await
-}
-
-async fn wait_for_hrmp_snapshot(
-	sender: &OnlineClient<PolkadotConfig>,
-) -> Result<(), anyhow::Error> {
-	// The router reads the sender's relay snapshot, which can lag the relay's channel state.
+	open_hrmp_channel(relay, from, to, capacity, 1024, &dev::alice(), 120).await?;
+	// The sender's relay snapshot can lag the relay's channel state.
 	wait_for("the sender to observe its HRMP channel", || async {
 		let query = subxt::dynamic::storage(
 			"ParachainSystem",
@@ -81,8 +77,7 @@ async fn wait_for_hrmp_snapshot(
 			return Err(anyhow!("invalid egress channels in the sender's relay snapshot"));
 		};
 		let open = channels.values().any(|channel| {
-			channel.at(0).and_then(|id| id.at(0)).and_then(|id| id.as_u128()) ==
-				Some(RECEIVER.into())
+			channel.at(0).and_then(|id| id.at(0)).and_then(|id| id.as_u128()) == Some(to.into())
 		});
 		Ok(open)
 	})
@@ -191,7 +186,7 @@ async fn spec_msg_hrmp_cutover_and_rollback() -> Result<(), anyhow::Error> {
 	let test = async {
 		let network = spawn_network(NetworkMode::Ordinary).await?;
 		let (relay, sender, receiver) = clients(&network).await?;
-		open_hrmp(&relay, &sender, 8).await?;
+		open_hrmp(&relay, &sender, SENDER, RECEIVER, 8).await?;
 
 		let mut blocks = receiver.blocks().subscribe_finalized().await?;
 		let mut expected = BTreeMap::new();
@@ -234,7 +229,7 @@ async fn cutover_network(
 	init_logger();
 	let network = spawn_network(NetworkMode::Restarts).await?;
 	let (relay, sender, _) = clients(&network).await?;
-	open_hrmp(&relay, &sender, 1).await?;
+	open_hrmp(&relay, &sender, SENDER, RECEIVER, 1).await?;
 
 	Ok((network, sender))
 }

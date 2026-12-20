@@ -6,6 +6,7 @@
 
 use super::{
 	asset_hub::{open_lanes, transfer_in, ASSET_HUB, WND},
+	lifecycle::open_hrmp,
 	*,
 };
 
@@ -22,10 +23,9 @@ fn samples() -> usize {
 
 /// XCM delivery latency `SENDER -> RECEIVER`, spec-msg against HRMP, on one network.
 ///
-/// Phase 1 sends over the spec-msg channel. Phase 2 force-opens an HRMP channel; the router then
-/// prefers HRMP, so the same send goes over XCMP. Each phase sends one unmeasured message to
-/// confirm the path, then [`SAMPLES`] messages one at a time, each processed before the next is
-/// sent. A sample is the time from the sender block holding `PolkadotXcm::Sent` to the receiver
+/// Measure HRMP first because opening the spec-msg lane takes precedence over HRMP.
+/// Each phase confirms the route with a warm-up, then sends one message at a time.
+/// A sample is the time from the sender block holding `PolkadotXcm::Sent` to the receiver
 /// block holding the matching `MessageQueue::Processed`, in relay blocks between their relay
 /// parents. Not in milliseconds: with slot-based authoring, block timestamps step in Aura slots.
 ///
@@ -46,17 +46,11 @@ async fn spec_msg_vs_hrmp_latency() -> Result<(), anyhow::Error> {
 	.await?;
 
 	let inclusions = track_inclusions(relay.clone());
-	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
 	let send = || sudo(&sender, send_xcm_to(RECEIVER));
-	let spec_msg = measure(&sender, &receiver, &inclusions, "SpecMsg", SENDER, send).await?;
-
-	log::info!("Force-opening HRMP {SENDER} -> {RECEIVER}");
-	open_hrmp_channel(&relay, SENDER, RECEIVER, 8, 1024, &dev::alice(), 120).await?;
-	wait_for("the HRMP channel to open on the relay chain", || {
-		hrmp_channel_open(&relay, SENDER, RECEIVER)
-	})
-	.await?;
+	open_hrmp(&relay, &sender, SENDER, RECEIVER, 8).await?;
 	let hrmp = measure(&sender, &receiver, &inclusions, "Sibling", SENDER, send).await?;
+	open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
+	let spec_msg = measure(&sender, &receiver, &inclusions, "SpecMsg", SENDER, send).await?;
 
 	report("spec-msg", &spec_msg);
 	report("HRMP", &hrmp);
@@ -285,23 +279,17 @@ async fn spec_msg_vs_hrmp_latency_with_asset_hub() -> Result<(), anyhow::Error> 
 	let network = spawn_network(NetworkMode::AssetHub).await?;
 	let (relay, penpal, hub) = clients(&network).await?;
 	let inclusions = track_inclusions(relay.clone());
-	open_lanes(&relay, &hub, &penpal).await?;
-
 	let (alice, bob) = (dev::alice(), dev::bob());
 	let bob_id = bob.public_key().0;
 	let to_penpal = || transfer_in(&hub, &alice, SENDER, WND / 5, "LocalReserve", bob_id);
 	let to_hub = || transfer_in(&penpal, &bob, ASSET_HUB, WND / 10, "DestinationReserve", bob_id);
 	let mut results = Vec::new();
-	for (path, origin) in [("spec-msg", "SpecMsg"), ("HRMP", "Sibling")] {
+	for (path, origin) in [("HRMP", "Sibling"), ("spec-msg", "SpecMsg")] {
 		if origin == "Sibling" {
-			for (from, to) in [(ASSET_HUB, SENDER), (SENDER, ASSET_HUB)] {
-				log::info!("Force-opening HRMP {from} -> {to}");
-				open_hrmp_channel(&relay, from, to, 8, 1024, &alice, 120).await?;
-				wait_for("the HRMP channel to open on the relay chain", || {
-					hrmp_channel_open(&relay, from, to)
-				})
-				.await?;
-			}
+			open_hrmp(&relay, &hub, ASSET_HUB, SENDER, 8).await?;
+			open_hrmp(&relay, &penpal, SENDER, ASSET_HUB, 8).await?;
+		} else {
+			open_lanes(&relay, &hub, &penpal).await?;
 		}
 		// Penpal's WND come from Asset Hub, so that direction goes first.
 		let out = measure(&hub, &penpal, &inclusions, origin, ASSET_HUB, to_penpal).await?;
