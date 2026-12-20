@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797771407577,
+  "lastUpdate": 1797783326864,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "95513823b788e2dfd0bf5c0894d6111d69c1ac9f",
-          "message": "Adjust `scheduling_v2_and_v3_collator_with_v3_validators` expected ranges (#12544)\n\nAdjust ranges in order to avoid CI failures\n\nAs per the following failed runs:\n\n\nhttps://github.com/paritytech/polkadot-sdk/actions/runs/28437122196/job/84267964693\n\nhttps://github.com/paritytech/polkadot-sdk/actions/runs/28630459083/job/84908004161\n\nAlso relaxed the finality lag as per:\n\n\nhttps://github.com/paritytech/polkadot-sdk/actions/runs/28658995122/job/85003186224",
-          "timestamp": "2026-07-03T16:48:58Z",
-          "tree_id": "6a558178b154b5cb4534cfef98e0f8ead4880e67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/95513823b788e2dfd0bf5c0894d6111d69c1ac9f"
-        },
-        "date": 1783103267409,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.313509430433333,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14135789026666662,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12928669433333334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "936bfbdd3cd2e75774f1d8fc9fb2efb0dd1104a7",
+          "message": "pallet-asset-conversion: quotes check the pool can take the input asset (#14370)\n\nThe quote fucntions now check that the pool account can take in the\nasset being sold, and return `None` if it can't, e.g. when the pool's\nasset account is blocked. A swap pays its input into the pool account,\nso with this check a quote is only given for a swap that can actually go\nthrough.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-20T14:36:00Z",
+          "tree_id": "79adf8bdf789329b0c778779f7897c4a48503266",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/936bfbdd3cd2e75774f1d8fc9fb2efb0dd1104a7"
+        },
+        "date": 1797783284612,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.914176573866664,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13303303423333332,
             "unit": "seconds"
           }
         ]
