@@ -148,7 +148,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 	}
 </style>
 
-<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">xcm_procedural/</div>weight_info.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// Copyright (C) Parity Technologies (UK) Ltd.
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">xcm_procedural/</div>weight_info.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// Copyright (C) Parity Technologies (UK) Ltd.
 <a href=#2 id=2 data-nosnippet>2</a>// This file is part of Polkadot.
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a>// Polkadot is free software: you can redistribute it and/or modify
@@ -167,54 +167,143 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">use </span>inflector::Inflector;
 <a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>quote::format_ident;
 <a href=#19 id=19 data-nosnippet>19</a>
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">pub fn </span>derive(item: proc_macro::TokenStream) -&gt; proc_macro::TokenStream {
-<a href=#21 id=21 data-nosnippet>21</a>	<span class="kw">let </span>input: syn::DeriveInput = <span class="kw">match </span>syn::parse(item) {
-<a href=#22 id=22 data-nosnippet>22</a>		<span class="prelude-val">Ok</span>(input) =&gt; input,
-<a href=#23 id=23 data-nosnippet>23</a>		<span class="prelude-val">Err</span>(e) =&gt; <span class="kw">return </span>e.into_compile_error().into(),
-<a href=#24 id=24 data-nosnippet>24</a>	};
-<a href=#25 id=25 data-nosnippet>25</a>
-<a href=#26 id=26 data-nosnippet>26</a>	<span class="kw">let </span>syn::DeriveInput { generics, data, .. } = input;
-<a href=#27 id=27 data-nosnippet>27</a>
-<a href=#28 id=28 data-nosnippet>28</a>	<span class="kw">match </span>data {
-<a href=#29 id=29 data-nosnippet>29</a>		syn::Data::Enum(syn::DataEnum { variants, .. }) =&gt; {
-<a href=#30 id=30 data-nosnippet>30</a>			<span class="kw">let </span>methods = variants.into_iter().map(|syn::Variant { ident, fields, .. }| {
-<a href=#31 id=31 data-nosnippet>31</a>				<span class="kw">let </span>snake_cased_ident = <span class="macro">format_ident!</span>(<span class="string">"{}"</span>, ident.to_string().to_snake_case());
-<a href=#32 id=32 data-nosnippet>32</a>				<span class="kw">let </span>ref_fields =
-<a href=#33 id=33 data-nosnippet>33</a>					fields.into_iter().enumerate().map(|(idx, syn::Field { ident, ty, .. })| {
-<a href=#34 id=34 data-nosnippet>34</a>						<span class="kw">let </span>field_name = ident.unwrap_or_else(|| <span class="macro">format_ident!</span>(<span class="string">"_{}"</span>, idx));
-<a href=#35 id=35 data-nosnippet>35</a>						<span class="kw">let </span>field_ty = <span class="kw">match </span>ty {
-<a href=#36 id=36 data-nosnippet>36</a>							syn::Type::Reference(r) =&gt; {
-<a href=#37 id=37 data-nosnippet>37</a>								<span class="comment">// If the type is already a reference, do nothing
-<a href=#38 id=38 data-nosnippet>38</a>								</span><span class="macro">quote::quote!</span>(#r)
-<a href=#39 id=39 data-nosnippet>39</a>							},
-<a href=#40 id=40 data-nosnippet>40</a>							t =&gt; {
-<a href=#41 id=41 data-nosnippet>41</a>								<span class="comment">// Otherwise, make it a reference
-<a href=#42 id=42 data-nosnippet>42</a>								</span><span class="macro">quote::quote!</span>(<span class="kw-2">&amp;</span>#t)
-<a href=#43 id=43 data-nosnippet>43</a>							},
-<a href=#44 id=44 data-nosnippet>44</a>						};
-<a href=#45 id=45 data-nosnippet>45</a>
-<a href=#46 id=46 data-nosnippet>46</a>						<span class="macro">quote::quote!</span>(#field_name: #field_ty,)
-<a href=#47 id=47 data-nosnippet>47</a>					});
-<a href=#48 id=48 data-nosnippet>48</a>				<span class="macro">quote::quote!</span>(<span class="kw">fn </span>#snake_cased_ident( #(#ref_fields)* ) -&gt; Weight;)
-<a href=#49 id=49 data-nosnippet>49</a>			});
-<a href=#50 id=50 data-nosnippet>50</a>
-<a href=#51 id=51 data-nosnippet>51</a>			<span class="kw">let </span>res = <span class="macro">quote::quote!</span> {
-<a href=#52 id=52 data-nosnippet>52</a>				<span class="kw">pub trait </span>XcmWeightInfo #generics {
-<a href=#53 id=53 data-nosnippet>53</a>					#(#methods)*
-<a href=#54 id=54 data-nosnippet>54</a>				}
-<a href=#55 id=55 data-nosnippet>55</a>			};
-<a href=#56 id=56 data-nosnippet>56</a>			res.into()
-<a href=#57 id=57 data-nosnippet>57</a>		},
-<a href=#58 id=58 data-nosnippet>58</a>		syn::Data::Struct(syn::DataStruct { struct_token, .. }) =&gt; {
-<a href=#59 id=59 data-nosnippet>59</a>			<span class="kw">let </span>msg = <span class="string">"structs are not supported by 'derive(XcmWeightInfo)'"</span>;
-<a href=#60 id=60 data-nosnippet>60</a>			syn::Error::new(struct_token.span, msg).into_compile_error().into()
-<a href=#61 id=61 data-nosnippet>61</a>		},
-<a href=#62 id=62 data-nosnippet>62</a>		syn::Data::Union(syn::DataUnion { union_token, .. }) =&gt; {
-<a href=#63 id=63 data-nosnippet>63</a>			<span class="kw">let </span>msg = <span class="string">"unions are not supported by 'derive(XcmWeightInfo)'"</span>;
-<a href=#64 id=64 data-nosnippet>64</a>			syn::Error::new(union_token.span, msg).into_compile_error().into()
-<a href=#65 id=65 data-nosnippet>65</a>		},
-<a href=#66 id=66 data-nosnippet>66</a>	}
-<a href=#67 id=67 data-nosnippet>67</a>}
+<a href=#20 id=20 data-nosnippet>20</a><span class="doccomment">/// Avoids name conflicts with other generic parameters in the generated `GetWeight` impl
+<a href=#21 id=21 data-nosnippet>21</a></span><span class="kw">const </span>WEIGHT_INFO_PROVIDER: <span class="kw-2">&amp;</span>str = <span class="string">"__XcmWeightInfoProvider"</span>;
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="doccomment">/// Path by which the crate using the derive refers to `staging-xcm`
+<a href=#24 id=24 data-nosnippet>24</a>/// `crate` when the derive is used inside `staging-xcm` itself,
+<a href=#25 id=25 data-nosnippet>25</a>/// otherwise the (possibly renamed) dependency name.
+<a href=#26 id=26 data-nosnippet>26</a></span><span class="kw">fn </span>xcm_crate() -&gt; <span class="prelude-ty">Result</span>&lt;proc_macro2::TokenStream, syn::Error&gt; {
+<a href=#27 id=27 data-nosnippet>27</a>	<span class="kw">match </span>proc_macro_crate::crate_name(<span class="string">"staging-xcm"</span>) {
+<a href=#28 id=28 data-nosnippet>28</a>		<span class="prelude-val">Ok</span>(proc_macro_crate::FoundCrate::Itself) =&gt; <span class="prelude-val">Ok</span>(<span class="macro">quote::quote!</span>(<span class="kw">crate</span>)),
+<a href=#29 id=29 data-nosnippet>29</a>		<span class="prelude-val">Ok</span>(proc_macro_crate::FoundCrate::Name(name)) =&gt; {
+<a href=#30 id=30 data-nosnippet>30</a>			<span class="kw">let </span>name = <span class="macro">format_ident!</span>(<span class="string">"{}"</span>, name);
+<a href=#31 id=31 data-nosnippet>31</a>			<span class="prelude-val">Ok</span>(<span class="macro">quote::quote!</span>(::#name))
+<a href=#32 id=32 data-nosnippet>32</a>		},
+<a href=#33 id=33 data-nosnippet>33</a>		<span class="prelude-val">Err</span>(e) =&gt; <span class="prelude-val">Err</span>(syn::Error::new(proc_macro2::Span::call_site(), e.to_string())),
+<a href=#34 id=34 data-nosnippet>34</a>	}
+<a href=#35 id=35 data-nosnippet>35</a>}
+<a href=#36 id=36 data-nosnippet>36</a>
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">pub fn </span>derive(item: proc_macro::TokenStream) -&gt; proc_macro::TokenStream {
+<a href=#38 id=38 data-nosnippet>38</a>	<span class="kw">let </span>input: syn::DeriveInput = <span class="kw">match </span>syn::parse(item) {
+<a href=#39 id=39 data-nosnippet>39</a>		<span class="prelude-val">Ok</span>(input) =&gt; input,
+<a href=#40 id=40 data-nosnippet>40</a>		<span class="prelude-val">Err</span>(e) =&gt; <span class="kw">return </span>e.into_compile_error().into(),
+<a href=#41 id=41 data-nosnippet>41</a>	};
+<a href=#42 id=42 data-nosnippet>42</a>
+<a href=#43 id=43 data-nosnippet>43</a>	<span class="kw">let </span>syn::DeriveInput { generics, data, ident, .. } = input;
+<a href=#44 id=44 data-nosnippet>44</a>	<span class="kw">let </span>xcm = <span class="kw">match </span>xcm_crate() {
+<a href=#45 id=45 data-nosnippet>45</a>		<span class="prelude-val">Ok</span>(xcm) =&gt; xcm,
+<a href=#46 id=46 data-nosnippet>46</a>		<span class="prelude-val">Err</span>(e) =&gt; <span class="kw">return </span>e.into_compile_error().into(),
+<a href=#47 id=47 data-nosnippet>47</a>	};
+<a href=#48 id=48 data-nosnippet>48</a>
+<a href=#49 id=49 data-nosnippet>49</a>	<span class="kw">let </span>reserved_generic = generics.params.iter().find(|param| <span class="kw">match </span>param {
+<a href=#50 id=50 data-nosnippet>50</a>		syn::GenericParam::Type(ty) =&gt; ty.ident == WEIGHT_INFO_PROVIDER,
+<a href=#51 id=51 data-nosnippet>51</a>		syn::GenericParam::Const(c) =&gt; c.ident == WEIGHT_INFO_PROVIDER,
+<a href=#52 id=52 data-nosnippet>52</a>		syn::GenericParam::Lifetime(<span class="kw">_</span>) =&gt; <span class="bool-val">false</span>,
+<a href=#53 id=53 data-nosnippet>53</a>	});
+<a href=#54 id=54 data-nosnippet>54</a>	<span class="kw">if let </span><span class="prelude-val">Some</span>(param) = reserved_generic {
+<a href=#55 id=55 data-nosnippet>55</a>		<span class="kw">return </span>syn::Error::new_spanned(
+<a href=#56 id=56 data-nosnippet>56</a>			param,
+<a href=#57 id=57 data-nosnippet>57</a>			<span class="macro">format!</span>(
+<a href=#58 id=58 data-nosnippet>58</a>				<span class="string">"the generic parameter name `{WEIGHT_INFO_PROVIDER}` is reserved by \
+<a href=#59 id=59 data-nosnippet>59</a>				 `XcmWeightInfoTrait` for the weight provider; rename this parameter"
+<a href=#60 id=60 data-nosnippet>60</a>			</span>),
+<a href=#61 id=61 data-nosnippet>61</a>		)
+<a href=#62 id=62 data-nosnippet>62</a>		.into_compile_error()
+<a href=#63 id=63 data-nosnippet>63</a>		.into();
+<a href=#64 id=64 data-nosnippet>64</a>	}
+<a href=#65 id=65 data-nosnippet>65</a>
+<a href=#66 id=66 data-nosnippet>66</a>	<span class="kw">let </span>weight_info_provider_ident = <span class="macro">format_ident!</span>(<span class="string">"{}"</span>, WEIGHT_INFO_PROVIDER);
+<a href=#67 id=67 data-nosnippet>67</a>	<span class="kw">let </span>trait_where_clause = generics.where_clause.clone();
+<a href=#68 id=68 data-nosnippet>68</a>	<span class="kw">let </span>enum_ty_generics = {
+<a href=#69 id=69 data-nosnippet>69</a>		<span class="kw">let </span>(<span class="kw">_</span>, ty_generics, <span class="kw">_</span>) = generics.split_for_impl();
+<a href=#70 id=70 data-nosnippet>70</a>		<span class="macro">quote::quote!</span>(#ty_generics)
+<a href=#71 id=71 data-nosnippet>71</a>	};
+<a href=#72 id=72 data-nosnippet>72</a>	<span class="kw">let </span>(impl_generics, where_clause) = {
+<a href=#73 id=73 data-nosnippet>73</a>		<span class="kw">let </span><span class="kw-2">mut </span>impl_source_generics = generics.clone();
+<a href=#74 id=74 data-nosnippet>74</a>		impl_source_generics.params.push(<span class="macro">syn::parse_quote!</span>(#weight_info_provider_ident));
+<a href=#75 id=75 data-nosnippet>75</a>		impl_source_generics.make_where_clause().predicates.push(<span class="macro">syn::parse_quote!</span>(
+<a href=#76 id=76 data-nosnippet>76</a>			#weight_info_provider_ident: XcmWeightInfo #enum_ty_generics
+<a href=#77 id=77 data-nosnippet>77</a>		));
+<a href=#78 id=78 data-nosnippet>78</a>		<span class="kw">let </span>(impl_generics, <span class="kw">_</span>, where_clause) = impl_source_generics.split_for_impl();
+<a href=#79 id=79 data-nosnippet>79</a>		(<span class="macro">quote::quote!</span>(#impl_generics), <span class="macro">quote::quote!</span>(#where_clause))
+<a href=#80 id=80 data-nosnippet>80</a>	};
+<a href=#81 id=81 data-nosnippet>81</a>
+<a href=#82 id=82 data-nosnippet>82</a>	<span class="kw">match </span>data {
+<a href=#83 id=83 data-nosnippet>83</a>		syn::Data::Enum(syn::DataEnum { variants, .. }) =&gt; {
+<a href=#84 id=84 data-nosnippet>84</a>			<span class="kw">let </span>(methods, match_arms): (Vec&lt;<span class="kw">_</span>&gt;, Vec&lt;<span class="kw">_</span>&gt;) = variants
+<a href=#85 id=85 data-nosnippet>85</a>				.into_iter()
+<a href=#86 id=86 data-nosnippet>86</a>				.map(|syn::Variant { ident: variant_ident, fields, .. }| {
+<a href=#87 id=87 data-nosnippet>87</a>					<span class="kw">let </span>snake_cased_ident =
+<a href=#88 id=88 data-nosnippet>88</a>						<span class="macro">format_ident!</span>(<span class="string">"{}"</span>, variant_ident.to_string().to_snake_case());
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a>					<span class="kw">let </span>field_names = fields
+<a href=#91 id=91 data-nosnippet>91</a>						.iter()
+<a href=#92 id=92 data-nosnippet>92</a>						.enumerate()
+<a href=#93 id=93 data-nosnippet>93</a>						.map(|(index, field)| {
+<a href=#94 id=94 data-nosnippet>94</a>							field.ident.clone().unwrap_or_else(|| <span class="macro">format_ident!</span>(<span class="string">"_{}"</span>, index))
+<a href=#95 id=95 data-nosnippet>95</a>						})
+<a href=#96 id=96 data-nosnippet>96</a>						.collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+<a href=#97 id=97 data-nosnippet>97</a>
+<a href=#98 id=98 data-nosnippet>98</a>					<span class="kw">let </span>params = fields.iter().zip(<span class="kw-2">&amp;</span>field_names).map(|(field, name)| {
+<a href=#99 id=99 data-nosnippet>99</a>						<span class="kw">let </span>field_ty = <span class="kw">match </span><span class="kw-2">&amp;</span>field.ty {
+<a href=#100 id=100 data-nosnippet>100</a>							<span class="comment">// If the type is already a reference, do nothing
+<a href=#101 id=101 data-nosnippet>101</a>							</span>syn::Type::Reference(r) =&gt; <span class="macro">quote::quote!</span>(#r),
+<a href=#102 id=102 data-nosnippet>102</a>							<span class="comment">// Otherwise, make it a reference
+<a href=#103 id=103 data-nosnippet>103</a>							</span>ty =&gt; <span class="macro">quote::quote!</span>(<span class="kw-2">&amp;</span>#ty),
+<a href=#104 id=104 data-nosnippet>104</a>						};
+<a href=#105 id=105 data-nosnippet>105</a>						<span class="macro">quote::quote!</span>(#name: #field_ty,)
+<a href=#106 id=106 data-nosnippet>106</a>					});
+<a href=#107 id=107 data-nosnippet>107</a>					<span class="kw">let </span>method = <span class="macro">quote::quote!</span>(<span class="kw">fn </span>#snake_cased_ident( #(#params)* ) -&gt; #xcm::latest::Weight;);
+<a href=#108 id=108 data-nosnippet>108</a>
+<a href=#109 id=109 data-nosnippet>109</a>					<span class="kw">let </span>match_arm = <span class="kw">match </span>fields {
+<a href=#110 id=110 data-nosnippet>110</a>						syn::Fields::Unit =&gt; <span class="macro">quote::quote!</span>(
+<a href=#111 id=111 data-nosnippet>111</a>							#ident::#variant_ident =&gt;
+<a href=#112 id=112 data-nosnippet>112</a>								#weight_info_provider_ident::#snake_cased_ident(),
+<a href=#113 id=113 data-nosnippet>113</a>						),
+<a href=#114 id=114 data-nosnippet>114</a>						syn::Fields::Unnamed(<span class="kw">_</span>) =&gt; <span class="macro">quote::quote!</span>(
+<a href=#115 id=115 data-nosnippet>115</a>							#ident::#variant_ident( #(#field_names),* ) =&gt;
+<a href=#116 id=116 data-nosnippet>116</a>								#weight_info_provider_ident::#snake_cased_ident( #(#field_names),* ),
+<a href=#117 id=117 data-nosnippet>117</a>						),
+<a href=#118 id=118 data-nosnippet>118</a>						syn::Fields::Named(<span class="kw">_</span>) =&gt; <span class="macro">quote::quote!</span>(
+<a href=#119 id=119 data-nosnippet>119</a>							#ident::#variant_ident { #(#field_names),* } =&gt;
+<a href=#120 id=120 data-nosnippet>120</a>								#weight_info_provider_ident::#snake_cased_ident( #(#field_names),* ),
+<a href=#121 id=121 data-nosnippet>121</a>						),
+<a href=#122 id=122 data-nosnippet>122</a>					};
+<a href=#123 id=123 data-nosnippet>123</a>
+<a href=#124 id=124 data-nosnippet>124</a>					(method, match_arm)
+<a href=#125 id=125 data-nosnippet>125</a>				})
+<a href=#126 id=126 data-nosnippet>126</a>				.unzip();
+<a href=#127 id=127 data-nosnippet>127</a>
+<a href=#128 id=128 data-nosnippet>128</a>			<span class="kw">let </span>body = <span class="macro">quote::quote!</span>(<span class="kw">match </span><span class="self">self </span>{ #(#match_arms)* });
+<a href=#129 id=129 data-nosnippet>129</a>
+<a href=#130 id=130 data-nosnippet>130</a>			<span class="kw">let </span>res = <span class="macro">quote::quote!</span> {
+<a href=#131 id=131 data-nosnippet>131</a>				<span class="kw">pub trait </span>XcmWeightInfo #generics #trait_where_clause {
+<a href=#132 id=132 data-nosnippet>132</a>					#(#methods)*
+<a href=#133 id=133 data-nosnippet>133</a>				}
+<a href=#134 id=134 data-nosnippet>134</a>
+<a href=#135 id=135 data-nosnippet>135</a>				<span class="attr">#[automatically_derived]
+<a href=#136 id=136 data-nosnippet>136</a>				#[allow(deprecated)]
+<a href=#137 id=137 data-nosnippet>137</a>				</span><span class="kw">impl </span>#impl_generics #xcm::latest::GetWeight&lt;#weight_info_provider_ident&gt;
+<a href=#138 id=138 data-nosnippet>138</a>					<span class="kw">for </span>#ident #enum_ty_generics #where_clause
+<a href=#139 id=139 data-nosnippet>139</a>				{
+<a href=#140 id=140 data-nosnippet>140</a>					<span class="kw">fn </span>weight(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; #xcm::latest::Weight {
+<a href=#141 id=141 data-nosnippet>141</a>						#body
+<a href=#142 id=142 data-nosnippet>142</a>					}
+<a href=#143 id=143 data-nosnippet>143</a>				}
+<a href=#144 id=144 data-nosnippet>144</a>			};
+<a href=#145 id=145 data-nosnippet>145</a>			res.into()
+<a href=#146 id=146 data-nosnippet>146</a>		},
+<a href=#147 id=147 data-nosnippet>147</a>		syn::Data::Struct(syn::DataStruct { struct_token, .. }) =&gt; {
+<a href=#148 id=148 data-nosnippet>148</a>			<span class="kw">let </span>msg = <span class="string">"structs are not supported by 'derive(XcmWeightInfoTrait)'"</span>;
+<a href=#149 id=149 data-nosnippet>149</a>			syn::Error::new(struct_token.span, msg).into_compile_error().into()
+<a href=#150 id=150 data-nosnippet>150</a>		},
+<a href=#151 id=151 data-nosnippet>151</a>		syn::Data::Union(syn::DataUnion { union_token, .. }) =&gt; {
+<a href=#152 id=152 data-nosnippet>152</a>			<span class="kw">let </span>msg = <span class="string">"unions are not supported by 'derive(XcmWeightInfoTrait)'"</span>;
+<a href=#153 id=153 data-nosnippet>153</a>			syn::Error::new(union_token.span, msg).into_compile_error().into()
+<a href=#154 id=154 data-nosnippet>154</a>		},
+<a href=#155 id=155 data-nosnippet>155</a>	}
+<a href=#156 id=156 data-nosnippet>156</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

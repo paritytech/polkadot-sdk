@@ -1377,294 +1377,213 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../../" d
 <a href=#1227 id=1227 data-nosnippet>1227</a>	}
 <a href=#1228 id=1228 data-nosnippet>1228</a>}
 <a href=#1229 id=1229 data-nosnippet>1229</a>
-<a href=#1230 id=1230 data-nosnippet>1230</a><span class="comment">// TODO: Automate Generation
-<a href=#1231 id=1231 data-nosnippet>1231</a></span><span class="kw">impl</span>&lt;Call, W: XcmWeightInfo&lt;Call&gt;&gt; GetWeight&lt;W&gt; <span class="kw">for </span>Instruction&lt;Call&gt; {
-<a href=#1232 id=1232 data-nosnippet>1232</a>	<span class="kw">fn </span>weight(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Weight {
-<a href=#1233 id=1233 data-nosnippet>1233</a>		<span class="kw">use </span>Instruction::<span class="kw-2">*</span>;
-<a href=#1234 id=1234 data-nosnippet>1234</a>		<span class="kw">match </span><span class="self">self </span>{
-<a href=#1235 id=1235 data-nosnippet>1235</a>			WithdrawAsset(assets) =&gt; W::withdraw_asset(assets),
-<a href=#1236 id=1236 data-nosnippet>1236</a>			ReserveAssetDeposited(assets) =&gt; W::reserve_asset_deposited(assets),
-<a href=#1237 id=1237 data-nosnippet>1237</a>			ReceiveTeleportedAsset(assets) =&gt; W::receive_teleported_asset(assets),
-<a href=#1238 id=1238 data-nosnippet>1238</a>			QueryResponse { query_id, response, max_weight, querier } =&gt; {
-<a href=#1239 id=1239 data-nosnippet>1239</a>				W::query_response(query_id, response, max_weight, querier)
-<a href=#1240 id=1240 data-nosnippet>1240</a>			},
-<a href=#1241 id=1241 data-nosnippet>1241</a>			TransferAsset { assets, beneficiary } =&gt; W::transfer_asset(assets, beneficiary),
-<a href=#1242 id=1242 data-nosnippet>1242</a>			TransferReserveAsset { assets, dest, xcm } =&gt; {
-<a href=#1243 id=1243 data-nosnippet>1243</a>				W::transfer_reserve_asset(<span class="kw-2">&amp;</span>assets, dest, xcm)
-<a href=#1244 id=1244 data-nosnippet>1244</a>			},
-<a href=#1245 id=1245 data-nosnippet>1245</a>			Transact { origin_kind, require_weight_at_most, call } =&gt; {
-<a href=#1246 id=1246 data-nosnippet>1246</a>				W::transact(origin_kind, require_weight_at_most, call)
-<a href=#1247 id=1247 data-nosnippet>1247</a>			},
-<a href=#1248 id=1248 data-nosnippet>1248</a>			HrmpNewChannelOpenRequest { sender, max_message_size, max_capacity } =&gt; {
-<a href=#1249 id=1249 data-nosnippet>1249</a>				W::hrmp_new_channel_open_request(sender, max_message_size, max_capacity)
-<a href=#1250 id=1250 data-nosnippet>1250</a>			},
-<a href=#1251 id=1251 data-nosnippet>1251</a>			HrmpChannelAccepted { recipient } =&gt; W::hrmp_channel_accepted(recipient),
-<a href=#1252 id=1252 data-nosnippet>1252</a>			HrmpChannelClosing { initiator, sender, recipient } =&gt; {
-<a href=#1253 id=1253 data-nosnippet>1253</a>				W::hrmp_channel_closing(initiator, sender, recipient)
-<a href=#1254 id=1254 data-nosnippet>1254</a>			},
-<a href=#1255 id=1255 data-nosnippet>1255</a>			ClearOrigin =&gt; W::clear_origin(),
-<a href=#1256 id=1256 data-nosnippet>1256</a>			DescendOrigin(who) =&gt; W::descend_origin(who),
-<a href=#1257 id=1257 data-nosnippet>1257</a>			ReportError(response_info) =&gt; W::report_error(<span class="kw-2">&amp;</span>response_info),
-<a href=#1258 id=1258 data-nosnippet>1258</a>			DepositAsset { assets, beneficiary } =&gt; W::deposit_asset(assets, beneficiary),
-<a href=#1259 id=1259 data-nosnippet>1259</a>			DepositReserveAsset { assets, dest, xcm } =&gt; {
-<a href=#1260 id=1260 data-nosnippet>1260</a>				W::deposit_reserve_asset(assets, dest, xcm)
-<a href=#1261 id=1261 data-nosnippet>1261</a>			},
-<a href=#1262 id=1262 data-nosnippet>1262</a>			ExchangeAsset { give, want, maximal } =&gt; W::exchange_asset(give, want, maximal),
-<a href=#1263 id=1263 data-nosnippet>1263</a>			InitiateReserveWithdraw { assets, reserve, xcm } =&gt; {
-<a href=#1264 id=1264 data-nosnippet>1264</a>				W::initiate_reserve_withdraw(assets, reserve, xcm)
-<a href=#1265 id=1265 data-nosnippet>1265</a>			},
-<a href=#1266 id=1266 data-nosnippet>1266</a>			InitiateTeleport { assets, dest, xcm } =&gt; W::initiate_teleport(assets, dest, xcm),
-<a href=#1267 id=1267 data-nosnippet>1267</a>			ReportHolding { response_info, assets } =&gt; W::report_holding(<span class="kw-2">&amp;</span>response_info, <span class="kw-2">&amp;</span>assets),
-<a href=#1268 id=1268 data-nosnippet>1268</a>			BuyExecution { fees, weight_limit } =&gt; W::buy_execution(fees, weight_limit),
-<a href=#1269 id=1269 data-nosnippet>1269</a>			RefundSurplus =&gt; W::refund_surplus(),
-<a href=#1270 id=1270 data-nosnippet>1270</a>			SetErrorHandler(xcm) =&gt; W::set_error_handler(xcm),
-<a href=#1271 id=1271 data-nosnippet>1271</a>			SetAppendix(xcm) =&gt; W::set_appendix(xcm),
-<a href=#1272 id=1272 data-nosnippet>1272</a>			ClearError =&gt; W::clear_error(),
-<a href=#1273 id=1273 data-nosnippet>1273</a>			ClaimAsset { assets, ticket } =&gt; W::claim_asset(assets, ticket),
-<a href=#1274 id=1274 data-nosnippet>1274</a>			Trap(code) =&gt; W::trap(code),
-<a href=#1275 id=1275 data-nosnippet>1275</a>			SubscribeVersion { query_id, max_response_weight } =&gt; {
-<a href=#1276 id=1276 data-nosnippet>1276</a>				W::subscribe_version(query_id, max_response_weight)
-<a href=#1277 id=1277 data-nosnippet>1277</a>			},
-<a href=#1278 id=1278 data-nosnippet>1278</a>			UnsubscribeVersion =&gt; W::unsubscribe_version(),
-<a href=#1279 id=1279 data-nosnippet>1279</a>			BurnAsset(assets) =&gt; W::burn_asset(assets),
-<a href=#1280 id=1280 data-nosnippet>1280</a>			ExpectAsset(assets) =&gt; W::expect_asset(assets),
-<a href=#1281 id=1281 data-nosnippet>1281</a>			ExpectOrigin(origin) =&gt; W::expect_origin(origin),
-<a href=#1282 id=1282 data-nosnippet>1282</a>			ExpectError(error) =&gt; W::expect_error(error),
-<a href=#1283 id=1283 data-nosnippet>1283</a>			ExpectTransactStatus(transact_status) =&gt; W::expect_transact_status(transact_status),
-<a href=#1284 id=1284 data-nosnippet>1284</a>			QueryPallet { module_name, response_info } =&gt; {
-<a href=#1285 id=1285 data-nosnippet>1285</a>				W::query_pallet(module_name, response_info)
-<a href=#1286 id=1286 data-nosnippet>1286</a>			},
-<a href=#1287 id=1287 data-nosnippet>1287</a>			ExpectPallet { index, name, module_name, crate_major, min_crate_minor } =&gt; {
-<a href=#1288 id=1288 data-nosnippet>1288</a>				W::expect_pallet(index, name, module_name, crate_major, min_crate_minor)
-<a href=#1289 id=1289 data-nosnippet>1289</a>			},
-<a href=#1290 id=1290 data-nosnippet>1290</a>			ReportTransactStatus(response_info) =&gt; W::report_transact_status(response_info),
-<a href=#1291 id=1291 data-nosnippet>1291</a>			ClearTransactStatus =&gt; W::clear_transact_status(),
-<a href=#1292 id=1292 data-nosnippet>1292</a>			UniversalOrigin(j) =&gt; W::universal_origin(j),
-<a href=#1293 id=1293 data-nosnippet>1293</a>			ExportMessage { network, destination, xcm } =&gt; {
-<a href=#1294 id=1294 data-nosnippet>1294</a>				W::export_message(network, destination, xcm)
-<a href=#1295 id=1295 data-nosnippet>1295</a>			},
-<a href=#1296 id=1296 data-nosnippet>1296</a>			LockAsset { asset, unlocker } =&gt; W::lock_asset(asset, unlocker),
-<a href=#1297 id=1297 data-nosnippet>1297</a>			UnlockAsset { asset, target } =&gt; W::unlock_asset(asset, target),
-<a href=#1298 id=1298 data-nosnippet>1298</a>			NoteUnlockable { asset, owner } =&gt; W::note_unlockable(asset, owner),
-<a href=#1299 id=1299 data-nosnippet>1299</a>			RequestUnlock { asset, locker } =&gt; W::request_unlock(asset, locker),
-<a href=#1300 id=1300 data-nosnippet>1300</a>			SetFeesMode { jit_withdraw } =&gt; W::set_fees_mode(jit_withdraw),
-<a href=#1301 id=1301 data-nosnippet>1301</a>			SetTopic(topic) =&gt; W::set_topic(topic),
-<a href=#1302 id=1302 data-nosnippet>1302</a>			ClearTopic =&gt; W::clear_topic(),
-<a href=#1303 id=1303 data-nosnippet>1303</a>			AliasOrigin(location) =&gt; W::alias_origin(location),
-<a href=#1304 id=1304 data-nosnippet>1304</a>			UnpaidExecution { weight_limit, check_origin } =&gt; {
-<a href=#1305 id=1305 data-nosnippet>1305</a>				W::unpaid_execution(weight_limit, check_origin)
-<a href=#1306 id=1306 data-nosnippet>1306</a>			},
-<a href=#1307 id=1307 data-nosnippet>1307</a>		}
-<a href=#1308 id=1308 data-nosnippet>1308</a>	}
-<a href=#1309 id=1309 data-nosnippet>1309</a>}
-<a href=#1310 id=1310 data-nosnippet>1310</a>
-<a href=#1311 id=1311 data-nosnippet>1311</a><span class="kw">pub mod </span>opaque {
-<a href=#1312 id=1312 data-nosnippet>1312</a>	<span class="doccomment">/// The basic concrete type of `Xcm`, which doesn't make any assumptions about the
-<a href=#1313 id=1313 data-nosnippet>1313</a>	/// format of a call other than it is pre-encoded.
-<a href=#1314 id=1314 data-nosnippet>1314</a>	</span><span class="kw">pub type </span>Xcm = <span class="kw">super</span>::Xcm&lt;()&gt;;
-<a href=#1315 id=1315 data-nosnippet>1315</a>
-<a href=#1316 id=1316 data-nosnippet>1316</a>	<span class="doccomment">/// The basic concrete type of `Instruction`, which doesn't make any assumptions about the
-<a href=#1317 id=1317 data-nosnippet>1317</a>	/// format of a call other than it is pre-encoded.
-<a href=#1318 id=1318 data-nosnippet>1318</a>	</span><span class="kw">pub type </span>Instruction = <span class="kw">super</span>::Instruction&lt;()&gt;;
-<a href=#1319 id=1319 data-nosnippet>1319</a>}
-<a href=#1320 id=1320 data-nosnippet>1320</a>
-<a href=#1321 id=1321 data-nosnippet>1321</a><span class="comment">// Convert from a v4 XCM to a v3 XCM.
-<a href=#1322 id=1322 data-nosnippet>1322</a></span><span class="kw">impl</span>&lt;Call&gt; TryFrom&lt;NewXcm&lt;Call&gt;&gt; <span class="kw">for </span>Xcm&lt;Call&gt; {
-<a href=#1323 id=1323 data-nosnippet>1323</a>	<span class="kw">type </span>Error = ();
-<a href=#1324 id=1324 data-nosnippet>1324</a>	<span class="kw">fn </span>try_from(new_xcm: NewXcm&lt;Call&gt;) -&gt; result::Result&lt;<span class="self">Self</span>, <span class="self">Self</span>::Error&gt; {
-<a href=#1325 id=1325 data-nosnippet>1325</a>		<span class="prelude-val">Ok</span>(Xcm(new_xcm.<span class="number">0</span>.into_iter().map(TryInto::try_into).collect::&lt;result::Result&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>))
-<a href=#1326 id=1326 data-nosnippet>1326</a>	}
-<a href=#1327 id=1327 data-nosnippet>1327</a>}
-<a href=#1328 id=1328 data-nosnippet>1328</a>
-<a href=#1329 id=1329 data-nosnippet>1329</a><span class="comment">// Convert from a v4 instruction to a v3 instruction.
-<a href=#1330 id=1330 data-nosnippet>1330</a></span><span class="kw">impl</span>&lt;Call&gt; TryFrom&lt;NewInstruction&lt;Call&gt;&gt; <span class="kw">for </span>Instruction&lt;Call&gt; {
-<a href=#1331 id=1331 data-nosnippet>1331</a>	<span class="kw">type </span>Error = ();
-<a href=#1332 id=1332 data-nosnippet>1332</a>	<span class="kw">fn </span>try_from(new_instruction: NewInstruction&lt;Call&gt;) -&gt; result::Result&lt;<span class="self">Self</span>, <span class="self">Self</span>::Error&gt; {
-<a href=#1333 id=1333 data-nosnippet>1333</a>		<span class="kw">use </span>NewInstruction::<span class="kw-2">*</span>;
-<a href=#1334 id=1334 data-nosnippet>1334</a>		<span class="prelude-val">Ok</span>(<span class="kw">match </span>new_instruction {
-<a href=#1335 id=1335 data-nosnippet>1335</a>			WithdrawAsset(assets) =&gt; <span class="self">Self</span>::WithdrawAsset(assets.try_into()<span class="question-mark">?</span>),
-<a href=#1336 id=1336 data-nosnippet>1336</a>			ReserveAssetDeposited(assets) =&gt; <span class="self">Self</span>::ReserveAssetDeposited(assets.try_into()<span class="question-mark">?</span>),
-<a href=#1337 id=1337 data-nosnippet>1337</a>			ReceiveTeleportedAsset(assets) =&gt; <span class="self">Self</span>::ReceiveTeleportedAsset(assets.try_into()<span class="question-mark">?</span>),
-<a href=#1338 id=1338 data-nosnippet>1338</a>			QueryResponse { query_id, response, max_weight, querier: <span class="prelude-val">Some</span>(querier) } =&gt; {
-<a href=#1339 id=1339 data-nosnippet>1339</a>				<span class="self">Self</span>::QueryResponse {
-<a href=#1340 id=1340 data-nosnippet>1340</a>					query_id,
-<a href=#1341 id=1341 data-nosnippet>1341</a>					querier: querier.try_into()<span class="question-mark">?</span>,
-<a href=#1342 id=1342 data-nosnippet>1342</a>					response: response.try_into()<span class="question-mark">?</span>,
-<a href=#1343 id=1343 data-nosnippet>1343</a>					max_weight,
-<a href=#1344 id=1344 data-nosnippet>1344</a>				}
-<a href=#1345 id=1345 data-nosnippet>1345</a>			},
-<a href=#1346 id=1346 data-nosnippet>1346</a>			QueryResponse { query_id, response, max_weight, querier: <span class="prelude-val">None </span>} =&gt; {
-<a href=#1347 id=1347 data-nosnippet>1347</a>				<span class="self">Self</span>::QueryResponse {
-<a href=#1348 id=1348 data-nosnippet>1348</a>					query_id,
-<a href=#1349 id=1349 data-nosnippet>1349</a>					querier: <span class="prelude-val">None</span>,
-<a href=#1350 id=1350 data-nosnippet>1350</a>					response: response.try_into()<span class="question-mark">?</span>,
-<a href=#1351 id=1351 data-nosnippet>1351</a>					max_weight,
-<a href=#1352 id=1352 data-nosnippet>1352</a>				}
-<a href=#1353 id=1353 data-nosnippet>1353</a>			},
-<a href=#1354 id=1354 data-nosnippet>1354</a>			TransferAsset { assets, beneficiary } =&gt; <span class="self">Self</span>::TransferAsset {
-<a href=#1355 id=1355 data-nosnippet>1355</a>				assets: assets.try_into()<span class="question-mark">?</span>,
-<a href=#1356 id=1356 data-nosnippet>1356</a>				beneficiary: beneficiary.try_into()<span class="question-mark">?</span>,
-<a href=#1357 id=1357 data-nosnippet>1357</a>			},
-<a href=#1358 id=1358 data-nosnippet>1358</a>			TransferReserveAsset { assets, dest, xcm } =&gt; <span class="self">Self</span>::TransferReserveAsset {
-<a href=#1359 id=1359 data-nosnippet>1359</a>				assets: assets.try_into()<span class="question-mark">?</span>,
-<a href=#1360 id=1360 data-nosnippet>1360</a>				dest: dest.try_into()<span class="question-mark">?</span>,
-<a href=#1361 id=1361 data-nosnippet>1361</a>				xcm: xcm.try_into()<span class="question-mark">?</span>,
-<a href=#1362 id=1362 data-nosnippet>1362</a>			},
-<a href=#1363 id=1363 data-nosnippet>1363</a>			HrmpNewChannelOpenRequest { sender, max_message_size, max_capacity } =&gt; {
-<a href=#1364 id=1364 data-nosnippet>1364</a>				<span class="self">Self</span>::HrmpNewChannelOpenRequest { sender, max_message_size, max_capacity }
+<a href=#1230 id=1230 data-nosnippet>1230</a><span class="kw">pub mod </span>opaque {
+<a href=#1231 id=1231 data-nosnippet>1231</a>	<span class="doccomment">/// The basic concrete type of `Xcm`, which doesn't make any assumptions about the
+<a href=#1232 id=1232 data-nosnippet>1232</a>	/// format of a call other than it is pre-encoded.
+<a href=#1233 id=1233 data-nosnippet>1233</a>	</span><span class="kw">pub type </span>Xcm = <span class="kw">super</span>::Xcm&lt;()&gt;;
+<a href=#1234 id=1234 data-nosnippet>1234</a>
+<a href=#1235 id=1235 data-nosnippet>1235</a>	<span class="doccomment">/// The basic concrete type of `Instruction`, which doesn't make any assumptions about the
+<a href=#1236 id=1236 data-nosnippet>1236</a>	/// format of a call other than it is pre-encoded.
+<a href=#1237 id=1237 data-nosnippet>1237</a>	</span><span class="kw">pub type </span>Instruction = <span class="kw">super</span>::Instruction&lt;()&gt;;
+<a href=#1238 id=1238 data-nosnippet>1238</a>}
+<a href=#1239 id=1239 data-nosnippet>1239</a>
+<a href=#1240 id=1240 data-nosnippet>1240</a><span class="comment">// Convert from a v4 XCM to a v3 XCM.
+<a href=#1241 id=1241 data-nosnippet>1241</a></span><span class="kw">impl</span>&lt;Call&gt; TryFrom&lt;NewXcm&lt;Call&gt;&gt; <span class="kw">for </span>Xcm&lt;Call&gt; {
+<a href=#1242 id=1242 data-nosnippet>1242</a>	<span class="kw">type </span>Error = ();
+<a href=#1243 id=1243 data-nosnippet>1243</a>	<span class="kw">fn </span>try_from(new_xcm: NewXcm&lt;Call&gt;) -&gt; result::Result&lt;<span class="self">Self</span>, <span class="self">Self</span>::Error&gt; {
+<a href=#1244 id=1244 data-nosnippet>1244</a>		<span class="prelude-val">Ok</span>(Xcm(new_xcm.<span class="number">0</span>.into_iter().map(TryInto::try_into).collect::&lt;result::Result&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>))
+<a href=#1245 id=1245 data-nosnippet>1245</a>	}
+<a href=#1246 id=1246 data-nosnippet>1246</a>}
+<a href=#1247 id=1247 data-nosnippet>1247</a>
+<a href=#1248 id=1248 data-nosnippet>1248</a><span class="comment">// Convert from a v4 instruction to a v3 instruction.
+<a href=#1249 id=1249 data-nosnippet>1249</a></span><span class="kw">impl</span>&lt;Call&gt; TryFrom&lt;NewInstruction&lt;Call&gt;&gt; <span class="kw">for </span>Instruction&lt;Call&gt; {
+<a href=#1250 id=1250 data-nosnippet>1250</a>	<span class="kw">type </span>Error = ();
+<a href=#1251 id=1251 data-nosnippet>1251</a>	<span class="kw">fn </span>try_from(new_instruction: NewInstruction&lt;Call&gt;) -&gt; result::Result&lt;<span class="self">Self</span>, <span class="self">Self</span>::Error&gt; {
+<a href=#1252 id=1252 data-nosnippet>1252</a>		<span class="kw">use </span>NewInstruction::<span class="kw-2">*</span>;
+<a href=#1253 id=1253 data-nosnippet>1253</a>		<span class="prelude-val">Ok</span>(<span class="kw">match </span>new_instruction {
+<a href=#1254 id=1254 data-nosnippet>1254</a>			WithdrawAsset(assets) =&gt; <span class="self">Self</span>::WithdrawAsset(assets.try_into()<span class="question-mark">?</span>),
+<a href=#1255 id=1255 data-nosnippet>1255</a>			ReserveAssetDeposited(assets) =&gt; <span class="self">Self</span>::ReserveAssetDeposited(assets.try_into()<span class="question-mark">?</span>),
+<a href=#1256 id=1256 data-nosnippet>1256</a>			ReceiveTeleportedAsset(assets) =&gt; <span class="self">Self</span>::ReceiveTeleportedAsset(assets.try_into()<span class="question-mark">?</span>),
+<a href=#1257 id=1257 data-nosnippet>1257</a>			QueryResponse { query_id, response, max_weight, querier: <span class="prelude-val">Some</span>(querier) } =&gt; {
+<a href=#1258 id=1258 data-nosnippet>1258</a>				<span class="self">Self</span>::QueryResponse {
+<a href=#1259 id=1259 data-nosnippet>1259</a>					query_id,
+<a href=#1260 id=1260 data-nosnippet>1260</a>					querier: querier.try_into()<span class="question-mark">?</span>,
+<a href=#1261 id=1261 data-nosnippet>1261</a>					response: response.try_into()<span class="question-mark">?</span>,
+<a href=#1262 id=1262 data-nosnippet>1262</a>					max_weight,
+<a href=#1263 id=1263 data-nosnippet>1263</a>				}
+<a href=#1264 id=1264 data-nosnippet>1264</a>			},
+<a href=#1265 id=1265 data-nosnippet>1265</a>			QueryResponse { query_id, response, max_weight, querier: <span class="prelude-val">None </span>} =&gt; {
+<a href=#1266 id=1266 data-nosnippet>1266</a>				<span class="self">Self</span>::QueryResponse {
+<a href=#1267 id=1267 data-nosnippet>1267</a>					query_id,
+<a href=#1268 id=1268 data-nosnippet>1268</a>					querier: <span class="prelude-val">None</span>,
+<a href=#1269 id=1269 data-nosnippet>1269</a>					response: response.try_into()<span class="question-mark">?</span>,
+<a href=#1270 id=1270 data-nosnippet>1270</a>					max_weight,
+<a href=#1271 id=1271 data-nosnippet>1271</a>				}
+<a href=#1272 id=1272 data-nosnippet>1272</a>			},
+<a href=#1273 id=1273 data-nosnippet>1273</a>			TransferAsset { assets, beneficiary } =&gt; <span class="self">Self</span>::TransferAsset {
+<a href=#1274 id=1274 data-nosnippet>1274</a>				assets: assets.try_into()<span class="question-mark">?</span>,
+<a href=#1275 id=1275 data-nosnippet>1275</a>				beneficiary: beneficiary.try_into()<span class="question-mark">?</span>,
+<a href=#1276 id=1276 data-nosnippet>1276</a>			},
+<a href=#1277 id=1277 data-nosnippet>1277</a>			TransferReserveAsset { assets, dest, xcm } =&gt; <span class="self">Self</span>::TransferReserveAsset {
+<a href=#1278 id=1278 data-nosnippet>1278</a>				assets: assets.try_into()<span class="question-mark">?</span>,
+<a href=#1279 id=1279 data-nosnippet>1279</a>				dest: dest.try_into()<span class="question-mark">?</span>,
+<a href=#1280 id=1280 data-nosnippet>1280</a>				xcm: xcm.try_into()<span class="question-mark">?</span>,
+<a href=#1281 id=1281 data-nosnippet>1281</a>			},
+<a href=#1282 id=1282 data-nosnippet>1282</a>			HrmpNewChannelOpenRequest { sender, max_message_size, max_capacity } =&gt; {
+<a href=#1283 id=1283 data-nosnippet>1283</a>				<span class="self">Self</span>::HrmpNewChannelOpenRequest { sender, max_message_size, max_capacity }
+<a href=#1284 id=1284 data-nosnippet>1284</a>			},
+<a href=#1285 id=1285 data-nosnippet>1285</a>			HrmpChannelAccepted { recipient } =&gt; <span class="self">Self</span>::HrmpChannelAccepted { recipient },
+<a href=#1286 id=1286 data-nosnippet>1286</a>			HrmpChannelClosing { initiator, sender, recipient } =&gt; {
+<a href=#1287 id=1287 data-nosnippet>1287</a>				<span class="self">Self</span>::HrmpChannelClosing { initiator, sender, recipient }
+<a href=#1288 id=1288 data-nosnippet>1288</a>			},
+<a href=#1289 id=1289 data-nosnippet>1289</a>			Transact { origin_kind, require_weight_at_most, call } =&gt; {
+<a href=#1290 id=1290 data-nosnippet>1290</a>				<span class="self">Self</span>::Transact { origin_kind, require_weight_at_most, call: call.into() }
+<a href=#1291 id=1291 data-nosnippet>1291</a>			},
+<a href=#1292 id=1292 data-nosnippet>1292</a>			ReportError(response_info) =&gt; <span class="self">Self</span>::ReportError(QueryResponseInfo {
+<a href=#1293 id=1293 data-nosnippet>1293</a>				query_id: response_info.query_id,
+<a href=#1294 id=1294 data-nosnippet>1294</a>				destination: response_info.destination.try_into().map_err(|<span class="kw">_</span>| ())<span class="question-mark">?</span>,
+<a href=#1295 id=1295 data-nosnippet>1295</a>				max_weight: response_info.max_weight,
+<a href=#1296 id=1296 data-nosnippet>1296</a>			}),
+<a href=#1297 id=1297 data-nosnippet>1297</a>			DepositAsset { assets, beneficiary } =&gt; {
+<a href=#1298 id=1298 data-nosnippet>1298</a>				<span class="kw">let </span>beneficiary = beneficiary.try_into()<span class="question-mark">?</span>;
+<a href=#1299 id=1299 data-nosnippet>1299</a>				<span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
+<a href=#1300 id=1300 data-nosnippet>1300</a>				<span class="self">Self</span>::DepositAsset { assets, beneficiary }
+<a href=#1301 id=1301 data-nosnippet>1301</a>			},
+<a href=#1302 id=1302 data-nosnippet>1302</a>			DepositReserveAsset { assets, dest, xcm } =&gt; {
+<a href=#1303 id=1303 data-nosnippet>1303</a>				<span class="kw">let </span>dest = dest.try_into()<span class="question-mark">?</span>;
+<a href=#1304 id=1304 data-nosnippet>1304</a>				<span class="kw">let </span>xcm = xcm.try_into()<span class="question-mark">?</span>;
+<a href=#1305 id=1305 data-nosnippet>1305</a>				<span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
+<a href=#1306 id=1306 data-nosnippet>1306</a>				<span class="self">Self</span>::DepositReserveAsset { assets, dest, xcm }
+<a href=#1307 id=1307 data-nosnippet>1307</a>			},
+<a href=#1308 id=1308 data-nosnippet>1308</a>			ExchangeAsset { give, want, maximal } =&gt; {
+<a href=#1309 id=1309 data-nosnippet>1309</a>				<span class="kw">let </span>give = give.try_into()<span class="question-mark">?</span>;
+<a href=#1310 id=1310 data-nosnippet>1310</a>				<span class="kw">let </span>want = want.try_into()<span class="question-mark">?</span>;
+<a href=#1311 id=1311 data-nosnippet>1311</a>				<span class="self">Self</span>::ExchangeAsset { give, want, maximal }
+<a href=#1312 id=1312 data-nosnippet>1312</a>			},
+<a href=#1313 id=1313 data-nosnippet>1313</a>			InitiateReserveWithdraw { assets, reserve, xcm } =&gt; {
+<a href=#1314 id=1314 data-nosnippet>1314</a>				<span class="comment">// No `max_assets` here, so if there's a connt, then we cannot translate.
+<a href=#1315 id=1315 data-nosnippet>1315</a>				</span><span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
+<a href=#1316 id=1316 data-nosnippet>1316</a>				<span class="kw">let </span>reserve = reserve.try_into()<span class="question-mark">?</span>;
+<a href=#1317 id=1317 data-nosnippet>1317</a>				<span class="kw">let </span>xcm = xcm.try_into()<span class="question-mark">?</span>;
+<a href=#1318 id=1318 data-nosnippet>1318</a>				<span class="self">Self</span>::InitiateReserveWithdraw { assets, reserve, xcm }
+<a href=#1319 id=1319 data-nosnippet>1319</a>			},
+<a href=#1320 id=1320 data-nosnippet>1320</a>			InitiateTeleport { assets, dest, xcm } =&gt; {
+<a href=#1321 id=1321 data-nosnippet>1321</a>				<span class="comment">// No `max_assets` here, so if there's a connt, then we cannot translate.
+<a href=#1322 id=1322 data-nosnippet>1322</a>				</span><span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
+<a href=#1323 id=1323 data-nosnippet>1323</a>				<span class="kw">let </span>dest = dest.try_into()<span class="question-mark">?</span>;
+<a href=#1324 id=1324 data-nosnippet>1324</a>				<span class="kw">let </span>xcm = xcm.try_into()<span class="question-mark">?</span>;
+<a href=#1325 id=1325 data-nosnippet>1325</a>				<span class="self">Self</span>::InitiateTeleport { assets, dest, xcm }
+<a href=#1326 id=1326 data-nosnippet>1326</a>			},
+<a href=#1327 id=1327 data-nosnippet>1327</a>			ReportHolding { response_info, assets } =&gt; {
+<a href=#1328 id=1328 data-nosnippet>1328</a>				<span class="kw">let </span>response_info = QueryResponseInfo {
+<a href=#1329 id=1329 data-nosnippet>1329</a>					destination: response_info.destination.try_into().map_err(|<span class="kw">_</span>| ())<span class="question-mark">?</span>,
+<a href=#1330 id=1330 data-nosnippet>1330</a>					query_id: response_info.query_id,
+<a href=#1331 id=1331 data-nosnippet>1331</a>					max_weight: response_info.max_weight,
+<a href=#1332 id=1332 data-nosnippet>1332</a>				};
+<a href=#1333 id=1333 data-nosnippet>1333</a>				<span class="self">Self</span>::ReportHolding { response_info, assets: assets.try_into()<span class="question-mark">? </span>}
+<a href=#1334 id=1334 data-nosnippet>1334</a>			},
+<a href=#1335 id=1335 data-nosnippet>1335</a>			BuyExecution { fees, weight_limit } =&gt; {
+<a href=#1336 id=1336 data-nosnippet>1336</a>				<span class="kw">let </span>fees = fees.try_into()<span class="question-mark">?</span>;
+<a href=#1337 id=1337 data-nosnippet>1337</a>				<span class="kw">let </span>weight_limit = weight_limit.into();
+<a href=#1338 id=1338 data-nosnippet>1338</a>				<span class="self">Self</span>::BuyExecution { fees, weight_limit }
+<a href=#1339 id=1339 data-nosnippet>1339</a>			},
+<a href=#1340 id=1340 data-nosnippet>1340</a>			ClearOrigin =&gt; <span class="self">Self</span>::ClearOrigin,
+<a href=#1341 id=1341 data-nosnippet>1341</a>			DescendOrigin(who) =&gt; <span class="self">Self</span>::DescendOrigin(who.try_into()<span class="question-mark">?</span>),
+<a href=#1342 id=1342 data-nosnippet>1342</a>			RefundSurplus =&gt; <span class="self">Self</span>::RefundSurplus,
+<a href=#1343 id=1343 data-nosnippet>1343</a>			SetErrorHandler(xcm) =&gt; <span class="self">Self</span>::SetErrorHandler(xcm.try_into()<span class="question-mark">?</span>),
+<a href=#1344 id=1344 data-nosnippet>1344</a>			SetAppendix(xcm) =&gt; <span class="self">Self</span>::SetAppendix(xcm.try_into()<span class="question-mark">?</span>),
+<a href=#1345 id=1345 data-nosnippet>1345</a>			ClearError =&gt; <span class="self">Self</span>::ClearError,
+<a href=#1346 id=1346 data-nosnippet>1346</a>			ClaimAsset { assets, ticket } =&gt; {
+<a href=#1347 id=1347 data-nosnippet>1347</a>				<span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
+<a href=#1348 id=1348 data-nosnippet>1348</a>				<span class="kw">let </span>ticket = ticket.try_into()<span class="question-mark">?</span>;
+<a href=#1349 id=1349 data-nosnippet>1349</a>				<span class="self">Self</span>::ClaimAsset { assets, ticket }
+<a href=#1350 id=1350 data-nosnippet>1350</a>			},
+<a href=#1351 id=1351 data-nosnippet>1351</a>			Trap(code) =&gt; <span class="self">Self</span>::Trap(code),
+<a href=#1352 id=1352 data-nosnippet>1352</a>			SubscribeVersion { query_id, max_response_weight } =&gt; {
+<a href=#1353 id=1353 data-nosnippet>1353</a>				<span class="self">Self</span>::SubscribeVersion { query_id, max_response_weight }
+<a href=#1354 id=1354 data-nosnippet>1354</a>			},
+<a href=#1355 id=1355 data-nosnippet>1355</a>			UnsubscribeVersion =&gt; <span class="self">Self</span>::UnsubscribeVersion,
+<a href=#1356 id=1356 data-nosnippet>1356</a>			BurnAsset(assets) =&gt; <span class="self">Self</span>::BurnAsset(assets.try_into()<span class="question-mark">?</span>),
+<a href=#1357 id=1357 data-nosnippet>1357</a>			ExpectAsset(assets) =&gt; <span class="self">Self</span>::ExpectAsset(assets.try_into()<span class="question-mark">?</span>),
+<a href=#1358 id=1358 data-nosnippet>1358</a>			ExpectOrigin(maybe_origin) =&gt; {
+<a href=#1359 id=1359 data-nosnippet>1359</a>				<span class="self">Self</span>::ExpectOrigin(maybe_origin.map(|origin| origin.try_into()).transpose()<span class="question-mark">?</span>)
+<a href=#1360 id=1360 data-nosnippet>1360</a>			},
+<a href=#1361 id=1361 data-nosnippet>1361</a>			ExpectError(maybe_error) =&gt; <span class="self">Self</span>::ExpectError(maybe_error),
+<a href=#1362 id=1362 data-nosnippet>1362</a>			ExpectTransactStatus(maybe_error_code) =&gt; <span class="self">Self</span>::ExpectTransactStatus(maybe_error_code),
+<a href=#1363 id=1363 data-nosnippet>1363</a>			QueryPallet { module_name, response_info } =&gt; {
+<a href=#1364 id=1364 data-nosnippet>1364</a>				<span class="self">Self</span>::QueryPallet { module_name, response_info: response_info.try_into()<span class="question-mark">? </span>}
 <a href=#1365 id=1365 data-nosnippet>1365</a>			},
-<a href=#1366 id=1366 data-nosnippet>1366</a>			HrmpChannelAccepted { recipient } =&gt; <span class="self">Self</span>::HrmpChannelAccepted { recipient },
-<a href=#1367 id=1367 data-nosnippet>1367</a>			HrmpChannelClosing { initiator, sender, recipient } =&gt; {
-<a href=#1368 id=1368 data-nosnippet>1368</a>				<span class="self">Self</span>::HrmpChannelClosing { initiator, sender, recipient }
-<a href=#1369 id=1369 data-nosnippet>1369</a>			},
-<a href=#1370 id=1370 data-nosnippet>1370</a>			Transact { origin_kind, require_weight_at_most, call } =&gt; {
-<a href=#1371 id=1371 data-nosnippet>1371</a>				<span class="self">Self</span>::Transact { origin_kind, require_weight_at_most, call: call.into() }
-<a href=#1372 id=1372 data-nosnippet>1372</a>			},
-<a href=#1373 id=1373 data-nosnippet>1373</a>			ReportError(response_info) =&gt; <span class="self">Self</span>::ReportError(QueryResponseInfo {
-<a href=#1374 id=1374 data-nosnippet>1374</a>				query_id: response_info.query_id,
-<a href=#1375 id=1375 data-nosnippet>1375</a>				destination: response_info.destination.try_into().map_err(|<span class="kw">_</span>| ())<span class="question-mark">?</span>,
-<a href=#1376 id=1376 data-nosnippet>1376</a>				max_weight: response_info.max_weight,
-<a href=#1377 id=1377 data-nosnippet>1377</a>			}),
-<a href=#1378 id=1378 data-nosnippet>1378</a>			DepositAsset { assets, beneficiary } =&gt; {
-<a href=#1379 id=1379 data-nosnippet>1379</a>				<span class="kw">let </span>beneficiary = beneficiary.try_into()<span class="question-mark">?</span>;
-<a href=#1380 id=1380 data-nosnippet>1380</a>				<span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
-<a href=#1381 id=1381 data-nosnippet>1381</a>				<span class="self">Self</span>::DepositAsset { assets, beneficiary }
-<a href=#1382 id=1382 data-nosnippet>1382</a>			},
-<a href=#1383 id=1383 data-nosnippet>1383</a>			DepositReserveAsset { assets, dest, xcm } =&gt; {
-<a href=#1384 id=1384 data-nosnippet>1384</a>				<span class="kw">let </span>dest = dest.try_into()<span class="question-mark">?</span>;
-<a href=#1385 id=1385 data-nosnippet>1385</a>				<span class="kw">let </span>xcm = xcm.try_into()<span class="question-mark">?</span>;
-<a href=#1386 id=1386 data-nosnippet>1386</a>				<span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
-<a href=#1387 id=1387 data-nosnippet>1387</a>				<span class="self">Self</span>::DepositReserveAsset { assets, dest, xcm }
-<a href=#1388 id=1388 data-nosnippet>1388</a>			},
-<a href=#1389 id=1389 data-nosnippet>1389</a>			ExchangeAsset { give, want, maximal } =&gt; {
-<a href=#1390 id=1390 data-nosnippet>1390</a>				<span class="kw">let </span>give = give.try_into()<span class="question-mark">?</span>;
-<a href=#1391 id=1391 data-nosnippet>1391</a>				<span class="kw">let </span>want = want.try_into()<span class="question-mark">?</span>;
-<a href=#1392 id=1392 data-nosnippet>1392</a>				<span class="self">Self</span>::ExchangeAsset { give, want, maximal }
-<a href=#1393 id=1393 data-nosnippet>1393</a>			},
-<a href=#1394 id=1394 data-nosnippet>1394</a>			InitiateReserveWithdraw { assets, reserve, xcm } =&gt; {
-<a href=#1395 id=1395 data-nosnippet>1395</a>				<span class="comment">// No `max_assets` here, so if there's a connt, then we cannot translate.
-<a href=#1396 id=1396 data-nosnippet>1396</a>				</span><span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
-<a href=#1397 id=1397 data-nosnippet>1397</a>				<span class="kw">let </span>reserve = reserve.try_into()<span class="question-mark">?</span>;
-<a href=#1398 id=1398 data-nosnippet>1398</a>				<span class="kw">let </span>xcm = xcm.try_into()<span class="question-mark">?</span>;
-<a href=#1399 id=1399 data-nosnippet>1399</a>				<span class="self">Self</span>::InitiateReserveWithdraw { assets, reserve, xcm }
-<a href=#1400 id=1400 data-nosnippet>1400</a>			},
-<a href=#1401 id=1401 data-nosnippet>1401</a>			InitiateTeleport { assets, dest, xcm } =&gt; {
-<a href=#1402 id=1402 data-nosnippet>1402</a>				<span class="comment">// No `max_assets` here, so if there's a connt, then we cannot translate.
-<a href=#1403 id=1403 data-nosnippet>1403</a>				</span><span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
-<a href=#1404 id=1404 data-nosnippet>1404</a>				<span class="kw">let </span>dest = dest.try_into()<span class="question-mark">?</span>;
-<a href=#1405 id=1405 data-nosnippet>1405</a>				<span class="kw">let </span>xcm = xcm.try_into()<span class="question-mark">?</span>;
-<a href=#1406 id=1406 data-nosnippet>1406</a>				<span class="self">Self</span>::InitiateTeleport { assets, dest, xcm }
-<a href=#1407 id=1407 data-nosnippet>1407</a>			},
-<a href=#1408 id=1408 data-nosnippet>1408</a>			ReportHolding { response_info, assets } =&gt; {
-<a href=#1409 id=1409 data-nosnippet>1409</a>				<span class="kw">let </span>response_info = QueryResponseInfo {
-<a href=#1410 id=1410 data-nosnippet>1410</a>					destination: response_info.destination.try_into().map_err(|<span class="kw">_</span>| ())<span class="question-mark">?</span>,
-<a href=#1411 id=1411 data-nosnippet>1411</a>					query_id: response_info.query_id,
-<a href=#1412 id=1412 data-nosnippet>1412</a>					max_weight: response_info.max_weight,
-<a href=#1413 id=1413 data-nosnippet>1413</a>				};
-<a href=#1414 id=1414 data-nosnippet>1414</a>				<span class="self">Self</span>::ReportHolding { response_info, assets: assets.try_into()<span class="question-mark">? </span>}
-<a href=#1415 id=1415 data-nosnippet>1415</a>			},
-<a href=#1416 id=1416 data-nosnippet>1416</a>			BuyExecution { fees, weight_limit } =&gt; {
-<a href=#1417 id=1417 data-nosnippet>1417</a>				<span class="kw">let </span>fees = fees.try_into()<span class="question-mark">?</span>;
-<a href=#1418 id=1418 data-nosnippet>1418</a>				<span class="kw">let </span>weight_limit = weight_limit.into();
-<a href=#1419 id=1419 data-nosnippet>1419</a>				<span class="self">Self</span>::BuyExecution { fees, weight_limit }
-<a href=#1420 id=1420 data-nosnippet>1420</a>			},
-<a href=#1421 id=1421 data-nosnippet>1421</a>			ClearOrigin =&gt; <span class="self">Self</span>::ClearOrigin,
-<a href=#1422 id=1422 data-nosnippet>1422</a>			DescendOrigin(who) =&gt; <span class="self">Self</span>::DescendOrigin(who.try_into()<span class="question-mark">?</span>),
-<a href=#1423 id=1423 data-nosnippet>1423</a>			RefundSurplus =&gt; <span class="self">Self</span>::RefundSurplus,
-<a href=#1424 id=1424 data-nosnippet>1424</a>			SetErrorHandler(xcm) =&gt; <span class="self">Self</span>::SetErrorHandler(xcm.try_into()<span class="question-mark">?</span>),
-<a href=#1425 id=1425 data-nosnippet>1425</a>			SetAppendix(xcm) =&gt; <span class="self">Self</span>::SetAppendix(xcm.try_into()<span class="question-mark">?</span>),
-<a href=#1426 id=1426 data-nosnippet>1426</a>			ClearError =&gt; <span class="self">Self</span>::ClearError,
-<a href=#1427 id=1427 data-nosnippet>1427</a>			ClaimAsset { assets, ticket } =&gt; {
-<a href=#1428 id=1428 data-nosnippet>1428</a>				<span class="kw">let </span>assets = assets.try_into()<span class="question-mark">?</span>;
-<a href=#1429 id=1429 data-nosnippet>1429</a>				<span class="kw">let </span>ticket = ticket.try_into()<span class="question-mark">?</span>;
-<a href=#1430 id=1430 data-nosnippet>1430</a>				<span class="self">Self</span>::ClaimAsset { assets, ticket }
-<a href=#1431 id=1431 data-nosnippet>1431</a>			},
-<a href=#1432 id=1432 data-nosnippet>1432</a>			Trap(code) =&gt; <span class="self">Self</span>::Trap(code),
-<a href=#1433 id=1433 data-nosnippet>1433</a>			SubscribeVersion { query_id, max_response_weight } =&gt; {
-<a href=#1434 id=1434 data-nosnippet>1434</a>				<span class="self">Self</span>::SubscribeVersion { query_id, max_response_weight }
-<a href=#1435 id=1435 data-nosnippet>1435</a>			},
-<a href=#1436 id=1436 data-nosnippet>1436</a>			UnsubscribeVersion =&gt; <span class="self">Self</span>::UnsubscribeVersion,
-<a href=#1437 id=1437 data-nosnippet>1437</a>			BurnAsset(assets) =&gt; <span class="self">Self</span>::BurnAsset(assets.try_into()<span class="question-mark">?</span>),
-<a href=#1438 id=1438 data-nosnippet>1438</a>			ExpectAsset(assets) =&gt; <span class="self">Self</span>::ExpectAsset(assets.try_into()<span class="question-mark">?</span>),
-<a href=#1439 id=1439 data-nosnippet>1439</a>			ExpectOrigin(maybe_origin) =&gt; {
-<a href=#1440 id=1440 data-nosnippet>1440</a>				<span class="self">Self</span>::ExpectOrigin(maybe_origin.map(|origin| origin.try_into()).transpose()<span class="question-mark">?</span>)
-<a href=#1441 id=1441 data-nosnippet>1441</a>			},
-<a href=#1442 id=1442 data-nosnippet>1442</a>			ExpectError(maybe_error) =&gt; <span class="self">Self</span>::ExpectError(maybe_error),
-<a href=#1443 id=1443 data-nosnippet>1443</a>			ExpectTransactStatus(maybe_error_code) =&gt; <span class="self">Self</span>::ExpectTransactStatus(maybe_error_code),
-<a href=#1444 id=1444 data-nosnippet>1444</a>			QueryPallet { module_name, response_info } =&gt; {
-<a href=#1445 id=1445 data-nosnippet>1445</a>				<span class="self">Self</span>::QueryPallet { module_name, response_info: response_info.try_into()<span class="question-mark">? </span>}
-<a href=#1446 id=1446 data-nosnippet>1446</a>			},
-<a href=#1447 id=1447 data-nosnippet>1447</a>			ExpectPallet { index, name, module_name, crate_major, min_crate_minor } =&gt; {
-<a href=#1448 id=1448 data-nosnippet>1448</a>				<span class="self">Self</span>::ExpectPallet { index, name, module_name, crate_major, min_crate_minor }
-<a href=#1449 id=1449 data-nosnippet>1449</a>			},
-<a href=#1450 id=1450 data-nosnippet>1450</a>			ReportTransactStatus(response_info) =&gt; {
-<a href=#1451 id=1451 data-nosnippet>1451</a>				<span class="self">Self</span>::ReportTransactStatus(response_info.try_into()<span class="question-mark">?</span>)
-<a href=#1452 id=1452 data-nosnippet>1452</a>			},
-<a href=#1453 id=1453 data-nosnippet>1453</a>			ClearTransactStatus =&gt; <span class="self">Self</span>::ClearTransactStatus,
-<a href=#1454 id=1454 data-nosnippet>1454</a>			UniversalOrigin(junction) =&gt; <span class="self">Self</span>::UniversalOrigin(junction.try_into()<span class="question-mark">?</span>),
-<a href=#1455 id=1455 data-nosnippet>1455</a>			ExportMessage { network, destination, xcm } =&gt; <span class="self">Self</span>::ExportMessage {
-<a href=#1456 id=1456 data-nosnippet>1456</a>				network: network.into(),
-<a href=#1457 id=1457 data-nosnippet>1457</a>				destination: destination.try_into()<span class="question-mark">?</span>,
-<a href=#1458 id=1458 data-nosnippet>1458</a>				xcm: xcm.try_into()<span class="question-mark">?</span>,
-<a href=#1459 id=1459 data-nosnippet>1459</a>			},
-<a href=#1460 id=1460 data-nosnippet>1460</a>			LockAsset { asset, unlocker } =&gt; {
-<a href=#1461 id=1461 data-nosnippet>1461</a>				<span class="self">Self</span>::LockAsset { asset: asset.try_into()<span class="question-mark">?</span>, unlocker: unlocker.try_into()<span class="question-mark">? </span>}
-<a href=#1462 id=1462 data-nosnippet>1462</a>			},
-<a href=#1463 id=1463 data-nosnippet>1463</a>			UnlockAsset { asset, target } =&gt; {
-<a href=#1464 id=1464 data-nosnippet>1464</a>				<span class="self">Self</span>::UnlockAsset { asset: asset.try_into()<span class="question-mark">?</span>, target: target.try_into()<span class="question-mark">? </span>}
-<a href=#1465 id=1465 data-nosnippet>1465</a>			},
-<a href=#1466 id=1466 data-nosnippet>1466</a>			NoteUnlockable { asset, owner } =&gt; {
-<a href=#1467 id=1467 data-nosnippet>1467</a>				<span class="self">Self</span>::NoteUnlockable { asset: asset.try_into()<span class="question-mark">?</span>, owner: owner.try_into()<span class="question-mark">? </span>}
-<a href=#1468 id=1468 data-nosnippet>1468</a>			},
-<a href=#1469 id=1469 data-nosnippet>1469</a>			RequestUnlock { asset, locker } =&gt; {
-<a href=#1470 id=1470 data-nosnippet>1470</a>				<span class="self">Self</span>::RequestUnlock { asset: asset.try_into()<span class="question-mark">?</span>, locker: locker.try_into()<span class="question-mark">? </span>}
-<a href=#1471 id=1471 data-nosnippet>1471</a>			},
-<a href=#1472 id=1472 data-nosnippet>1472</a>			SetFeesMode { jit_withdraw } =&gt; <span class="self">Self</span>::SetFeesMode { jit_withdraw },
-<a href=#1473 id=1473 data-nosnippet>1473</a>			SetTopic(topic) =&gt; <span class="self">Self</span>::SetTopic(topic),
-<a href=#1474 id=1474 data-nosnippet>1474</a>			ClearTopic =&gt; <span class="self">Self</span>::ClearTopic,
-<a href=#1475 id=1475 data-nosnippet>1475</a>			AliasOrigin(location) =&gt; <span class="self">Self</span>::AliasOrigin(location.try_into()<span class="question-mark">?</span>),
-<a href=#1476 id=1476 data-nosnippet>1476</a>			UnpaidExecution { weight_limit, check_origin } =&gt; <span class="self">Self</span>::UnpaidExecution {
-<a href=#1477 id=1477 data-nosnippet>1477</a>				weight_limit,
-<a href=#1478 id=1478 data-nosnippet>1478</a>				check_origin: check_origin.map(|origin| origin.try_into()).transpose()<span class="question-mark">?</span>,
-<a href=#1479 id=1479 data-nosnippet>1479</a>			},
-<a href=#1480 id=1480 data-nosnippet>1480</a>		})
-<a href=#1481 id=1481 data-nosnippet>1481</a>	}
-<a href=#1482 id=1482 data-nosnippet>1482</a>}
-<a href=#1483 id=1483 data-nosnippet>1483</a>
-<a href=#1484 id=1484 data-nosnippet>1484</a><span class="attr">#[cfg(test)]
-<a href=#1485 id=1485 data-nosnippet>1485</a></span><span class="kw">mod </span>tests {
-<a href=#1486 id=1486 data-nosnippet>1486</a>	<span class="kw">use super</span>::{prelude::<span class="kw-2">*</span>, <span class="kw-2">*</span>};
-<a href=#1487 id=1487 data-nosnippet>1487</a>	<span class="kw">use </span><span class="kw">crate</span>::MAX_INSTRUCTIONS_TO_DECODE;
-<a href=#1488 id=1488 data-nosnippet>1488</a>
-<a href=#1489 id=1489 data-nosnippet>1489</a>	<span class="attr">#[test]
-<a href=#1490 id=1490 data-nosnippet>1490</a>	</span><span class="kw">fn </span>decoding_respects_limit() {
-<a href=#1491 id=1491 data-nosnippet>1491</a>		<span class="kw">let </span>max_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[ClearOrigin; MAX_INSTRUCTIONS_TO_DECODE <span class="kw">as </span>usize]);
-<a href=#1492 id=1492 data-nosnippet>1492</a>		<span class="kw">let </span>encoded = max_xcm.encode();
-<a href=#1493 id=1493 data-nosnippet>1493</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_ok());
-<a href=#1494 id=1494 data-nosnippet>1494</a>
-<a href=#1495 id=1495 data-nosnippet>1495</a>		<span class="kw">let </span>big_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[ClearOrigin; MAX_INSTRUCTIONS_TO_DECODE <span class="kw">as </span>usize + <span class="number">1</span>]);
-<a href=#1496 id=1496 data-nosnippet>1496</a>		<span class="kw">let </span>encoded = big_xcm.encode();
-<a href=#1497 id=1497 data-nosnippet>1497</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_err());
-<a href=#1498 id=1498 data-nosnippet>1498</a>
-<a href=#1499 id=1499 data-nosnippet>1499</a>		<span class="kw">let </span>nested_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[
-<a href=#1500 id=1500 data-nosnippet>1500</a>			DepositReserveAsset {
-<a href=#1501 id=1501 data-nosnippet>1501</a>				assets: All.into(),
-<a href=#1502 id=1502 data-nosnippet>1502</a>				dest: Here.into(),
-<a href=#1503 id=1503 data-nosnippet>1503</a>				xcm: max_xcm,
-<a href=#1504 id=1504 data-nosnippet>1504</a>			};
-<a href=#1505 id=1505 data-nosnippet>1505</a>			(MAX_INSTRUCTIONS_TO_DECODE / <span class="number">2</span>) <span class="kw">as </span>usize
-<a href=#1506 id=1506 data-nosnippet>1506</a>		]);
-<a href=#1507 id=1507 data-nosnippet>1507</a>		<span class="kw">let </span>encoded = nested_xcm.encode();
-<a href=#1508 id=1508 data-nosnippet>1508</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_err());
-<a href=#1509 id=1509 data-nosnippet>1509</a>
-<a href=#1510 id=1510 data-nosnippet>1510</a>		<span class="kw">let </span>even_more_nested_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[SetAppendix(nested_xcm); <span class="number">64</span>]);
-<a href=#1511 id=1511 data-nosnippet>1511</a>		<span class="kw">let </span>encoded = even_more_nested_xcm.encode();
-<a href=#1512 id=1512 data-nosnippet>1512</a>		<span class="macro">assert_eq!</span>(encoded.len(), <span class="number">342530</span>);
-<a href=#1513 id=1513 data-nosnippet>1513</a>		<span class="comment">// This should not decode since the limit is 100
-<a href=#1514 id=1514 data-nosnippet>1514</a>		</span><span class="macro">assert_eq!</span>(MAX_INSTRUCTIONS_TO_DECODE, <span class="number">100</span>, <span class="string">"precondition"</span>);
-<a href=#1515 id=1515 data-nosnippet>1515</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_err());
-<a href=#1516 id=1516 data-nosnippet>1516</a>	}
-<a href=#1517 id=1517 data-nosnippet>1517</a>}
+<a href=#1366 id=1366 data-nosnippet>1366</a>			ExpectPallet { index, name, module_name, crate_major, min_crate_minor } =&gt; {
+<a href=#1367 id=1367 data-nosnippet>1367</a>				<span class="self">Self</span>::ExpectPallet { index, name, module_name, crate_major, min_crate_minor }
+<a href=#1368 id=1368 data-nosnippet>1368</a>			},
+<a href=#1369 id=1369 data-nosnippet>1369</a>			ReportTransactStatus(response_info) =&gt; {
+<a href=#1370 id=1370 data-nosnippet>1370</a>				<span class="self">Self</span>::ReportTransactStatus(response_info.try_into()<span class="question-mark">?</span>)
+<a href=#1371 id=1371 data-nosnippet>1371</a>			},
+<a href=#1372 id=1372 data-nosnippet>1372</a>			ClearTransactStatus =&gt; <span class="self">Self</span>::ClearTransactStatus,
+<a href=#1373 id=1373 data-nosnippet>1373</a>			UniversalOrigin(junction) =&gt; <span class="self">Self</span>::UniversalOrigin(junction.try_into()<span class="question-mark">?</span>),
+<a href=#1374 id=1374 data-nosnippet>1374</a>			ExportMessage { network, destination, xcm } =&gt; <span class="self">Self</span>::ExportMessage {
+<a href=#1375 id=1375 data-nosnippet>1375</a>				network: network.into(),
+<a href=#1376 id=1376 data-nosnippet>1376</a>				destination: destination.try_into()<span class="question-mark">?</span>,
+<a href=#1377 id=1377 data-nosnippet>1377</a>				xcm: xcm.try_into()<span class="question-mark">?</span>,
+<a href=#1378 id=1378 data-nosnippet>1378</a>			},
+<a href=#1379 id=1379 data-nosnippet>1379</a>			LockAsset { asset, unlocker } =&gt; {
+<a href=#1380 id=1380 data-nosnippet>1380</a>				<span class="self">Self</span>::LockAsset { asset: asset.try_into()<span class="question-mark">?</span>, unlocker: unlocker.try_into()<span class="question-mark">? </span>}
+<a href=#1381 id=1381 data-nosnippet>1381</a>			},
+<a href=#1382 id=1382 data-nosnippet>1382</a>			UnlockAsset { asset, target } =&gt; {
+<a href=#1383 id=1383 data-nosnippet>1383</a>				<span class="self">Self</span>::UnlockAsset { asset: asset.try_into()<span class="question-mark">?</span>, target: target.try_into()<span class="question-mark">? </span>}
+<a href=#1384 id=1384 data-nosnippet>1384</a>			},
+<a href=#1385 id=1385 data-nosnippet>1385</a>			NoteUnlockable { asset, owner } =&gt; {
+<a href=#1386 id=1386 data-nosnippet>1386</a>				<span class="self">Self</span>::NoteUnlockable { asset: asset.try_into()<span class="question-mark">?</span>, owner: owner.try_into()<span class="question-mark">? </span>}
+<a href=#1387 id=1387 data-nosnippet>1387</a>			},
+<a href=#1388 id=1388 data-nosnippet>1388</a>			RequestUnlock { asset, locker } =&gt; {
+<a href=#1389 id=1389 data-nosnippet>1389</a>				<span class="self">Self</span>::RequestUnlock { asset: asset.try_into()<span class="question-mark">?</span>, locker: locker.try_into()<span class="question-mark">? </span>}
+<a href=#1390 id=1390 data-nosnippet>1390</a>			},
+<a href=#1391 id=1391 data-nosnippet>1391</a>			SetFeesMode { jit_withdraw } =&gt; <span class="self">Self</span>::SetFeesMode { jit_withdraw },
+<a href=#1392 id=1392 data-nosnippet>1392</a>			SetTopic(topic) =&gt; <span class="self">Self</span>::SetTopic(topic),
+<a href=#1393 id=1393 data-nosnippet>1393</a>			ClearTopic =&gt; <span class="self">Self</span>::ClearTopic,
+<a href=#1394 id=1394 data-nosnippet>1394</a>			AliasOrigin(location) =&gt; <span class="self">Self</span>::AliasOrigin(location.try_into()<span class="question-mark">?</span>),
+<a href=#1395 id=1395 data-nosnippet>1395</a>			UnpaidExecution { weight_limit, check_origin } =&gt; <span class="self">Self</span>::UnpaidExecution {
+<a href=#1396 id=1396 data-nosnippet>1396</a>				weight_limit,
+<a href=#1397 id=1397 data-nosnippet>1397</a>				check_origin: check_origin.map(|origin| origin.try_into()).transpose()<span class="question-mark">?</span>,
+<a href=#1398 id=1398 data-nosnippet>1398</a>			},
+<a href=#1399 id=1399 data-nosnippet>1399</a>		})
+<a href=#1400 id=1400 data-nosnippet>1400</a>	}
+<a href=#1401 id=1401 data-nosnippet>1401</a>}
+<a href=#1402 id=1402 data-nosnippet>1402</a>
+<a href=#1403 id=1403 data-nosnippet>1403</a><span class="attr">#[cfg(test)]
+<a href=#1404 id=1404 data-nosnippet>1404</a></span><span class="kw">mod </span>tests {
+<a href=#1405 id=1405 data-nosnippet>1405</a>	<span class="kw">use super</span>::{prelude::<span class="kw-2">*</span>, <span class="kw-2">*</span>};
+<a href=#1406 id=1406 data-nosnippet>1406</a>	<span class="kw">use </span><span class="kw">crate</span>::MAX_INSTRUCTIONS_TO_DECODE;
+<a href=#1407 id=1407 data-nosnippet>1407</a>
+<a href=#1408 id=1408 data-nosnippet>1408</a>	<span class="attr">#[test]
+<a href=#1409 id=1409 data-nosnippet>1409</a>	</span><span class="kw">fn </span>decoding_respects_limit() {
+<a href=#1410 id=1410 data-nosnippet>1410</a>		<span class="kw">let </span>max_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[ClearOrigin; MAX_INSTRUCTIONS_TO_DECODE <span class="kw">as </span>usize]);
+<a href=#1411 id=1411 data-nosnippet>1411</a>		<span class="kw">let </span>encoded = max_xcm.encode();
+<a href=#1412 id=1412 data-nosnippet>1412</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_ok());
+<a href=#1413 id=1413 data-nosnippet>1413</a>
+<a href=#1414 id=1414 data-nosnippet>1414</a>		<span class="kw">let </span>big_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[ClearOrigin; MAX_INSTRUCTIONS_TO_DECODE <span class="kw">as </span>usize + <span class="number">1</span>]);
+<a href=#1415 id=1415 data-nosnippet>1415</a>		<span class="kw">let </span>encoded = big_xcm.encode();
+<a href=#1416 id=1416 data-nosnippet>1416</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_err());
+<a href=#1417 id=1417 data-nosnippet>1417</a>
+<a href=#1418 id=1418 data-nosnippet>1418</a>		<span class="kw">let </span>nested_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[
+<a href=#1419 id=1419 data-nosnippet>1419</a>			DepositReserveAsset {
+<a href=#1420 id=1420 data-nosnippet>1420</a>				assets: All.into(),
+<a href=#1421 id=1421 data-nosnippet>1421</a>				dest: Here.into(),
+<a href=#1422 id=1422 data-nosnippet>1422</a>				xcm: max_xcm,
+<a href=#1423 id=1423 data-nosnippet>1423</a>			};
+<a href=#1424 id=1424 data-nosnippet>1424</a>			(MAX_INSTRUCTIONS_TO_DECODE / <span class="number">2</span>) <span class="kw">as </span>usize
+<a href=#1425 id=1425 data-nosnippet>1425</a>		]);
+<a href=#1426 id=1426 data-nosnippet>1426</a>		<span class="kw">let </span>encoded = nested_xcm.encode();
+<a href=#1427 id=1427 data-nosnippet>1427</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_err());
+<a href=#1428 id=1428 data-nosnippet>1428</a>
+<a href=#1429 id=1429 data-nosnippet>1429</a>		<span class="kw">let </span>even_more_nested_xcm = Xcm::&lt;()&gt;(<span class="macro">vec!</span>[SetAppendix(nested_xcm); <span class="number">64</span>]);
+<a href=#1430 id=1430 data-nosnippet>1430</a>		<span class="kw">let </span>encoded = even_more_nested_xcm.encode();
+<a href=#1431 id=1431 data-nosnippet>1431</a>		<span class="macro">assert_eq!</span>(encoded.len(), <span class="number">342530</span>);
+<a href=#1432 id=1432 data-nosnippet>1432</a>		<span class="comment">// This should not decode since the limit is 100
+<a href=#1433 id=1433 data-nosnippet>1433</a>		</span><span class="macro">assert_eq!</span>(MAX_INSTRUCTIONS_TO_DECODE, <span class="number">100</span>, <span class="string">"precondition"</span>);
+<a href=#1434 id=1434 data-nosnippet>1434</a>		<span class="macro">assert!</span>(Xcm::&lt;()&gt;::decode(<span class="kw-2">&amp;mut &amp;</span>encoded[..]).is_err());
+<a href=#1435 id=1435 data-nosnippet>1435</a>	}
+<a href=#1436 id=1436 data-nosnippet>1436</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
