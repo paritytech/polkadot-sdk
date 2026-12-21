@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797878009619,
+  "lastUpdate": 1797881024690,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "322c8756f9396e496606ec40bfb6dfeda8bdd985",
-          "message": "Beefy: Make the equivocation time slot more generic (#12542)\n\nThis PR:\n\n- Adjusts the offence time slot into a more generic slot\n- Adds the equivocation type to the offence slot for Beefy\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-06T20:14:17Z",
-          "tree_id": "e95a761d0d2a35b976240a3d3312b420ddccd7f1",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/322c8756f9396e496606ec40bfb6dfeda8bdd985"
-        },
-        "date": 1783378746360,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.809273742000002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13386717770000003,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12378897386666668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "gui.thiolliere@gmail.com",
+            "name": "Guillaume Thiolliere",
+            "username": "gui1117"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bfad08c770ef79e69d1e2616ca3df95678cdce48",
+          "message": "pallet-nfts: improve benchmarks (#14317)\n\nimprove the benchmark of `destroy` so it covers a refund to another\naccount and `pay_tips` so it covers different destinations.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-21T17:40:36Z",
+          "tree_id": "23bc71218a2ab85bbb8c64e51d3aa7c8c7705234",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/bfad08c770ef79e69d1e2616ca3df95678cdce48"
+        },
+        "date": 1797880987988,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.998741210633336,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12243671383333336,
             "unit": "seconds"
           }
         ]
