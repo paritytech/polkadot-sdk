@@ -2,7 +2,11 @@ title: 'spec-msg: Integrate message fetching and lift assembly into parachain no
 doc:
 - audience: Node Operator
   description: |
-    Use `--enable-spec-msg` to archive and serve this parachain's outgoing messages.
+    Before opening or accepting a lane, configure every collator on both chains, including
+    backups, to run with `--enable-spec-msg`. Without it, an Aura V3 collator cannot attach
+    the proofs needed to resubmit a block that consumed messages or ACKs.
+
+    The flag enables nodes to archive and serve this parachain's outgoing messages.
     Collators also fetch messages and ACKs from other parachains. Give peer chains
     distinct chain-spec `protocolId` values.
 
