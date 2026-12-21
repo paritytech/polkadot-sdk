@@ -29,6 +29,7 @@ use crate::{
 	archive::{Archive, MAX_LEAVES_PER_RESPONSE},
 	fetch::{self, RequestError, Rotating, Transport},
 	protocol::MAX_PAYLOAD_BYTES,
+	relay::{finalized_ring, FinalizedRing},
 	store::ArchiveStore,
 	LOG_TARGET,
 };
@@ -38,7 +39,11 @@ use cumulus_primitives_spec_messaging::{
 	streams_root::read_streams_root, MessagePosition, MmrFrontier, StreamId, StreamsRoot,
 };
 use cumulus_primitives_spec_messaging_protocol::{FetchError, SpecMsgApi};
-use futures::{select, Future, FutureExt, Stream, StreamExt};
+use cumulus_relay_chain_interface::RelayChainInterface;
+use futures::{
+	future::{Fuse, FusedFuture},
+	select, Future, FutureExt, Stream, StreamExt,
+};
 use futures_timer::Delay;
 use parking_lot::RwLock;
 use sc_client_api::{Backend, BlockchainEvents, FinalityNotifications, ImportNotifications};
@@ -61,6 +66,8 @@ pub async fn run_archiver<Block, C, S>(
 	backend: Arc<impl Backend<Block>>,
 	archive: Arc<RwLock<Archive<Block::Hash, S>>>,
 	archive_pruning: u64,
+	para_id: ParaId,
+	relay: Arc<dyn RelayChainInterface>,
 ) where
 	Block: BlockT,
 	C: ProvideRuntimeApi<Block> + BlockchainEvents<Block> + Send + Sync + 'static,
@@ -72,8 +79,30 @@ pub async fn run_archiver<Block, C, S>(
 	let imports = client.every_import_notification_stream();
 	let finality = client.finality_notification_stream();
 	Archiver { client, chain: backend.blockchain(), archive, archive_pruning }
-		.run(imports, finality)
+		.run(imports, finality, || {
+			ring_with_timeout(
+				finalized_ring::<Block>(&*relay, para_id),
+				Delay::new(Duration::from_secs(10)),
+			)
+		})
 		.await;
+}
+
+// A hung relay request must leave room for a later retry.
+async fn ring_with_timeout(
+	request: impl Future<Output = Option<FinalizedRing>>,
+	timeout: impl Future<Output = ()>,
+) -> Option<FinalizedRing> {
+	select! {
+		view = request.fuse() => view,
+		_ = timeout.fuse() => {
+			log::debug!(
+				target: LOG_TARGET,
+				"Relay ring lookup timed out, deferring archive pruning"
+			);
+			None
+		},
+	}
 }
 
 struct Archiver<'a, Block: BlockT, C, S> {
@@ -90,10 +119,11 @@ where
 	C::Api: SpecMsgApi<Block>,
 	S: ArchiveStore,
 {
-	async fn run(
+	async fn run<F: Future<Output = Option<FinalizedRing>> + Send>(
 		mut self,
 		imports: ImportNotifications<Block>,
 		finality: FinalityNotifications<Block>,
+		lookup: impl Fn() -> F,
 	) {
 		let mut imports = imports.fuse();
 		let mut finality = finality.fuse();
@@ -101,13 +131,18 @@ where
 		// node would archive genesis and then find every block after it without state, and never
 		// seed.
 		let mut retry_leaves = true;
+		let mut refresh = false;
+		let mut ring = None;
+		let pending = Fuse::terminated();
+		futures::pin_mut!(pending);
 		let mut pending_import: Option<sc_client_api::BlockImportNotification<Block>> = None;
 		loop {
 			if retry_leaves {
 				let info = self.chain.info();
 				retry_leaves = false;
 				if !info.best_number.is_zero() {
-					retry_leaves |= !self.finalize(info.finalized_hash);
+					refresh = self.finalize(info.finalized_hash, ring.take());
+					retry_leaves |= !refresh;
 					if let Some(import) = pending_import.take() {
 						if self.follow(import.hash).is_err() {
 							pending_import = Some(import);
@@ -129,7 +164,21 @@ where
 					}
 				}
 			}
+			if refresh {
+				refresh = false;
+				let due = self.archive.read().needs_ring(self.archive_pruning);
+				match due {
+					Ok(true) if pending.is_terminated() => pending.set(lookup().fuse()),
+					Ok(false) => pending.set(Fuse::terminated()),
+					Err(e) => {
+						log::warn!(target: LOG_TARGET, "Archive retention check failed: {e:?}");
+						retry_leaves = true;
+					},
+					_ => {},
+				}
+			}
 			select! {
+				view = pending => ring = view,
 				import = imports.next() => match import {
 					Some(import) => {
 						if self.follow(import.hash).is_err() {
@@ -141,7 +190,10 @@ where
 					None => return,
 				},
 				finalized = finality.next() => match finalized {
-					Some(notification) => retry_leaves |= !self.finalize(notification.hash),
+					Some(notification) => {
+						refresh = self.finalize(notification.hash, ring.take());
+						retry_leaves |= !refresh;
+					},
 					None => return,
 				},
 			}
@@ -167,7 +219,7 @@ where
 			if target != finalized && matches!(self.has_api(finalized), Ok(false)) {
 				// Activation can occur independently on siblings above this common ancestor.
 				self.import(finalized)?;
-				if !self.retain(finalized) {
+				if !self.retain(finalized, None) {
 					return Err(ImportError::Retry);
 				}
 			} else {
@@ -312,15 +364,15 @@ where
 	}
 
 	/// Only missing runtime state on a finalized walk permits replacing the checkpoint.
-	fn finalize(&mut self, hash: Block::Hash) -> bool {
+	fn finalize(&mut self, hash: Block::Hash, ring: Option<FinalizedRing>) -> bool {
 		match self.follow(hash) {
 			Ok(()) => {},
-			Err(ImportError::Pruned) if self.seed(hash) => {},
+			Err(ImportError::Pruned) if self.seed(hash) => return self.retain(hash, None),
 			Err(_) => return false,
 		}
 		let known = self.archive.read().has_boundary(&hash);
 		match known {
-			Ok(true) => self.retain(hash),
+			Ok(true) => self.retain(hash, ring.as_ref()),
 			Ok(false) => true,
 			Err(_) => false,
 		}
@@ -341,12 +393,15 @@ where
 	}
 
 	/// Apply retention at `finalized`, if archived.
-	fn retain(&self, finalized: Block::Hash) -> bool {
+	fn retain(&self, finalized: Block::Hash, ring: Option<&FinalizedRing>) -> bool {
 		let watermarks = self.watermarks(finalized);
+		let mut archive = self.archive.write();
+		let keep = match ring {
+			Some(_) => archive.catch_up_window(finalized, self.archive_pruning),
+			None => Ok(self.archive_pruning),
+		};
 		let result =
-			self.archive
-				.write()
-				.retain(finalized, watermarks.as_ref(), self.archive_pruning);
+			keep.and_then(|keep| archive.retain(finalized, watermarks.as_ref(), keep, ring));
 		if let Err(e) = result {
 			log::warn!(target: LOG_TARGET, "Archive retention failed: {e:?}");
 			return false;
@@ -600,7 +655,8 @@ mod tests {
 			archive_pruning: ARCHIVE_PRUNING,
 		};
 		futures::executor::block_on(async {
-			let run = worker.run(imports, finality);
+			let run = worker
+				.run(imports, finality, || async { panic!("fresh archive queried the relay") });
 			futures::pin_mut!(run);
 			assert!(futures::poll!(&mut run).is_pending());
 			let (header, live) = insert(3, NewBlockState::Normal);
@@ -669,17 +725,17 @@ mod tests {
 			archive,
 			archive_pruning: ARCHIVE_PRUNING,
 		};
-		assert!(worker.finalize(first));
+		assert!(worker.finalize(first, None));
 		*client.read_error.lock() = Some((missing, true));
 		assert!(matches!(worker.follow(missing), Err(ImportError::Pruned)));
 		assert_eq!(worker.archive.read().anchor().unwrap().unwrap().hash, first);
 
 		chain.insert(hash, next, None, None, NewBlockState::Final, true).unwrap();
 		*client.read_error.lock() = Some((missing, false));
-		assert!(!worker.finalize(hash));
+		assert!(!worker.finalize(hash, None));
 		assert!(worker.archive.read().contains(&first));
 		*client.read_error.lock() = Some((missing, true));
-		assert!(worker.finalize(hash));
+		assert!(worker.finalize(hash, None));
 		let reopened = Archive::open(store);
 		assert_eq!(reopened.anchor().unwrap().unwrap().hash, hash);
 		assert!(!reopened.contains(&first));
@@ -728,7 +784,9 @@ mod tests {
 		let (tx, imports) = tracing_unbounded("archive-imports", 8);
 		let (_final_tx, finality) = tracing_unbounded("archive-finality", 8);
 		drop(tx);
-		futures::executor::block_on(worker.run(imports, finality));
+		futures::executor::block_on(
+			worker.run(imports, finality, || async { panic!("fresh archive queried the relay") }),
+		);
 		let archive = archive.read();
 		assert_eq!(archive.served_at(&hash), Some((root, vec![stream])));
 		assert_eq!(archive.backfill_range(&stream), 0..2);
@@ -760,18 +818,120 @@ mod tests {
 		client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
 		assert!(worker.seed(hash));
 		assert_eq!(archive.read().backfill_range(&stream), 0..3);
-		assert!(worker.finalize(hash));
+		assert!(worker.finalize(hash, None));
 		assert_eq!(archive.read().backfill_range(&stream), 1..3);
 
 		let mut next = Header::new_from_number(1);
 		next.parent_hash = hash;
 		let finalized = next.hash();
 		chain.insert(finalized, next, None, None, NewBlockState::Final, true).unwrap();
-		assert!(worker.finalize(finalized));
+		assert!(worker.finalize(finalized, None));
 		assert_eq!(archive.read().backfill_range(&stream), 1..3);
 		client.acks.lock().insert(finalized, BTreeMap::new());
-		assert!(worker.finalize(finalized));
+		assert!(worker.finalize(finalized, None));
 		assert!(archive.read().backfill_range(&stream).is_empty());
+	}
+
+	#[test]
+	fn a_pending_ring_lookup_allows_imports_finality_and_channel_pruning() {
+		use sc_client_api::{FinalityNotification, FinalizeSummary};
+		let chain = Blockchain::<Block>::new();
+		let client = Arc::new(Runtime::default());
+		let archive = Arc::new(RwLock::new(Archive::open(crate::MemoryStore::default())));
+		let lane = OutChannelId { recipient: 2000.into(), domain: 0, num: 1 };
+		let stream = lane.data_stream();
+		let sends = vec![(stream, payloads(1, 2))];
+		let root = Model::default().send(&sends);
+		let mut first = Header::new_from_number(0);
+		first.digest.push(DigestItem::Consensus(SPMS_ENGINE_ID, root.encode()));
+		client.sends.lock().insert(first.hash(), sends);
+		let mut second = Header::new_from_number(1);
+		second.parent_hash = first.hash();
+		let mut third = Header::new_from_number(2);
+		third.parent_hash = second.hash();
+		for h in [&first, &second, &third] {
+			chain
+				.insert(h.hash(), h.clone(), None, None, NewBlockState::Final, true)
+				.unwrap();
+		}
+		let worker = Archiver {
+			chain: &chain,
+			client: client.clone(),
+			archive: archive.clone(),
+			archive_pruning: 1,
+		};
+		let (tx, imports) = tracing_unbounded("archive-imports", 8);
+		let (final_tx, finality) = tracing_unbounded("archive-finality", 8);
+		let (unpin, _unpins) = tracing_unbounded("archive-unpin", 8);
+		let (reply, answers) = async_channel::unbounded();
+		let (expire, timeout) = async_channel::unbounded();
+		let requests = std::cell::Cell::new(0);
+		futures::executor::block_on(async {
+			let run = worker.run(imports, finality, || {
+				requests.set(requests.get() + 1);
+				ring_with_timeout(async { answers.recv().await.unwrap() }, async {
+					timeout.recv().await.unwrap()
+				})
+			});
+			futures::pin_mut!(run);
+			assert!(futures::poll!(&mut run).is_pending());
+			assert_eq!(requests.get(), 1);
+			let mut next = Header::new_from_number(3);
+			next.parent_hash = third.hash();
+			let hash = next.hash();
+			chain
+				.insert(hash, next.clone(), None, None, NewBlockState::Final, true)
+				.unwrap();
+			tx.unbounded_send(BlockImportNotification::new(
+				hash,
+				sp_consensus::BlockOrigin::NetworkBroadcast,
+				next.clone(),
+				true,
+				None,
+				unpin.clone(),
+			))
+			.unwrap();
+			assert!(futures::poll!(&mut run).is_pending());
+			assert!(archive.read().contains(&hash));
+			client.acks.lock().insert(hash, [(lane, MessagePosition(1))].into());
+			let finalize = || {
+				final_tx
+					.unbounded_send(FinalityNotification::from_summary(
+						FinalizeSummary {
+							header: next.clone(),
+							finalized: vec![hash],
+							stale_blocks: vec![],
+						},
+						unpin.clone(),
+					))
+					.unwrap()
+			};
+			finalize();
+			assert!(futures::poll!(&mut run).is_pending());
+			assert_eq!(requests.get(), 1);
+			assert_eq!(archive.read().anchor().unwrap().unwrap().hash, hash);
+			assert_eq!(
+				archive.read().serve_messages(&messages(stream, 0, root, 0), 0),
+				Err(FetchError::OutsideHorizon { lowest: MessagePosition(1) })
+			);
+			assert!(archive.read().contains(&first.hash()));
+			expire.try_send(()).unwrap();
+			assert!(futures::poll!(&mut run).is_pending());
+			finalize();
+			assert!(futures::poll!(&mut run).is_pending());
+			assert_eq!(requests.get(), 2);
+			assert!(archive.read().contains(&first.hash()));
+			for oldest in [second.hash(), third.hash()] {
+				reply.try_send(Some(FinalizedRing { covered: 3, roots: vec![root] })).unwrap();
+				assert!(futures::poll!(&mut run).is_pending());
+				finalize();
+				assert!(futures::poll!(&mut run).is_pending());
+				assert!(!archive.read().contains(&first.hash()));
+				assert!(archive.read().contains(&oldest));
+			}
+			assert!(!archive.read().contains(&second.hash()));
+			assert_eq!(requests.get(), 3);
+		});
 	}
 
 	#[test]
@@ -787,10 +947,10 @@ mod tests {
 		let second = Hash::repeat_byte(2);
 		worker.archive.write().import_block(first, Hash::zero(), 1, vec![], None)?;
 		worker.archive.write().import_block(second, first, 2, vec![], None)?;
-		assert!(worker.retain(second));
+		assert!(worker.retain(second, crate::tests::EMPTY_RING));
 		assert!(worker.archive.read().contains(&first));
 		worker.archive_pruning = 0;
-		assert!(worker.retain(second));
+		assert!(worker.retain(second, crate::tests::EMPTY_RING));
 		assert!(!worker.archive.read().contains(&first));
 		Ok(())
 	}
@@ -819,7 +979,7 @@ mod tests {
 		archive.write().import_block(best, finalized, 2, vec![], None).unwrap();
 		client.acks.lock().insert(best, [(lane, MessagePosition(5))].into());
 
-		assert!(worker.retain(finalized));
+		assert!(worker.retain(finalized, crate::tests::EMPTY_RING));
 		let request = messages(stream, 0, root, u32::MAX);
 		assert_eq!(
 			crate::tests::payloads_of(archive.read().serve_messages(&request, u32::MAX).unwrap())
@@ -828,7 +988,7 @@ mod tests {
 		);
 
 		client.acks.lock().insert(finalized, [(lane, MessagePosition(2))].into());
-		assert!(worker.retain(finalized));
+		assert!(worker.retain(finalized, crate::tests::EMPTY_RING));
 		assert_eq!(
 			archive.read().serve_messages(&request, u32::MAX),
 			Err(FetchError::OutsideHorizon { lowest: MessagePosition(2) })

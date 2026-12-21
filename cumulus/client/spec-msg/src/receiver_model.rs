@@ -458,7 +458,12 @@ impl World {
 			self.peers
 				.archive
 				.write()
-				.retain(self.blocks[n].hash, Some(&BTreeMap::new()), u64::MAX)
+				.retain(
+					self.blocks[n].hash,
+					Some(&BTreeMap::new()),
+					u64::MAX,
+					crate::tests::EMPTY_RING,
+				)
 				.unwrap();
 		}
 		let last = self.unfinalized.iter().take_while(|b| b.root_block <= self.relay_final).count();

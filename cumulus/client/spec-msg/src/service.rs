@@ -27,14 +27,14 @@
 use crate::{
 	fetch::Transport,
 	receiver::{ChainView, Receiver, SourceWants},
-	relay::{answered_newest_included_provides, relay_has_api},
+	relay::{answered_newest_included_provides, recent_provides, relay_has_api},
 	LOG_TARGET,
 };
 use cumulus_client_collator::service::{SpecMsgInputs, SpecMsgProvider};
 use cumulus_primitives_core::{CumulusDigestItem, ParaId};
 use cumulus_primitives_spec_messaging::{ConsumptionRecord, StreamsRoot};
 use cumulus_primitives_spec_messaging_protocol::{MessagingInherentData, SpecMsgApi};
-use cumulus_relay_chain_interface::{call_runtime_api, PHash, RelayChainInterface};
+use cumulus_relay_chain_interface::{PHash, RelayChainInterface};
 use futures::{select, stream::FuturesUnordered, Stream, StreamExt};
 use sc_client_api::BlockchainEvents;
 use sp_api::{ApiExt, ProvideRuntimeApi};
@@ -126,9 +126,7 @@ where
 	}
 
 	async fn recent_provides(&self, at: PHash, source: ParaId) -> Result<Vec<StreamsRoot>, String> {
-		call_runtime_api(&*self.relay, "ParachainHost_recent_provides", at, source)
-			.await
-			.map_err(|e| format!("recent provides for {source:?} at {at:?}: {e}"))
+		recent_provides(&*self.relay, at, source).await
 	}
 }
 
@@ -1048,7 +1046,16 @@ mod tests {
 		drop(warm);
 
 		// The oldest eligible root now has an ACK head past the sealed endpoint.
-		source.archive.write().retain(u64::from(retry), None, crate::ARCHIVE_PRUNING)?;
+		let ring = crate::relay::FinalizedRing {
+			covered: u64::from(retry),
+			roots: roots[usize::from(retry - WINDOW)..].to_vec(),
+		};
+		source.archive.write().retain(
+			u64::from(retry),
+			None,
+			crate::ARCHIVE_PRUNING,
+			Some(&ring),
+		)?;
 		let newest = roots[usize::from(retry - 1)];
 		let cold = fresh();
 		let replay = unfinalized_imports(

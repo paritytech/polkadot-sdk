@@ -116,6 +116,8 @@ where
 			backend.clone(),
 			archive.clone(),
 			config.archive_pruning,
+			para_id,
+			relay_chain_interface.clone(),
 		),
 	);
 	spawner.spawn(
