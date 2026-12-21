@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797862029327,
+  "lastUpdate": 1797878072519,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "polkadotdom@gmail.com",
-            "name": "polka.dom",
-            "username": "PolkadotDom"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bd1eba23a95b244a58d3a1924205d76fd14412f1",
-          "message": "Add block provider to core-fellowship (#6978)\n\nFollowing #3617, core fellowship and related code is to be made async\nbacking friendly. This PR adds the block number provider config\nparameter to pallet-core-fellowship.\n\nIn addition it\n- Adds the migration code for those teams who want to transition and\nneed it\n- Applies the migration on Westend\n- Shuffles some pre-existing core-fellowship migration code for\nergonomics\n- Adds a bound to the BlockNumberProvider sp_runtime trait\n- Fixes a couple spelling & syntax issues\n\nTODO:\nOnce Westend is updated I will write the migration for polkadot\ncollectives.\n\nNotes:\n@xlc This will be my first migration and overall first PR with a bit\nmore frame complexity, so please review carefully!\nI've tested the migration for Westend using try-runtime. Unsure what the\nstandard process is outside of that if any.\nAlso, the migration assumes consistent block times for westend and\nwestend collectives, which is not the case, but I imagine this is not so\nmuch a concern and will largely be ameliorated when writing for polkadot\ncollectives. Lastly, not confident in the runtime spec_version bump,\nthat was a bit opaque to me, if you want to take a look.\n\n@gupnik [Tracking\nlist](https://github.com/paritytech/polkadot-sdk/issues/3268#issuecomment-2339828175)\n\n---------\n\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-07-06T09:00:15Z",
-          "tree_id": "fefbd0cf1d9bde7399f17eaf9fd26547688279ed",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bd1eba23a95b244a58d3a1924205d76fd14412f1"
-        },
-        "date": 1783335935955,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010190995693333302,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007643130640000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023627397233333337,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14235159296,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.009905012713333307,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940",
+          "message": "pallet-ranked-collective: let VoteWeight depend on the poll's class (#14246)\n\n## Summary\n\n`Config::VoteWeight` currently only sees the voter's rank relative to\nthe poll's minimum rank (`Convert<Rank, Votes>`). This adds a way for\nthe vote-weight scheme to also depend on the poll's class, which is\nneeded for cases where some poll classes should use flat\n(one-member-one-vote) weighting while others keep the usual\nrank-weighted schemes.\n\n- `Config::VoteWeight` now requires `VoteWeightOfClass<ClassOf<Self,\nI>>` instead of `Convert<Rank, Votes>`.\n- A blanket impl (`impl<Class, T: Convert<Rank, Votes>>\nVoteWeightOfClass<Class> for T`) means every existing `Convert`\nimplementor - `Unit`, `Linear`, `Geometric`, or any custom one - keeps\nsatisfying the new bound automatically. No runtime using this pallet\nneeds to change anything.\n- A class-dependent scheme (e.g. flat voting on some classes) should be\nimplemented in the runtime.\n\nChecked every existing `Config` impl in the repo (collectives-westend's\nambassador/fellowship/secretary, rococo's fellowship, kitchensink, and\nthe core-fellowship/salary integration test mocks) - they all use\n`Linear` or `Geometric` directly, so all compile unchanged against the\nnew bound.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Bastian Köcher <info@kchr.de>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-21T16:49:32Z",
+          "tree_id": "31c2b1a1675e49936bdc20e4eb608c8784f70f18",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940"
+        },
+        "date": 1797878026609,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009898927579999975,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007671016600000001,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024064878779999996,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14802512914000007,
             "unit": "seconds"
           }
         ]
