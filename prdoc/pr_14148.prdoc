@@ -20,4 +20,4 @@ crates:
   - name: xcm-procedural
     bump: minor
   - name: staging-xcm
-    bump: patch
+    bump: minor
