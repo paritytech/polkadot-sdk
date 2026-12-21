@@ -707,6 +707,23 @@ fn vote_weight_converters_do_not_overflow_at_max_rank() {
 }
 
 #[test]
+fn vote_weight_converters_still_implement_vote_weight_of_class() {
+	// Any existing `Convert<Rank, Votes>` keeps working as a `VoteWeightOfClass` via the
+	// blanket impl, ignoring the class entirely.
+	for class in [0, 1, Class::MAX] {
+		assert_eq!(<Unit as VoteWeightOfClass<Class>>::vote_weight(&class, 4), Unit::convert(4));
+		assert_eq!(
+			<Linear as VoteWeightOfClass<Class>>::vote_weight(&class, 4),
+			Linear::convert(4)
+		);
+		assert_eq!(
+			<Geometric as VoteWeightOfClass<Class>>::vote_weight(&class, 4),
+			Geometric::convert(4)
+		);
+	}
+}
+
+#[test]
 fn tally_approval_does_not_overflow() {
 	// `ayes` and `nays` accrue saturatingly, so their sum can exceed `Votes`.
 	let tally: TallyOf<Test> = Tally::from_parts(1, Votes::MAX, Votes::MAX);

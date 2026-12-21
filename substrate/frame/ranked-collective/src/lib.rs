@@ -33,7 +33,8 @@
 //!
 //! Two `Config` trait items control these "rank privileges": `MinRankOfClass` and `VoteWeight`.
 //! The first controls which ranks are allowed to vote on a particular class of poll. The second
-//! controls the weight of a vote given the voter's rank compared to the minimum rank of the poll.
+//! controls the weight of a vote given the voter's rank compared to the minimum rank of the poll,
+//! and may also vary by the poll's class (see [`VoteWeightOfClass`]).
 //!
 //! An origin control, `EnsureRank`, ensures that the origin is a member of the collective of at
 //! least a particular rank.
@@ -262,6 +263,20 @@ impl Convert<Rank, Votes> for Geometric {
 	}
 }
 
+/// How many votes a member gets on a poll of a given class, `rank_delta` ranks above the
+/// minimum required to vote on it.
+pub trait VoteWeightOfClass<Class> {
+	/// Return the number of votes a member `rank_delta` ranks above the poll's minimum gets on a
+	/// poll of `class`.
+	fn vote_weight(class: &Class, rank_delta: Rank) -> Votes;
+}
+
+impl<Class, T: Convert<Rank, Votes>> VoteWeightOfClass<Class> for T {
+	fn vote_weight(_: &Class, rank_delta: Rank) -> Votes {
+		T::convert(rank_delta)
+	}
+}
+
 /// Trait for getting the maximum number of voters for a given poll class.
 pub trait GetMaxVoters {
 	/// Poll class type.
@@ -455,7 +470,7 @@ pub mod pallet {
 		///
 		/// Rank_delta is defined as the number of ranks above the minimum required to take part
 		/// in the poll.
-		type VoteWeight: Convert<Rank, Votes>;
+		type VoteWeight: VoteWeightOfClass<ClassOf<Self, I>>;
 
 		/// The maximum number of members for a given rank in the collective.
 		///
@@ -661,8 +676,8 @@ pub mod pallet {
 								Some(Nay(votes)) => tally.nays.saturating_reduce(votes),
 								None => pays = Pays::No,
 							}
-							let min_rank = T::MinRankOfClass::convert(class);
-							let votes = Self::rank_to_votes(record.rank, min_rank)?;
+							let min_rank = T::MinRankOfClass::convert(class.clone());
+							let votes = Self::rank_to_votes(record.rank, min_rank, class)?;
 							let vote = VoteRecord::from((aye, votes));
 							match aye {
 								true => {
@@ -765,9 +780,13 @@ pub mod pallet {
 			Members::<T, I>::get(who).ok_or(Error::<T, I>::NotMember.into())
 		}
 
-		fn rank_to_votes(rank: Rank, min: Rank) -> Result<Votes, DispatchError> {
+		fn rank_to_votes(
+			rank: Rank,
+			min: Rank,
+			class: ClassOf<T, I>,
+		) -> Result<Votes, DispatchError> {
 			let excess = rank.checked_sub(min).ok_or(Error::<T, I>::RankTooLow)?;
-			Ok(T::VoteWeight::convert(excess))
+			Ok(T::VoteWeight::vote_weight(&class, excess))
 		}
 
 		fn remove_from_rank(who: &T::AccountId, rank: Rank) -> DispatchResult {
