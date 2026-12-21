@@ -3015,49 +3015,6 @@ fn proxy_type_superset_relation_matches_call_filters() {
 	}
 }
 
-/// Regression test for <https://github.com/paritytech/polkadot-sdk/issues/12724>.
-///
-/// `NonTransfer` used to claim `Governance` as a subset while denying the `Treasury`,
-/// `ConvictionVoting`, `Referenda` and `Whitelist` calls that `Governance` admits, which let a
-/// `NonTransfer` proxy add a `Governance` proxy and widen its own permissions.
-#[test]
-fn non_transfer_proxy_is_not_a_superset_of_governance() {
-	use asset_hub_westend_runtime::ProxyType;
-	use frame_support::traits::InstanceFilter;
-
-	// `NonTransfer` denies every governance call family that `Governance` admits, except `Utility`.
-	for call in [
-		RuntimeCall::Treasury(pallet_treasury::Call::void_spend { index: 0 }),
-		RuntimeCall::ConvictionVoting(pallet_conviction_voting::Call::remove_vote {
-			class: None,
-			index: 0,
-		}),
-		RuntimeCall::Referenda(pallet_referenda::Call::refund_decision_deposit { index: 0 }),
-		RuntimeCall::Whitelist(pallet_whitelist::Call::remove_whitelisted_call {
-			call_hash: Default::default(),
-		}),
-	] {
-		assert!(ProxyType::Governance.filter(&call), "Governance must admit {call:?}");
-		assert!(!ProxyType::NonTransfer.filter(&call), "NonTransfer must deny {call:?}");
-	}
-
-	// So it must not declare itself a superset of it. This is what stops a `NonTransfer` proxy
-	// from granting itself a `Governance` proxy: `pallet_proxy` gates `add_proxy`/`remove_proxy`
-	// on `is_superset` before it ever consults `filter`, which by itself does not deny `Proxy`
-	// calls.
-	assert!(!ProxyType::NonTransfer.is_superset(&ProxyType::Governance));
-
-	// The other declared `NonTransfer` subsets are unaffected.
-	for subset in [
-		ProxyType::Collator,
-		ProxyType::Staking,
-		ProxyType::NominationPools,
-		ProxyType::StakingOperator,
-	] {
-		assert!(ProxyType::NonTransfer.is_superset(&subset));
-	}
-}
-
 /// A location usable as an asset id for the `xcm::v5::Location`-keyed pallets.
 fn some_asset_location() -> xcm::v5::Location {
 	xcm::v5::Location::new(1, [xcm::v5::Junction::Parachain(1000)])

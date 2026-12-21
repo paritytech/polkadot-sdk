@@ -962,7 +962,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				RuntimeCall::Session(..) |
 				RuntimeCall::Grandpa(..) |
 				RuntimeCall::Utility(..) |
-				RuntimeCall::Identity(..) |
+				// Specifically omitting the entire Identity pallet, which lives on People
 				RuntimeCall::Vesting(pallet_vesting::Call::vest{..}) |
 				RuntimeCall::Vesting(pallet_vesting::Call::vest_other{..}) |
 				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`
@@ -994,7 +994,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility(..)
 			),
 			ProxyType::CancelProxy => {
-				matches!(c, RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }))
+				matches!(
+					c,
+					RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
+						RuntimeCall::Utility { .. } |
+						RuntimeCall::Multisig { .. }
+				)
 			},
 			ProxyType::Auction => matches!(
 				c,
@@ -1019,11 +1024,15 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
-			// `Auction` and `ParaRegistration` admit `Registrar` calls, and `SudoBalances` admits
-			// `Sudo` calls, which `NonTransfer` omits.
+			// `NonTransfer` omits the `Registrar` calls that `Auction` and `ParaRegistration`
+			// admit, the `Sudo` calls that `SudoBalances` admits and the `Identity` calls that
+			// `IdentityJudgement` admits.
 			(
 				ProxyType::NonTransfer,
-				ProxyType::Auction | ProxyType::ParaRegistration | ProxyType::SudoBalances,
+				ProxyType::Auction |
+				ProxyType::ParaRegistration |
+				ProxyType::SudoBalances |
+				ProxyType::IdentityJudgement,
 			) => false,
 			(ProxyType::NonTransfer, _) => true,
 			_ => false,

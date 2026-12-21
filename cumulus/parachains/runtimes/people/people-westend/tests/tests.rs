@@ -370,9 +370,11 @@ fn staking_operator_proxy_manages_session_keys_only() {
 		delay: 0,
 	})));
 
-	// AND only `Any` and `NonTransfer`, which admit every call it admits, are its supersets
+	// AND only `Any`, `NonTransfer` and `Staking`, which admit every call it admits, are its
+	// supersets
 	assert!(ProxyType::Any.is_superset(&operator));
 	assert!(ProxyType::NonTransfer.is_superset(&operator));
+	assert!(ProxyType::Staking.is_superset(&operator));
 	assert!(!ProxyType::Collator.is_superset(&operator));
 	assert!(!operator.is_superset(&ProxyType::NonTransfer));
 }

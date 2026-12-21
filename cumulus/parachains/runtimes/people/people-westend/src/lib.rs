@@ -614,6 +614,10 @@ pub enum ProxyType {
 	/// Contains `Session` (set_keys, purge_keys) and `Utility` batching calls (batch,
 	/// batch_all, force_batch).
 	StakingOperator,
+	/// Validator stash proxy. Can do what `StakingOperator` does, and add or remove
+	/// `StakingOperator` proxies.
+	// Last, so that the variants before it keep their encoding.
+	Staking,
 }
 impl Default for ProxyType {
 	fn default() -> Self {
@@ -657,9 +661,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					) | RuntimeCall::Identity(pallet_identity::Call::set_username_for { .. }) |
 					RuntimeCall::Identity(pallet_identity::Call::accept_username { .. }) |
 					RuntimeCall::Identity(pallet_identity::Call::remove_expired_approval { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::set_primary_username { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::unbind_username { .. }) |
-					RuntimeCall::Identity(pallet_identity::Call::remove_username { .. })
+					RuntimeCall::Identity(pallet_identity::Call::set_primary_username { .. })
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -687,6 +689,19 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
+			ProxyType::Staking => {
+				ProxyType::StakingOperator.filter(c) ||
+					matches!(
+						c,
+						RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						}) | RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						})
+					)
+			},
 			ProxyType::StakingOperator => matches!(
 				c,
 				RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
@@ -706,7 +721,8 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Identity, ProxyType::IdentityJudgement) => true,
 			(ProxyType::NonTransfer, ProxyType::IdentityJudgement) => true,
 			(ProxyType::NonTransfer, ProxyType::Collator) => true,
-			(ProxyType::NonTransfer, ProxyType::StakingOperator) => true,
+			(ProxyType::NonTransfer, ProxyType::Staking | ProxyType::StakingOperator) => true,
+			(ProxyType::Staking, ProxyType::StakingOperator) => true,
 			_ => false,
 		}
 	}
@@ -737,7 +753,7 @@ impl pallet_proxy::Config for Runtime {
 	type CallHasher = BlakeTwo256;
 	type AnnouncementDepositBase = AnnouncementDepositBase;
 	type AnnouncementDepositFactor = AnnouncementDepositFactor;
-	type BlockNumberProvider = frame_system::Pallet<Runtime>;
+	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 }
 
 impl pallet_utility::Config for Runtime {

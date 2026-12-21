@@ -859,6 +859,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::NonTransfer => matches!(
 				c,
 				RuntimeCall::System(..) |
+				RuntimeCall::Scheduler(..) |
 				RuntimeCall::Timestamp(..) |
 				RuntimeCall::CollatorSelection(..) |
 				RuntimeCall::Indices(pallet_indices::Call::claim { .. }) |
@@ -872,7 +873,11 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				RuntimeCall::Session(..) |
 				RuntimeCall::VoterList(..) |
 				RuntimeCall::NominationPools(..) |
-				// Specifically omitting the governance pallets, Scheduler and Treasury
+				RuntimeCall::Treasury(..) |
+				RuntimeCall::MultiAssetBounties(..) |
+				RuntimeCall::ConvictionVoting(..) |
+				RuntimeCall::Referenda(..) |
+				RuntimeCall::Whitelist(..) |
 				RuntimeCall::Vesting(pallet_vesting::Call::vest { .. }) |
 				RuntimeCall::Vesting(pallet_vesting::Call::vest_other { .. }) |
 				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`
@@ -972,6 +977,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				c,
 				RuntimeCall::Treasury(..) |
 					RuntimeCall::Utility(..) |
+					RuntimeCall::MultiAssetBounties(..) |
 					RuntimeCall::ConvictionVoting(..) |
 					RuntimeCall::Referenda(..) |
 					RuntimeCall::Whitelist(..)
@@ -1023,15 +1029,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Assets, ProxyType::AssetOwner) => true,
 			(ProxyType::Assets, ProxyType::AssetManager) => true,
 			(ProxyType::Staking, ProxyType::StakingOperator) => true,
-			// NOTE: `Governance` is deliberately *not* listed here. `NonTransfer` denies the
-			// `Treasury`, `ConvictionVoting`, `Referenda` and `Whitelist` calls that `Governance`
-			// admits, so it is not a superset of it. Claiming otherwise would let a `NonTransfer`
-			// proxy grant itself a `Governance` proxy and widen its own permissions, since
-			// `pallet_proxy` authorizes `add_proxy`/`remove_proxy` through `is_superset`.
+			// Only list proxy types whose calls are all allowed by `NonTransfer`.
 			(
 				ProxyType::NonTransfer,
 				ProxyType::CancelProxy |
 				ProxyType::Collator |
+				ProxyType::Governance |
 				ProxyType::Staking |
 				ProxyType::NominationPools |
 				ProxyType::StakingOperator,

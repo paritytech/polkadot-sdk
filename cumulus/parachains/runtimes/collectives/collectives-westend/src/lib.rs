@@ -368,9 +368,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::AmbassadorReferenda(_) |
 					RuntimeCall::AmbassadorContent(_) |
 					RuntimeCall::AmbassadorCore(_) |
-					RuntimeCall::AmbassadorSalary(own_salary_call!()) |
-					RuntimeCall::SecretaryCollective(_) |
-					RuntimeCall::SecretarySalary(own_salary_call!())
+					RuntimeCall::AmbassadorSalary(own_salary_call!())
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -397,7 +395,6 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::FellowshipReferenda { .. } |
 					RuntimeCall::FellowshipCore { .. } |
 					RuntimeCall::FellowshipSalary(own_salary_call!()) |
-					RuntimeCall::FellowshipTreasury { .. } |
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
@@ -432,8 +429,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				ProxyType::Collator |
 				ProxyType::Alliance |
 				ProxyType::Fellowship |
-				ProxyType::Ambassador |
-				ProxyType::Secretary,
+				ProxyType::Ambassador,
 			) => true,
 			_ => false,
 		}
