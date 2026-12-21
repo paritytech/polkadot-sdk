@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797861294844,
+  "lastUpdate": 1797876894638,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -164051,6 +164051,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2705998130,
             "range": "± 23396852",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940",
+          "message": "pallet-ranked-collective: let VoteWeight depend on the poll's class (#14246)\n\n## Summary\n\n`Config::VoteWeight` currently only sees the voter's rank relative to\nthe poll's minimum rank (`Convert<Rank, Votes>`). This adds a way for\nthe vote-weight scheme to also depend on the poll's class, which is\nneeded for cases where some poll classes should use flat\n(one-member-one-vote) weighting while others keep the usual\nrank-weighted schemes.\n\n- `Config::VoteWeight` now requires `VoteWeightOfClass<ClassOf<Self,\nI>>` instead of `Convert<Rank, Votes>`.\n- A blanket impl (`impl<Class, T: Convert<Rank, Votes>>\nVoteWeightOfClass<Class> for T`) means every existing `Convert`\nimplementor - `Unit`, `Linear`, `Geometric`, or any custom one - keeps\nsatisfying the new bound automatically. No runtime using this pallet\nneeds to change anything.\n- A class-dependent scheme (e.g. flat voting on some classes) should be\nimplemented in the runtime.\n\nChecked every existing `Config` impl in the repo (collectives-westend's\nambassador/fellowship/secretary, rococo's fellowship, kitchensink, and\nthe core-fellowship/salary integration test mocks) - they all use\n`Linear` or `Geometric` directly, so all compile unchanged against the\nnew bound.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Bastian Köcher <info@kchr.de>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-21T16:49:32Z",
+          "tree_id": "31c2b1a1675e49936bdc20e4eb608c8784f70f18",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940"
+        },
+        "date": 1797876854674,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19430498,
+            "range": "± 254994",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20068946,
+            "range": "± 143205",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21386838,
+            "range": "± 100037",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25377054,
+            "range": "± 141008",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 56097282,
+            "range": "± 439721",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 310134510,
+            "range": "± 2415725",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2261810049,
+            "range": "± 38210374",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 16675897,
+            "range": "± 118114",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 16747749,
+            "range": "± 36901",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17377808,
+            "range": "± 117343",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 21939383,
+            "range": "± 64480",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 57855457,
+            "range": "± 423732",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 333431632,
+            "range": "± 1808034",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2598560613,
+            "range": "± 24452383",
             "unit": "ns/iter"
           }
         ]
