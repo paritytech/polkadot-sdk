@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797783525344,
+  "lastUpdate": 1797854080926,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "OmarAbdulla7@hotmail.com",
-            "name": "Omar",
-            "username": "0xOmarA"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "b018f456e08863df9e2d0742e577ebbc29f0fb24",
-          "message": "[pallet-revive] Version Trivial Runtime API Functions (#12447)\n\n# Description\n\nThis PR versions all of the runtime API functions in pallet-revive which\nhave a trivial interface and therefore doesn't require us to add a lot\nof new wire types or move too many things around. Any runtime API\nfunction which required a complex wire type to be defined for it is\nintentionally not versioned in this PR.\n\nThe following checklist shows all of the runtime API functions we have\nin pallet-revive. The checked-off functions are the ones which have been\nversioned in this PR (plus the `trace_block` function which was\nversioned in #12244).\n\n- [ ] `eth_block`\n- [x] `eth_block_hash`\n- [x] `eth_receipt_data`\n- [x] `balance`\n- [x] `block_author`\n- [x] `block_gas_limit`\n- [x] `max_extrinsic_weight_in_gas`\n- [x] `gas_price`\n- [x] `nonce`\n- [x] `address`\n- [ ] `eth_transact`\n- [ ] `eth_transact_with_config`\n- [ ] `eth_estimate_gas`\n- [x] `eth_pre_dispatch_weight`\n- [ ] `call`\n- [ ] `instantiate`\n- [x] `upload_code`\n- [x] `get_storage_var_key`\n- [x] `get_storage`\n- [x] `trace_block`\n- [x] `trace_tx`\n- [ ] `trace_call`\n- [ ] `trace_call_with_config`\n- [x] `runtime_pallets_address`\n- [x] `code`\n- [x] `account_id`\n- [x] `new_balance_with_dust`\n\nMost notably is that all of the functions which make use of\n`GenericTransaction` or of `Block` have not been versioned yet. This is\nplanned in an upcoming PR.\n\nAlso, this PR adds a `GUIDE.md` file into the `pallet-revive-types`\ncrate which serves as a guide on how versioning can be done. This file\nwas written such that it can be consumed by us or by agents to do all of\nthe mechanical work needed to version any runtime API function. It\ncurrently contains a guide on how to version an unversioned runtime API\nfunction and I'm planning on adding a section on updating a versioned\nruntime API function in the future.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-01T17:09:47Z",
-          "tree_id": "e71c7e4a2c4b59da14f58ef78e17bb81128041f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b018f456e08863df9e2d0742e577ebbc29f0fb24"
-        },
-        "date": 1782932783107,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 128.08800000000002,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.038619280512,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08303399045199988,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.09435372852199995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8e921661df31469380f2ac0142452c2bdad5425d",
+          "message": "`asset-test-utils`: buy unlimited weight in the native teleport test (#14390)\n\n`teleports_for_native_asset_works` sends its `BuyExecution` with a\nhard-coded limit, `Limited(Weight::from_parts(3035310000, 65536))`. A\nruntime whose message weighs more than that fails the test at the\nbarrier.\n\nUse `Unlimited`, as the other tests in this file already do. The barrier\nthen sets the limit to the message's own weight, so the test follows the\nweights of the runtime under test.\n\nThis is needed as a patch release of `asset-test-utils` on `stable2612`:\nboth Fellowship Asset Hubs fail the test after their stable2612 re-bench\n(polkadot-fellows/runtimes#1439).\n\n## Testing\n\n- The test passes on Asset Hub Westend, Asset Hub Rococo, Bridge Hub\nWestend, and Bridge Hub Rococo.\n- With this change applied to `asset-test-utils` 47.0.0, both Fellowship\nAsset Hubs pass their runtime tests at the head of\npolkadot-fellows/runtimes#1439.",
+          "timestamp": "2026-12-21T09:57:54Z",
+          "tree_id": "5baed8300b99ce2f436680fa82cd41cd652244f3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8e921661df31469380f2ac0142452c2bdad5425d"
+        },
+        "date": 1797854031288,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.126,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03874428127599999,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.086999525956,
             "unit": "seconds"
           }
         ]
