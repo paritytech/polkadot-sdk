@@ -142,26 +142,8 @@ where
 				retry_leaves = false;
 				if !info.best_number.is_zero() {
 					refresh = self.finalize(info.finalized_hash, ring.take());
-					retry_leaves |= !refresh;
-					if let Some(import) = pending_import.take() {
-						if self.follow(import.hash).is_err() {
-							pending_import = Some(import);
-							retry_leaves = true;
-						}
-					}
-					match self.chain.leaves() {
-						Ok(leaves) => {
-							for hash in leaves {
-								if self.follow(hash).is_err() {
-									retry_leaves = true;
-								}
-							}
-						},
-						Err(e) => {
-							log::warn!(target: LOG_TARGET, "Cannot enumerate archive heads: {e}");
-							retry_leaves = true;
-						},
-					}
+					let failed = self.follow_heads(&mut pending_import);
+					retry_leaves = failed || !refresh;
 				}
 			}
 			if refresh {
@@ -179,25 +161,41 @@ where
 			}
 			select! {
 				view = pending => ring = view,
-				import = imports.next() => match import {
-					Some(import) => {
-						if self.follow(import.hash).is_err() {
-							// Keep the first failed import's pin until a retry succeeds.
-							pending_import.get_or_insert(import);
-							retry_leaves = true;
-						}
-					},
-					None => return,
+				import = imports.next() => {
+					let Some(import) = import else { return };
+					if self.follow(import.hash).is_err() {
+						// Keep the first failed import's pin until a retry succeeds.
+						pending_import.get_or_insert(import);
+						retry_leaves = true;
+					}
 				},
-				finalized = finality.next() => match finalized {
-					Some(notification) => {
-						refresh = self.finalize(notification.hash, ring.take());
-						retry_leaves |= !refresh;
-					},
-					None => return,
+				finalized = finality.next() => {
+					let Some(notification) = finalized else { return };
+					refresh = self.finalize(notification.hash, ring.take());
+					retry_leaves |= !refresh;
 				},
 			}
 		}
+	}
+
+	/// Follow the failed import, if any, and every leaf. Returns whether any of them failed.
+	fn follow_heads(
+		&mut self,
+		pending_import: &mut Option<sc_client_api::BlockImportNotification<Block>>,
+	) -> bool {
+		*pending_import = pending_import.take().filter(|import| self.follow(import.hash).is_err());
+		let leaves = match self.chain.leaves() {
+			Ok(leaves) => leaves,
+			Err(e) => {
+				log::warn!(target: LOG_TARGET, "Cannot enumerate archive heads: {e}");
+				return true;
+			},
+		};
+		let mut failed = pending_import.is_some();
+		for hash in leaves {
+			failed |= self.follow(hash).is_err();
+		}
+		failed
 	}
 
 	fn has_api(&self, hash: Block::Hash) -> Result<bool, sp_api::ApiError> {
@@ -239,17 +237,14 @@ where
 				break;
 			}
 			hash = *header.parent_hash();
-			if let Some(finalized) = checkpoint {
-				match self.has_api(hash) {
-					Ok(true) => {},
-					Ok(false) => break,
-					Err(e) if state_unavailable(&e) => {
-						// Seeding establishes an anchor. Restart the walk against that boundary.
-						if !self.seed(finalized) {
-							return Err(ImportError::Retry);
-						}
-						return self.follow(target);
+			let stop = match checkpoint {
+				Some(finalized) => match self.has_api(hash) {
+					Ok(has_api) => !has_api,
+					// Seeding establishes an anchor. Restart the walk against that boundary.
+					Err(e) if state_unavailable(&e) && self.seed(finalized) => {
+						return self.follow(target)
 					},
+					Err(e) if state_unavailable(&e) => return Err(ImportError::Retry),
 					Err(e) => {
 						log::warn!(
 							target: LOG_TARGET,
@@ -258,13 +253,16 @@ where
 						);
 						return Err(ImportError::Retry);
 					},
-				}
-			} else if self.archive.read().has_boundary(&hash).map_err(|_| ImportError::Retry)? ||
-				(anchor.is_none() &&
-					self.archive
-						.read()
-						.is_origin_parent(&hash, (*header.number()).saturated_into()))
-			{
+				},
+				None => {
+					self.archive.read().has_boundary(&hash).map_err(|_| ImportError::Retry)? ||
+						(anchor.is_none() &&
+							self.archive
+								.read()
+								.is_origin_parent(&hash, (*header.number()).saturated_into()))
+				},
+			};
+			if stop {
 				break;
 			}
 		}

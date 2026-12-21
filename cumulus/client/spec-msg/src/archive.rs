@@ -1062,12 +1062,11 @@ where
 				let root = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?.root;
 				match root {
 					Some(root) if ring.roots.contains(&root) => pins.push((root, at)),
-					_ => {
-						if let Some(root) = root {
-							removed.entry(root.0).or_default().push(at);
-						}
+					Some(root) => {
+						removed.entry(root.0).or_default().push(at);
 						batch.delete.push(state_key(&at));
 					},
+					None => batch.delete.push(state_key(&at)),
 				}
 			}
 			oldest += 1;
