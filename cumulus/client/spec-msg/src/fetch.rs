@@ -162,20 +162,17 @@ pub async fn fetch<T: Transport + ?Sized>(
 		};
 		let response =
 			match FetchResponse::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &bytes[..]) {
-				Ok(response) => response,
-				_ => {
+				Ok(Ok(response)) => response,
+				Ok(Err(e)) => {
+					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} refused: {e:?}");
+					refusals.push((peer, e));
+					continue;
+				},
+				Err(_) => {
 					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
 					continue;
 				},
 			};
-		let response = match response {
-			Ok(response) => response,
-			Err(e) => {
-				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} refused: {e:?}");
-				refusals.push((peer, e));
-				continue;
-			},
-		};
 		let verified = match stored {
 			Some(stored) => verify_channel_messages(request, &response, stored),
 			None => verify_messages(request, &response),
