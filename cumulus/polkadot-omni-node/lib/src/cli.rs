@@ -378,9 +378,9 @@ pub struct Cli<Config: CliConfig> {
 	#[arg(long)]
 	pub enable_spec_msg: bool,
 
-	/// How many blocks behind the finalized one to keep spec-msg roots and register history for.
-	/// The default is also the minimum. Channel messages are not affected: they stay until a
-	/// finalized acknowledgement covers them.
+	/// Minimum number of blocks of spec-msg roots and register history to keep behind finality.
+	/// Older roots in the finalized relay window can require more disk. Channel messages
+	/// stay until a finalized acknowledgement covers them.
 	#[arg(
 		long,
 		value_name = "BLOCKS",

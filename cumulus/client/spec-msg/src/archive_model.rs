@@ -22,7 +22,7 @@
 //! must stay servable:
 //! - a channel from its finalized watermark up;
 //! - any other stream from its head under the oldest kept root, with the frontier before it;
-//! - the roots of kept blocks, and the root the oldest kept block points at.
+//! - roots referenced by the block window or still in the finalized relay window.
 //!
 //! After every step it serves head, range and proofs-only reads under every root it ever saw,
 //! verifies each response, and compares the store's keys with exactly what retention may keep.
@@ -144,6 +144,7 @@ struct Sim {
 	finalized: u64,
 	/// The oldest block retention keeps, once it ran.
 	oldest: Option<u64>,
+	pinned: BTreeSet<u64>,
 	floors: BTreeMap<StreamId, u64>,
 	/// Roots of blocks a reorg abandoned.
 	abandoned: Vec<StreamsRoot>,
@@ -191,6 +192,7 @@ impl Sim {
 			next_hash: 1000,
 			finalized: 0,
 			oldest: None,
+			pinned: BTreeSet::new(),
 			floors: BTreeMap::new(),
 			abandoned: Vec::new(),
 			side: Vec::new(),
@@ -209,7 +211,11 @@ impl Sim {
 	fn kept(&self, n: u64) -> bool {
 		match self.oldest {
 			None => true,
-			Some(oldest) => n >= oldest || self.chain[oldest as usize].state_at == Some(n),
+			Some(oldest) => {
+				n >= oldest ||
+					self.pinned.contains(&n) ||
+					self.chain[oldest as usize].state_at == Some(n)
+			},
 		}
 	}
 
@@ -307,8 +313,19 @@ impl Sim {
 				if *to == 0 || *to < self.finalized || *to > self.tip() {
 					return Ok(false);
 				}
+				// A small relay window exercises both eviction orders in the same trace.
+				let recent: Vec<_> =
+					(1..=*to).rev().filter(|&n| self.chain[n as usize].served).take(8).collect();
+				let ring = crate::relay::FinalizedRing {
+					covered: *to,
+					roots: recent
+						.iter()
+						.rev()
+						.filter_map(|&n| self.chain[n as usize].recomputed)
+						.collect(),
+				};
 				self.archive
-					.retain(self.chain[*to as usize].hash, Some(marks), *keep)
+					.retain(self.chain[*to as usize].hash, Some(marks), *keep, Some(&ring))
 					.map_err(|e| format!("[apply] retain at #{to}: {e:?}"))?;
 				self.side.retain(|side| {
 					if side.common >= *to {
@@ -320,7 +337,11 @@ impl Sim {
 				self.finalized = *to;
 				let oldest = self.oldest.unwrap_or(1).max(to.saturating_sub(*keep));
 				self.oldest = Some(oldest);
-				let first_kept = &self.chain[oldest as usize];
+				let inherited = self.chain[oldest as usize].state_at;
+				self.pinned =
+					recent.into_iter().filter(|&n| n < oldest && Some(n) != inherited).collect();
+				let earliest = self.pinned.first().copied().unwrap_or(oldest);
+				let first_kept = &self.chain[earliest as usize];
 				for (stream, count) in &self.chain[*to as usize].counts {
 					let target = if is_channel(stream) {
 						marks.get(stream).copied().unwrap_or(0).min(*count)
@@ -344,6 +365,7 @@ impl Sim {
 		let mut full = BTreeSet::new();
 		full.extend(self.chain.last().unwrap().state_at);
 		full.extend(self.chain[self.finalized as usize].state_at);
+		full.extend(self.pinned.first().copied());
 		full.extend(self.oldest.and_then(|o| self.chain[o as usize].state_at));
 		let live: BTreeSet<_> = self
 			.chain
@@ -533,7 +555,10 @@ impl Sim {
 			return Err(format!("[keys] expected is_empty() to return {empty}"));
 		}
 		let first = self.oldest.unwrap_or(1);
-		let mut states = BTreeSet::new();
+		let mut states = self.pinned.clone();
+		if !states.is_empty() {
+			want.insert(key(b'P', &[]));
+		}
 		for n in first..=tip {
 			let block = &self.chain[n as usize];
 			want.insert(key(b'b', &[&block.hash.encode()]));

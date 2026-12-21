@@ -27,9 +27,10 @@ doc:
     for what the runtime consumed. Discovery requires litep2p, an embedded relay chain node
     and distinct chain-spec `protocolId` values for peer chains.
 
-    By default, the archive keeps roots and register history for the latest finalized block
-    and up to 45,000 blocks behind it. Use `--spec-msg-archive-pruning <BLOCKS>` to keep more.
-    Increasing the window uses more disk space and cannot restore pruned history.
+    The archive keeps roots and register history for the latest finalized block and at
+    least 45,000 blocks behind it. Use `--spec-msg-archive-pruning <BLOCKS>` to keep more.
+    Older roots in the finalized relay window and delays reading that window can increase
+    disk use. Increasing the block window cannot restore pruned history.
 
     Nodes expose `parachain_spec_msg_*` Prometheus metrics for message delivery and
     `parachain_spec_msg_discovery_*` metrics for peer discovery. Delivery means the receiver

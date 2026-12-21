@@ -24,6 +24,7 @@
 use crate::{
 	metrics::{DeliveryMetrics, Metrics},
 	mmr_size,
+	relay::FinalizedRing,
 	store::{ArchiveStore, Batch},
 	LOG_TARGET,
 };
@@ -153,6 +154,11 @@ fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
 
 fn head_key() -> Vec<u8> {
 	key(b'h', &[])
+}
+
+// Finalized snapshots outside the block window, oldest first.
+fn pins_key() -> Vec<u8> {
+	key(b'P', &[])
 }
 
 fn boundary_key<H: Encode>(hash: &H) -> Vec<u8> {
@@ -568,7 +574,9 @@ where
 
 	/// Discard the old block and fork indexes in the same write as the new finalized checkpoint.
 	fn discard_block_indexes(&self, batch: &mut Batch) -> Result<(), ArchiveError> {
-		let mut states = Vec::new();
+		let pins: Vec<(StreamsRoot, H)> = self.load(&pins_key())?.unwrap_or_default();
+		let mut states: Vec<_> = pins.into_iter().map(|(_, hash)| (hash, false)).collect();
+		batch.delete.push(pins_key());
 		let parent = match self.head()?.ok_or(ArchiveError::UnknownBlock)? {
 			Head::Finalized { tip: anchor, oldest } => {
 				for number in oldest..=anchor.number {
@@ -980,19 +988,31 @@ where
 		})
 	}
 
-	/// Apply retention at `finalized`: drop all but the last `keep_blocks` boundaries behind it
-	/// with their roots, except the root the oldest kept boundary still points at; prune each
-	/// channel below its watermark (none: keep all); keep every other stream from its head at the
-	/// oldest kept boundary. `watermarks` must be read at `finalized`. A channel missing from it
-	/// is closed: it keeps what is stored and needs no more backfill.
+	pub(crate) fn needs_ring(&self, keep_blocks: u64) -> Result<bool, ArchiveError> {
+		let Some(Head::Finalized { tip, oldest }) = self.head()? else { return Ok(false) };
+		Ok(tip.number.saturating_sub(oldest) > keep_blocks ||
+			self.store.try_get(&pins_key()).map_err(ArchiveError::Store)?.is_some())
+	}
+
+	/// Limit catch-up after a relay outage to one window of boundary deletions per pass.
+	pub(crate) fn catch_up_window(&self, finalized: H, keep: u64) -> Result<u64, ArchiveError> {
+		let Some(Head::Finalized { oldest, .. }) = self.head()? else { return Ok(keep) };
+		let top = self.boundary(&finalized).ok_or(ArchiveError::UnknownBlock)?.number;
+		Ok(keep.max(top.saturating_sub(oldest).saturating_sub(keep.max(1))))
+	}
+
+	/// Promote finalized blocks and prune channels using watermarks read at `finalized`.
+	/// Only a covering relay view permits expiring blocks and ACK history. Retain the ACK
+	/// head under the oldest snapshot in either the block window or the finalized ring.
 	pub fn retain(
 		&mut self,
 		finalized: H,
 		watermarks: Option<&BTreeMap<StreamId, u64>>,
 		keep_blocks: u64,
+		ring: Option<&FinalizedRing>,
 	) -> Result<(), ArchiveError> {
 		let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-		self.retain_at(finalized, watermarks, keep_blocks, now)
+		self.retain_at(finalized, watermarks, keep_blocks, ring, now)
 	}
 
 	pub(crate) fn retain_at(
@@ -1000,6 +1020,7 @@ where
 		finalized: H,
 		watermarks: Option<&BTreeMap<StreamId, u64>>,
 		keep_blocks: u64,
+		ring: Option<&FinalizedRing>,
 		now: u64,
 	) -> Result<(), ArchiveError> {
 		let anchor = self.anchor()?;
@@ -1025,42 +1046,9 @@ where
 		for (h, b) in path.into_iter().rev() {
 			self.promote(h, b)?;
 		}
-		let canonical = |number| {
-			let hash = self.canon(number).ok_or(ArchiveError::UnknownBlock)?;
-			Ok((hash, self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?))
-		};
-		// Read after the promotions above, which move the tip.
-		let Some(Head::Finalized { tip, mut oldest }) = self.head()? else {
-			return Err(ArchiveError::UnknownBlock);
-		};
-		let (mut hash, mut boundary) = canonical(oldest)?;
 		let mut batch = Batch::default();
-		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
-
-		// Oldest first.
-		while top.saturating_sub(oldest) > keep_blocks {
-			let next = canonical(oldest + 1)?;
-			batch.delete.extend([boundary_key(&hash), canon_key(oldest)]);
-			// An idle next block still needs this state and root.
-			if let Some(at) = boundary.state_at.filter(|at| next.1.state_at != Some(*at)) {
-				if let Some(root) = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?.root {
-					removed.entry(root.0).or_default().push(at);
-				}
-				batch.delete.push(state_key(&at));
-			}
-			oldest += 1;
-			(hash, boundary) = next;
-		}
-		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
-		self.remove_occurrences(&mut batch, removed)?;
-
-		if let Some(at) = boundary.state_at {
-			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
-			for (stream, state) in state.streams {
-				if let StreamId::Ack { .. } = stream {
-					self.raise_floor(&mut batch, &stream, state.leaf_count.saturating_sub(1))?;
-				}
-			}
+		if let Some(ring) = ring {
+			self.prune(&mut batch, keep_blocks, ring)?;
 		}
 		let at_finalized = self.state_at(&finalized).ok_or(ArchiveError::UnknownBlock)?;
 		if let Some(delivery) = &mut self.delivery {
@@ -1087,6 +1075,78 @@ where
 			}
 		}
 		self.store.commit(batch).map_err(ArchiveError::Store)
+	}
+
+	fn prune(
+		&self,
+		batch: &mut Batch,
+		keep: u64,
+		ring: &FinalizedRing,
+	) -> Result<(), ArchiveError> {
+		let Some(Head::Finalized { tip, mut oldest }) = self.head()? else {
+			return Err(ArchiveError::UnknownBlock);
+		};
+		let target = oldest.max(tip.number.saturating_sub(keep));
+		// After a restart the relay may still be syncing behind our archive.
+		if ring.covered < target {
+			return Ok(());
+		}
+		let canonical = |number| {
+			let hash = self.canon(number).ok_or(ArchiveError::UnknownBlock)?;
+			Ok((hash, self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?))
+		};
+		let (mut hash, mut boundary) = canonical(oldest)?;
+		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
+		let mut pins: Vec<(StreamsRoot, H)> = self.load(&pins_key())?.unwrap_or_default();
+		let previous = pins.len();
+		pins.retain(|(root, at)| {
+			if ring.roots.contains(root) {
+				return true;
+			}
+			removed.entry(root.0).or_default().push(*at);
+			batch.delete.push(state_key(at));
+			false
+		});
+		while oldest < target {
+			let next = canonical(oldest + 1)?;
+			batch.delete.extend([boundary_key(&hash), canon_key(oldest)]);
+			// Only the last boundary referring to a snapshot can retire it.
+			if let Some(at) = boundary.state_at.filter(|at| next.1.state_at != Some(*at)) {
+				let root = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?.root;
+				match root {
+					Some(root)
+						if ring.roots.contains(&root) && !pins.iter().any(|(r, _)| r == &root) =>
+					{
+						pins.push((root, at))
+					},
+					_ => {
+						if let Some(root) = root {
+							removed.entry(root.0).or_default().push(at);
+						}
+						batch.delete.push(state_key(&at));
+					},
+				}
+			}
+			oldest += 1;
+			(hash, boundary) = next;
+		}
+		if !pins.is_empty() {
+			batch.insert.push((pins_key(), pins.encode()));
+		} else if previous > 0 {
+			batch.delete.push(pins_key());
+		}
+		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
+		self.remove_occurrences(batch, removed)?;
+
+		if let Some(at) = pins.first().map(|(_, at)| *at).or(boundary.state_at) {
+			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
+			for (stream, state) in state.streams {
+				if let StreamId::Ack { .. } = stream {
+					self.raise_floor(batch, &stream, state.leaf_count.saturating_sub(1))?;
+				}
+			}
+		}
+		Ok(())
 	}
 
 	/// Drop `stream`'s payloads below `target`, and its nodes below `target` except the peaks

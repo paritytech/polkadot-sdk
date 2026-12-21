@@ -6,7 +6,8 @@ use crate::{
 	fetch::{fetch_with_metrics, RequestError},
 	metrics::FetchKind,
 	tests::{
-		ack, channel, frontier_at, import, messages, ArchiveTransport, Model, TestArchive, TestPeer,
+		ack, channel, frontier_at, import, messages, ArchiveTransport, Model, TestArchive,
+		TestPeer, EMPTY_RING,
 	},
 	ArchiveError, Budget, MemoryStore, Metrics, Receiver, SourceWants, Transport,
 };
@@ -79,7 +80,7 @@ fn archive(store: Arc<MemoryStore>, metrics: Metrics) -> TestArchive {
 		.import_block(0, 0, 0, Vec::new(), None)
 		.expect("an empty archive accepts genesis; qed");
 	archive
-		.retain_at(0, None, u64::MAX, 50)
+		.retain_at(0, None, u64::MAX, EMPTY_RING, 50)
 		.expect("finalized block is archived; qed");
 	archive
 }
@@ -100,7 +101,7 @@ fn delivery_counts_only_data_once_across_channels_and_pruning() {
 	);
 	assert_eq!(sample(&registry, "messages_sent_total", &[("recipient", "2001")]), None);
 	archive
-		.retain_at(1, None, u64::MAX, 100)
+		.retain_at(1, None, u64::MAX, EMPTY_RING, 100)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 3, 0, 3);
 	assert_eq!(
@@ -110,18 +111,18 @@ fn delivery_counts_only_data_once_across_channels_and_pruning() {
 
 	// Close and the first Data are confirmed. Retention deletes their payloads afterwards.
 	archive
-		.retain(1, Some(&BTreeMap::from([(a, 2), (b, 0)])), u64::MAX)
+		.retain(1, Some(&BTreeMap::from([(a, 2), (b, 0)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	delivery(&registry, 3, 1, 2);
 	for up_to in [2, 1, 2] {
 		archive
-			.retain_at(1, Some(&BTreeMap::from([(a, up_to), (b, 0)])), u64::MAX, 120)
+			.retain_at(1, Some(&BTreeMap::from([(a, up_to), (b, 0)])), u64::MAX, EMPTY_RING, 120)
 			.expect("finalized block is archived; qed");
 		delivery(&registry, 3, 1, 2);
 	}
 	// A watermark past the head is clamped; no synthetic messages enter the numerator.
 	archive
-		.retain(1, Some(&BTreeMap::from([(a, 99), (b, 1)])), u64::MAX)
+		.retain(1, Some(&BTreeMap::from([(a, 99), (b, 1)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	delivery(&registry, 3, 3, 0);
 	assert_eq!(
@@ -140,17 +141,17 @@ fn retiring_a_lane_releases_pending_messages_without_confirming_them() {
 	let oldest = || sample(&registry, "oldest_pending_timestamp_seconds", &[("recipient", "2001")]);
 	import(&mut archive, &mut model, 1, vec![(a, vec![data(1)])]);
 	archive
-		.retain_at(1, Some(&BTreeMap::from([(a, 0)])), u64::MAX, 100)
+		.retain_at(1, Some(&BTreeMap::from([(a, 0)])), u64::MAX, EMPTY_RING, 100)
 		.expect("finalized block is archived; qed");
 	import(&mut archive, &mut model, 2, vec![(b, vec![data(2)])]);
 	archive
-		.retain_at(2, None, u64::MAX, 110)
+		.retain_at(2, None, u64::MAX, EMPTY_RING, 110)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 2, 0, 2);
 	assert_eq!(oldest(), Some(100.0));
 
 	archive
-		.retain_at(2, Some(&BTreeMap::from([(b, 0)])), u64::MAX, 120)
+		.retain_at(2, Some(&BTreeMap::from([(b, 0)])), u64::MAX, EMPTY_RING, 120)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 2, 0, 1);
 	assert_eq!(oldest(), Some(110.0));
@@ -158,7 +159,7 @@ fn retiring_a_lane_releases_pending_messages_without_confirming_them() {
 		.import_block(3, 2, 3, vec![], None)
 		.expect("idle block extends the tip; qed");
 	archive
-		.retain(3, Some(&BTreeMap::new()), u64::MAX)
+		.retain(3, Some(&BTreeMap::new()), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	delivery(&registry, 2, 0, 0);
 	assert_eq!(oldest(), Some(0.0));
@@ -172,7 +173,7 @@ fn unfinalized_forks_and_repeated_or_skipped_notifications_do_not_inflate_delive
 	let mut model = Model::default();
 	import(&mut archive, &mut model, 1, vec![(a, vec![data(1)])]);
 	archive
-		.retain_at(1, None, u64::MAX, 100)
+		.retain_at(1, None, u64::MAX, EMPTY_RING, 100)
 		.expect("finalized block is archived; qed");
 	let at_fork = model.clone();
 	import(&mut archive, &mut model, 2, vec![(a, vec![data(2), data(3)])]);
@@ -187,7 +188,7 @@ fn unfinalized_forks_and_repeated_or_skipped_notifications_do_not_inflate_delive
 	}
 	// Finality jumps over block 12; all of its data still counts once.
 	archive
-		.retain_at(13, Some(&BTreeMap::from([(a, 2)])), u64::MAX, 150)
+		.retain_at(13, Some(&BTreeMap::from([(a, 2)])), u64::MAX, EMPTY_RING, 150)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 3, 2, 1);
 	assert_eq!(
@@ -195,13 +196,13 @@ fn unfinalized_forks_and_repeated_or_skipped_notifications_do_not_inflate_delive
 		Some(150.0),
 	);
 	archive
-		.retain_at(13, Some(&BTreeMap::from([(a, 2)])), u64::MAX, 160)
+		.retain_at(13, Some(&BTreeMap::from([(a, 2)])), u64::MAX, EMPTY_RING, 160)
 		.expect("finalized block is archived; qed");
 	archive
-		.retain_at(1, None, u64::MAX, 170)
+		.retain_at(1, None, u64::MAX, EMPTY_RING, 170)
 		.expect("finalized block is archived; qed");
 	archive
-		.retain_at(13, Some(&BTreeMap::from([(a, 3)])), u64::MAX, 180)
+		.retain_at(13, Some(&BTreeMap::from([(a, 3)])), u64::MAX, EMPTY_RING, 180)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 3, 3, 0);
 }
@@ -215,7 +216,7 @@ fn restart_restores_backlog_without_counting_old_sends_or_confirmations() {
 	let mut first = archive(store.clone(), first_metrics);
 	import(&mut first, &mut model, 1, vec![(a, vec![data(1), data(2)])]);
 	first
-		.retain(1, Some(&BTreeMap::from([(a, 1)])), u64::MAX)
+		.retain(1, Some(&BTreeMap::from([(a, 1)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	drop(first);
 
@@ -225,7 +226,7 @@ fn restart_restores_backlog_without_counting_old_sends_or_confirmations() {
 	// A stalled sender may never send again: its old backlog must remain visible on its own.
 	for now in [200, 205] {
 		restarted
-			.retain_at(1, None, u64::MAX, now)
+			.retain_at(1, None, u64::MAX, EMPTY_RING, now)
 			.expect("finalized block is archived; qed");
 		delivery(&registry, 0, 0, 1);
 	}
@@ -235,11 +236,11 @@ fn restart_restores_backlog_without_counting_old_sends_or_confirmations() {
 	);
 	import(&mut restarted, &mut model, 2, vec![(a, vec![data(3), data(4)])]);
 	restarted
-		.retain_at(2, Some(&BTreeMap::from([(a, 1)])), u64::MAX, 210)
+		.retain_at(2, Some(&BTreeMap::from([(a, 1)])), u64::MAX, EMPTY_RING, 210)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 2, 0, 3);
 	restarted
-		.retain(2, Some(&BTreeMap::from([(a, 3)])), u64::MAX)
+		.retain(2, Some(&BTreeMap::from([(a, 3)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	// The old pending message is excluded from both counters, even when confirmed now.
 	delivery(&registry, 2, 1, 1);
@@ -261,20 +262,20 @@ fn confirmed_seeded_history_does_not_require_backfill_for_pending_gauges() {
 		.seed(10, 9, 10, vec![(a, frontier_at(&old, old.len()))], None)
 		.expect("valid peaks seed an empty archive; qed");
 	archive
-		.retain_at(10, None, u64::MAX, 100)
+		.retain_at(10, None, u64::MAX, EMPTY_RING, 100)
 		.expect("finalized block is archived; qed");
 	for metric in ["messages_pending", "oldest_pending_timestamp_seconds"] {
 		assert_eq!(sample(&registry, metric, &[("recipient", "2001")]), None);
 	}
 	import(&mut archive, &mut model, 11, vec![(a, vec![data(3)])]);
 	archive
-		.retain_at(11, Some(&BTreeMap::from([(a, 2)])), u64::MAX, 110)
+		.retain_at(11, Some(&BTreeMap::from([(a, 2)])), u64::MAX, EMPTY_RING, 110)
 		.expect("finalized block is archived; qed");
 	delivery(&registry, 1, 0, 1);
 	// The finalized acknowledgement covers the entire seeded prefix.
 	assert_eq!(archive.backfill_range(&a), 2..2);
 	archive
-		.retain(11, Some(&BTreeMap::from([(a, 3)])), u64::MAX)
+		.retain(11, Some(&BTreeMap::from([(a, 3)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	delivery(&registry, 1, 1, 0);
 }
@@ -293,7 +294,7 @@ fn backfilled_startup_backlog_updates_gauges_but_not_counters() {
 		.seed(10, 9, 10, vec![(a, frontier_at(&old, old.len()))], None)
 		.expect("valid peaks seed an empty archive; qed");
 	archive
-		.retain_at(10, None, u64::MAX, 100)
+		.retain_at(10, None, u64::MAX, EMPTY_RING, 100)
 		.expect("finalized block is archived; qed");
 	import(
 		&mut archive,
@@ -303,7 +304,7 @@ fn backfilled_startup_backlog_updates_gauges_but_not_counters() {
 	);
 	let marks = BTreeMap::from([(a, 1), (b, 0), (c, 0)]);
 	archive
-		.retain_at(11, Some(&marks), u64::MAX, 110)
+		.retain_at(11, Some(&marks), u64::MAX, EMPTY_RING, 110)
 		.expect("finalized block is archived; qed");
 	assert_eq!(sample(&registry, "messages_sent_total", &[("recipient", "2001")]), Some(2.0));
 	assert_eq!(sample(&registry, "messages_confirmed_total", &[("recipient", "2001")]), Some(0.0));
@@ -317,7 +318,7 @@ fn backfilled_startup_backlog_updates_gauges_but_not_counters() {
 		.expect("backfill reproduces the seed's peaks; qed");
 	for now in [120, 130] {
 		archive
-			.retain_at(11, Some(&marks), u64::MAX, now)
+			.retain_at(11, Some(&marks), u64::MAX, EMPTY_RING, now)
 			.expect("finalized block is archived; qed");
 		delivery(&registry, 2, 0, 3);
 	}
@@ -326,7 +327,7 @@ fn backfilled_startup_backlog_updates_gauges_but_not_counters() {
 		Some(100.0),
 	);
 	archive
-		.retain(11, Some(&BTreeMap::from([(a, 3), (b, 1), (c, 1)])), u64::MAX)
+		.retain(11, Some(&BTreeMap::from([(a, 3), (b, 1), (c, 1)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	delivery(&registry, 2, 2, 0);
 }
@@ -344,12 +345,12 @@ fn delivery_resumes_after_backfill_without_recounting_sends() -> Result<(), Arch
 		1,
 		vec![(a, leaves[..1].to_vec()), (b, vec![data(4)])],
 	);
-	archive.retain_at(1, Some(&marks), u64::MAX, 100)?;
+	archive.retain_at(1, Some(&marks), u64::MAX, EMPTY_RING, 100)?;
 	delivery(&registry, 1, 0, 1);
 
 	let frontiers = vec![(a, frontier_at(&leaves, 3)), (b, frontier_at(&[data(4)], 1))];
 	archive.seed(10, 9, 10, frontiers, None)?;
-	archive.retain_at(10, Some(&marks), u64::MAX, 110)?;
+	archive.retain_at(10, Some(&marks), u64::MAX, EMPTY_RING, 110)?;
 	assert_eq!(sample(&registry, "messages_pending", &[("recipient", "2002")]), Some(1.0));
 	assert_eq!(sample(&registry, "messages_sent_total", &[("recipient", "2001")]), Some(1.0));
 	for metric in ["messages_pending", "oldest_pending_timestamp_seconds"] {
@@ -358,7 +359,7 @@ fn delivery_resumes_after_backfill_without_recounting_sends() -> Result<(), Arch
 
 	archive.backfill(a, &MmrFrontier::new(), &leaves)?;
 	for now in [120, 130] {
-		archive.retain_at(10, Some(&marks), u64::MAX, now)?;
+		archive.retain_at(10, Some(&marks), u64::MAX, EMPTY_RING, now)?;
 		delivery(&registry, 3, 0, 3);
 	}
 	assert_eq!(
@@ -377,16 +378,16 @@ fn unknown_variants_are_ignored_in_startup_backlog_and_new_sends() {
 		let mut model = Model::default();
 		import(&mut archive, &mut model, 1, vec![(stream, vec![unknown.clone(), data(1)])]);
 		archive
-			.retain_at(1, None, u64::MAX, 100)
+			.retain_at(1, None, u64::MAX, EMPTY_RING, 100)
 			.expect("finalized block is archived; qed");
 		delivery(&registry, 0, 0, 1);
 		import(&mut archive, &mut model, 2, vec![(stream, vec![data(2), unknown, data(3)])]);
 		archive
-			.retain_at(2, None, u64::MAX, 110)
+			.retain_at(2, None, u64::MAX, EMPTY_RING, 110)
 			.expect("finalized block is archived; qed");
 		delivery(&registry, 2, 0, 3);
 		archive
-			.retain(2, Some(&BTreeMap::from([(stream, 5)])), u64::MAX)
+			.retain(2, Some(&BTreeMap::from([(stream, 5)])), u64::MAX, EMPTY_RING)
 			.expect("retention succeeds; qed");
 		delivery(&registry, 2, 2, 0);
 	}
@@ -467,13 +468,13 @@ fn withdrawn_delivery_metrics_do_not_prevent_retention() {
 	let mut model = Model::default();
 	import(&mut archive, &mut model, 1, vec![(stream, vec![data(1)])]);
 	archive
-		.retain(1, Some(&BTreeMap::from([(stream, 0)])), u64::MAX)
+		.retain(1, Some(&BTreeMap::from([(stream, 0)])), u64::MAX, EMPTY_RING)
 		.expect("retention succeeds; qed");
 	delivery(&registry, 1, 0, 1);
 	for (hash, payload) in [(2, vec![0]), (3, data(2))] {
 		import(&mut archive, &mut model, hash, vec![(stream, vec![payload])]);
 		archive
-			.retain(hash, Some(&BTreeMap::from([(stream, hash)])), u64::MAX)
+			.retain(hash, Some(&BTreeMap::from([(stream, hash)])), u64::MAX, EMPTY_RING)
 			.expect("incomplete metrics must not block retention; qed");
 		no_delivery(&registry);
 		let request = messages(stream, hash - 1, model.send(&[]), 100);
@@ -673,7 +674,7 @@ fn receiver_fetch_and_finalized_sender_watermark_update_their_nodes_metrics() {
 		vec![(channel(2001), vec![data(1), ChannelMessage::Close.encode()])],
 	);
 	sender
-		.retain_at(1, None, u64::MAX, 100)
+		.retain_at(1, None, u64::MAX, EMPTY_RING, 100)
 		.expect("finalized block is archived; qed");
 	let (receiver_registry, receiver_metrics) = metrics();
 	let peer = |archive| (PeerId::random(), TestPeer { archive: Arc::new(archive), tamper: false });
@@ -698,7 +699,7 @@ fn receiver_fetch_and_finalized_sender_watermark_update_their_nodes_metrics() {
 	// Fetching alone has not confirmed sender delivery.
 	delivery(&sender_registry, 1, 0, 1);
 	sender
-		.retain(1, Some(&BTreeMap::from([(channel(2001), 2)])), u64::MAX)
+		.retain(1, Some(&BTreeMap::from([(channel(2001), 2)])), u64::MAX, EMPTY_RING)
 		.expect("finalized watermark advances retention; qed");
 	delivery(&sender_registry, 1, 1, 0);
 }
