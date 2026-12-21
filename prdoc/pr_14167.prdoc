@@ -22,10 +22,14 @@ doc:
     from the upgrade block.
 - audience: Node Operator
   description: |-
-    Use `--enable-spec-msg` to archive and serve outbound messages. Collators also discover
-    source peers through the relay chain and parachain DHTs, fetch messages and attach proofs
-    for what the runtime consumed. Discovery requires litep2p, an embedded relay chain node
-    and distinct chain-spec `protocolId` values for peer chains.
+    Before opening or accepting a lane, configure every collator on both chains, including
+    backups, to run with `--enable-spec-msg`. Without it, an Aura V3 collator cannot attach
+    the proofs needed to resubmit a block that consumed messages or ACKs.
+
+    The flag enables nodes to archive and serve outbound messages. Collators also fetch
+    messages and ACKs from peers discovered through the relay chain and parachain DHTs.
+    Discovery requires litep2p, an embedded relay chain node and distinct chain-spec
+    `protocolId` values for peer chains.
 
     The archive keeps roots and register history for the latest finalized block and at
     least 45,000 blocks behind it. Use `--spec-msg-archive-pruning <BLOCKS>` to keep more.
