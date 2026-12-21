@@ -1902,8 +1902,6 @@ impl pallet_assets::Config<Instance1> for Runtime {
 	type BenchmarkHelper = ();
 }
 
-// The holds on the assets of `Assets`, which the Individuality pallets need. See `Holder` of
-// `Assets`.
 impl pallet_assets_holder::Config<Instance1> for Runtime {
 	type RuntimeHoldReason = RuntimeHoldReason;
 	type RuntimeEvent = RuntimeEvent;
