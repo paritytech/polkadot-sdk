@@ -206,7 +206,7 @@ pub fn validate_block(
 	let mut ext = TestExternalities::default();
 	let mut ext_ext = ext.ext();
 
-	let heap_pages = HeapAllocStrategy::Static { extra_pages: 2048 };
+	let heap_pages = HeapAllocStrategy::Static { extra_pages: 8192 };
 	let executor = WasmExecutor::<(
 		sp_io::SubstrateHostFunctions,
 		cumulus_primitives_proof_size_hostfunction::storage_proof_size::HostFunctions,
@@ -246,8 +246,7 @@ fn get_keystore() -> sp_keystore::KeystorePtr {
 ///
 /// Assumes that the authorities of the test runtime are present in the keyring.
 pub fn seal_block(mut block: Block, client: &Client) -> Block {
-	let parachain_slot =
-		find_pre_digest::<Block, <AuraId as AppCrypto>::Signature>(&block.header).unwrap();
+	let parachain_slot = find_pre_digest::<Block>(&block.header).unwrap();
 	let parent_hash = block.header.parent_hash;
 	let authorities = client.runtime_api().authorities(parent_hash).unwrap();
 	let expected_author = slot_author::<<AuraId as AppCrypto>::Pair>(parachain_slot, &authorities)

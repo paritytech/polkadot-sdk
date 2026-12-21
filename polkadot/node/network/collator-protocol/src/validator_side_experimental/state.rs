@@ -30,11 +30,14 @@ use crate::{
 	LOG_TARGET,
 };
 use fatality::Split;
-use futures::stream::FusedStream;
+use futures::{channel::oneshot, stream::FusedStream};
 use polkadot_node_network_protocol::{peer_set::CollationVersion, OurView, PeerId};
 use polkadot_node_primitives::{SignedFullStatement, Statement};
 use polkadot_node_subsystem::{
-	messages::{CandidateBackingMessage, IfDisconnected, NetworkBridgeTxMessage},
+	messages::{
+		CandidateBackingMessage, IfDisconnected, KnownOutputHeads, NetworkBridgeTxMessage,
+		ProspectiveParachainsMessage,
+	},
 	CollatorProtocolSenderTrait,
 };
 use polkadot_node_subsystem_util::{request_session_index_for_child, runtime::recv_runtime};
@@ -278,10 +281,37 @@ impl<B: Backend> State<B> {
 			advertisement_log,
 		);
 
-		// V4 has no `Declare`: a peer's first advertisement carries its para and binds it.
-		// Until then a V4 peer holds a reserved slot on every scheduled para; binding here
-		// releases the slots it held on all the other paras.
 		if let Some(para_id) = advertised_para_id {
+			if entries.is_empty() {
+				gum::debug!(
+					target: LOG_TARGET,
+					?scheduling_parent,
+					?peer_id,
+					?para_id,
+					"Received an empty segment advertisement",
+				);
+				self.metrics.on_advertisement_rejected_malformed_segment(&para_id);
+				return;
+			}
+			// A zero-len cycle is impossible for an honest block.
+			if entries.iter().any(|prospective_candidate| {
+				Some(prospective_candidate.parent_head_data_hash()) ==
+					prospective_candidate.output_head_data_hash()
+			}) {
+				gum::debug!(
+					target: LOG_TARGET,
+					?scheduling_parent,
+					?peer_id,
+					?para_id,
+					"Received a segment advertisement with a zero-length cycle",
+				);
+				self.metrics.on_advertisement_rejected_malformed_segment(&para_id);
+				return;
+			}
+
+			// V4 has no `Declare`: a peer's first advertisement carries its para and binds it.
+			// Until then a V4 peer holds a reserved slot on every scheduled para; binding here
+			// releases the slots it held on all the other paras.
 			if !self.peer_manager.declared(sender, peer_id, para_id).await {
 				self.collation_manager.remove_peer(&peer_id);
 				return;
@@ -346,6 +376,9 @@ impl<B: Backend> State<B> {
 					},
 					AdvertisementError::SchedulingParentNotValid => {
 						self.metrics.on_advertisement_rejected_scheduling_parent_invalid(para_id)
+					},
+					AdvertisementError::MixedClaimShapes => {
+						self.metrics.on_advertisement_rejected_mixed_claim_shapes(para_id)
 					},
 				}
 				gum::debug!(
@@ -543,7 +576,7 @@ impl<B: Backend> State<B> {
 			"Collation seconded",
 		);
 
-		let (peer_id, unblocked_collations) = self
+		let (peer_id, unblocked_collation) = self
 			.collation_manager
 			.note_seconded(
 				sender,
@@ -598,23 +631,62 @@ impl<B: Backend> State<B> {
 			},
 		}
 
-		if !unblocked_collations.is_empty() {
+		if let Some(unblocked_collation) = unblocked_collation {
 			gum::debug!(
 				target: LOG_TARGET,
 				?scheduling_parent,
 				?candidate_hash,
 				?para_id,
-				"Seconded candidate unblocked {} collations",
-				unblocked_collations.len(),
+				"Seconded candidate unblocked a collation",
 			);
 
-			self.try_second_unblocked_collations(sender, unblocked_collations).await;
+			self.try_second_unblocked_collation(sender, unblocked_collation).await;
 		}
+	}
+
+	pub fn mark_replan(&mut self) {
+		self.collation_manager.mark_replan()
+	}
+
+	#[cfg(test)]
+	pub fn take_replan(&mut self) -> bool {
+		self.collation_manager.take_replan()
+	}
+
+	/// Runs a planner pass if a launch-enabling mutation happened since the last one.
+	/// Outer `None`: no pass ran. Inner value: the pass's fetch-delay, as before.
+	pub async fn maybe_replan<Sender: CollatorProtocolSenderTrait>(
+		&mut self,
+		sender: &mut Sender,
+	) -> Option<Option<Duration>> {
+		if !self.collation_manager.take_replan() {
+			return None;
+		}
+		let paras: Vec<ParaId> = self.collation_manager.assignments().into_iter().collect();
+		if paras.is_empty() {
+			return None;
+		}
+		let (tx, rx) = oneshot::channel();
+		sender
+			.send_message(ProspectiveParachainsMessage::GetKnownOutputHeads(paras, tx))
+			.await;
+		let pp_known = match rx.await {
+			Ok(known) => known,
+			Err(_) => {
+				gum::warn!(
+					target: LOG_TARGET,
+					"GetKnownOutputHeads responder dropped; skipping planner pass",
+				);
+				return None;
+			},
+		};
+		Some(self.try_launch_new_fetch_requests(sender, &pp_known).await)
 	}
 
 	pub async fn try_launch_new_fetch_requests<Sender: CollatorProtocolSenderTrait>(
 		&mut self,
 		sender: &mut Sender,
+		pp_known: &KnownOutputHeads,
 	) -> Option<Duration> {
 		let _timer = self.metrics.time_handler(TimedHandler::LaunchFetchRequests);
 
@@ -633,6 +705,7 @@ impl<B: Backend> State<B> {
 		let (requests, maybe_delay) = self.collation_manager.try_make_new_fetch_requests(
 			connected_rep_query_fn,
 			max_reps,
+			pp_known,
 			create_timer_fn,
 		);
 
@@ -655,78 +728,76 @@ impl<B: Backend> State<B> {
 		maybe_delay
 	}
 
-	async fn try_second_unblocked_collations<Sender: CollatorProtocolSenderTrait>(
+	async fn try_second_unblocked_collation<Sender: CollatorProtocolSenderTrait>(
 		&mut self,
 		sender: &mut Sender,
-		unblocked_collations: Vec<CanSecond>,
+		can_second_unblocked: CanSecond,
 	) {
-		for can_second_unblocked in unblocked_collations {
-			match can_second_unblocked {
-				CanSecond::Yes(candidate_receipt, pov, pvd) => {
-					let candidate_hash = candidate_receipt.hash();
-					let para_id = candidate_receipt.descriptor.para_id();
-					let scheduling_parent = candidate_receipt.descriptor().scheduling_parent();
+		match can_second_unblocked {
+			CanSecond::Yes(candidate_receipt, pov, pvd) => {
+				let candidate_hash = candidate_receipt.hash();
+				let para_id = candidate_receipt.descriptor.para_id();
+				let scheduling_parent = candidate_receipt.descriptor().scheduling_parent();
 
-					sender
-						.send_message(CandidateBackingMessage::Second {
-							scheduling_parent,
-							candidate: candidate_receipt,
-							pvd,
-							pov,
-						})
+				sender
+					.send_message(CandidateBackingMessage::Second {
+						scheduling_parent,
+						candidate: candidate_receipt,
+						pvd,
+						pov,
+					})
+					.await;
+
+				self.metrics.on_collation_seconded(&para_id);
+
+				gum::debug!(
+					target: LOG_TARGET,
+					?scheduling_parent,
+					?candidate_hash,
+					?para_id,
+					"Started seconding unblocked collation"
+				);
+			},
+			CanSecond::No(maybe_slash, reject_info) => {
+				gum::debug!(
+					target: LOG_TARGET,
+					scheduling_parent = ?reject_info.scheduling_parent,
+					maybe_candidate_hash = ?reject_info.maybe_candidate_hash,
+					para_id = ?reject_info.para_id,
+					"Cannot second unblocked collation"
+				);
+
+				if let Some(slash) = maybe_slash {
+					self.metrics.on_slash_failed_fetch(&reject_info.para_id);
+					self.peer_manager
+						.slash_reputation(&reject_info.peer_id, &reject_info.para_id, slash)
 						.await;
+				}
 
-					self.metrics.on_collation_seconded(&para_id);
+				self.collation_manager.release_slot(
+					&reject_info.scheduling_parent,
+					reject_info.para_id,
+					reject_info.maybe_candidate_hash.as_ref(),
+					reject_info.maybe_output_head_hash,
+				);
+			},
+			CanSecond::BlockedOnParent(parent, reject_info) => {
+				gum::warn!(
+					target: LOG_TARGET,
+					scheduling_parent = ?reject_info.scheduling_parent,
+					maybe_candidate_hash = ?reject_info.maybe_candidate_hash,
+					?parent,
+					para_id = ?reject_info.para_id,
+					"Cannot second unblocked collation even though its parent was just seconded"
+				);
 
-					gum::debug!(
-						target: LOG_TARGET,
-						?scheduling_parent,
-						?candidate_hash,
-						?para_id,
-						"Started seconding unblocked collation"
-					);
-				},
-				CanSecond::No(maybe_slash, reject_info) => {
-					gum::debug!(
-						target: LOG_TARGET,
-						scheduling_parent = ?reject_info.scheduling_parent,
-						maybe_candidate_hash = ?reject_info.maybe_candidate_hash,
-						para_id = ?reject_info.para_id,
-						"Cannot second unblocked collation"
-					);
-
-					if let Some(slash) = maybe_slash {
-						self.metrics.on_slash_failed_fetch(&reject_info.para_id);
-						self.peer_manager
-							.slash_reputation(&reject_info.peer_id, &reject_info.para_id, slash)
-							.await;
-					}
-
-					self.collation_manager.release_slot(
-						&reject_info.scheduling_parent,
-						reject_info.para_id,
-						reject_info.maybe_candidate_hash.as_ref(),
-						reject_info.maybe_output_head_hash,
-					);
-				},
-				CanSecond::BlockedOnParent(parent, reject_info) => {
-					gum::warn!(
-						target: LOG_TARGET,
-						scheduling_parent = ?reject_info.scheduling_parent,
-						maybe_candidate_hash = ?reject_info.maybe_candidate_hash,
-						?parent,
-						para_id = ?reject_info.para_id,
-						"Cannot second unblocked collation even though its parent was just seconded"
-					);
-
-					self.collation_manager.release_slot(
-						&reject_info.scheduling_parent,
-						reject_info.para_id,
-						reject_info.maybe_candidate_hash.as_ref(),
-						reject_info.maybe_output_head_hash,
-					);
-				},
-			}
+				self.collation_manager.release_slot(
+					&reject_info.scheduling_parent,
+					reject_info.para_id,
+					reject_info.maybe_candidate_hash.as_ref(),
+					reject_info.maybe_output_head_hash,
+				);
+			},
 		}
 	}
 
