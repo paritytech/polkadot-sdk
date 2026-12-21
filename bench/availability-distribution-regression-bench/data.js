@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797881085881,
+  "lastUpdate": 1797892348688,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "dae5ec991842474c23a63142f4963988813f79b5",
-          "message": "[Release|CI/CD] Fix checkout of existing post-crates-release branch (#12567)\n\nThis PR fixes an issue with the checkout of existing\n`post-crate-release-stablYYMM` branch in case when it was created and\npushed to origin, but Publish crates pipeline has not ran yet",
-          "timestamp": "2026-07-06T10:26:46Z",
-          "tree_id": "6661d6173cd19a4447e2c9cce65cce967d985bca",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/dae5ec991842474c23a63142f4963988813f79b5"
-        },
-        "date": 1783348523549,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14792679312,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.008007216113333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010302303933333328,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02382464479333334,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "bitfield-distribution",
             "value": 0.024152761359999997,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a4c4c0abb42428c3f3f2047f58f4719a5638419e",
+          "message": "pallet-assets: benchmark destroy_approvals with distinct approval owners (#14355)\n\nThe `destroy_approvals` benchmark now creates each approval from a\ndistinct owner account.\n\nDestroying an approval unreserves the deposit of its owner. With\ndistinct owner per approval, the benchmark measures new\n`System::Account` access for every removed approval.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-21T20:56:41Z",
+          "tree_id": "0338102efcfcffdb333878de0790cf1256dfdf27",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a4c4c0abb42428c3f3f2047f58f4719a5638419e"
+        },
+        "date": 1797892305587,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024117396366666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.14905718662666664,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.009692003153333293,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007693797553333334,
             "unit": "seconds"
           }
         ]
