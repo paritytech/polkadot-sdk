@@ -1948,7 +1948,7 @@ fn erc20_withdrawal_or_claim_before_paying_fees_is_denied_by_barrier() {
 				.buy_execution(erc20.clone(), Unlimited)
 				.build(),
 			Xcm::builder_unsafe()
-				.descend_origin(user.clone())
+				.descend_origin(user)
 				.claim_asset(vec![wnd.clone(), erc20.clone()], Here)
 				.pay_fees(wnd.clone())
 				.build(),
@@ -1962,7 +1962,7 @@ fn erc20_withdrawal_or_claim_before_paying_fees_is_denied_by_barrier() {
 				.buy_execution(wnd.clone(), Unlimited)
 				.build(),
 			Xcm::builder_unsafe()
-				.descend_origin(user.clone())
+				.descend_origin(user)
 				.withdraw_asset(erc20.clone())
 				.pay_fees(erc20.clone())
 				.build(),
@@ -1975,7 +1975,7 @@ fn erc20_withdrawal_or_claim_before_paying_fees_is_denied_by_barrier() {
 		// for lack of funds, which is irrelevant here).
 		for message in [
 			Xcm::builder_unsafe()
-				.descend_origin(user.clone())
+				.descend_origin(user)
 				.withdraw_asset(wnd.clone())
 				.pay_fees(wnd.clone())
 				.withdraw_asset(erc20.clone())
