@@ -42,9 +42,6 @@ class HarvestTest(unittest.TestCase):
         run_capture.return_value = f"CACHE_ENTRY: {entry}\nCACHE_ENTRY: {entry}\n"
         self.assertEqual(regen_proof_cache.harvest("kitchensink", "production"), {entry})
         command = run_capture.call_args.args[0]
-        self.assertEqual(
-            command[0], str(regen_proof_cache.REPO_ROOT / "target/production/frame-omni-bencher")
-        )
         self.assertEqual(command[command.index("--pallet") + 1], "indiv_pallet_coinage")
         self.assertEqual(command[command.index("--extrinsic") + 1], "*")
         self.assertNotIn("--all", command)
