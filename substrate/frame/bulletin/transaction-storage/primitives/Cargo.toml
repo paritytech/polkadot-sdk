@@ -19,12 +19,9 @@ targets = ["x86_64-unknown-linux-gnu"]
 cid = { features = ["alloc"], workspace = true }
 codec = { workspace = true }
 scale-info = { features = ["derive"], workspace = true }
-sp-io.workspace = true
-sp-io.default-features = false
-sp-runtime.workspace = true
-sp-runtime.default-features = false
-sp-transaction-storage-proof.workspace = true
-sp-transaction-storage-proof.default-features = false
+sp-io = { workspace = true, default-features = false }
+sp-runtime = { workspace = true, default-features = false }
+sp-transaction-storage-proof = { workspace = true, default-features = false }
 tracing = { workspace = true }
 
 [features]

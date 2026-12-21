@@ -12,15 +12,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-sp-core.workspace = true
-sp-core.default-features = false
-sp-externalities.workspace = true
-sp-runtime-interface.workspace = true
-sp-trie.workspace = true
+sp-core = { workspace = true, default-features = false }
+sp-externalities = { workspace = true }
+sp-runtime-interface = { workspace = true }
+sp-trie = { workspace = true }
 
 [dev-dependencies]
-sp-io = { default-features = true, path = "../../../substrate/primitives/io" }
-sp-state-machine = { default-features = true, path = "../../../substrate/primitives/state-machine" }
+sp-io = { workspace = true, default-features = true }
+sp-state-machine = { workspace = true, default-features = true }
 
 [features]
 default = ["std"]
