@@ -395,13 +395,10 @@ where
 	/// Apply retention at `finalized`, if archived.
 	fn retain(&self, finalized: Block::Hash, ring: Option<&FinalizedRing>) -> bool {
 		let watermarks = self.watermarks(finalized);
-		let mut archive = self.archive.write();
-		let keep = match ring {
-			Some(_) => archive.catch_up_window(finalized, self.archive_pruning),
-			None => Ok(self.archive_pruning),
-		};
 		let result =
-			keep.and_then(|keep| archive.retain(finalized, watermarks.as_ref(), keep, ring));
+			self.archive
+				.write()
+				.retain(finalized, watermarks.as_ref(), self.archive_pruning, ring);
 		if let Err(e) = result {
 			log::warn!(target: LOG_TARGET, "Archive retention failed: {e:?}");
 			return false;
@@ -921,16 +918,14 @@ mod tests {
 			assert!(futures::poll!(&mut run).is_pending());
 			assert_eq!(requests.get(), 2);
 			assert!(archive.read().contains(&first.hash()));
-			for oldest in [second.hash(), third.hash()] {
-				reply.try_send(Some(FinalizedRing { covered: 3, roots: vec![root] })).unwrap();
-				assert!(futures::poll!(&mut run).is_pending());
-				finalize();
-				assert!(futures::poll!(&mut run).is_pending());
-				assert!(!archive.read().contains(&first.hash()));
-				assert!(archive.read().contains(&oldest));
-			}
+			reply.try_send(Some(FinalizedRing { covered: 3, roots: vec![root] })).unwrap();
+			assert!(futures::poll!(&mut run).is_pending());
+			finalize();
+			assert!(futures::poll!(&mut run).is_pending());
+			assert!(!archive.read().contains(&first.hash()));
 			assert!(!archive.read().contains(&second.hash()));
-			assert_eq!(requests.get(), 3);
+			assert!(archive.read().contains(&third.hash()));
+			assert_eq!(requests.get(), 2);
 		});
 	}
 

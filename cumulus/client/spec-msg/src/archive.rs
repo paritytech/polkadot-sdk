@@ -973,13 +973,6 @@ where
 			self.store.try_get(&pins_key()).map_err(ArchiveError::Store)?.is_some())
 	}
 
-	/// Limit catch-up after a relay outage to one window of boundary deletions per pass.
-	pub(crate) fn catch_up_window(&self, finalized: H, keep: u64) -> Result<u64, ArchiveError> {
-		let Some(Head::Finalized { oldest, .. }) = self.head()? else { return Ok(keep) };
-		let top = self.boundary(&finalized).ok_or(ArchiveError::UnknownBlock)?.number;
-		Ok(keep.max(top.saturating_sub(oldest).saturating_sub(keep.max(1))))
-	}
-
 	/// Promote finalized blocks and prune channels using watermarks read at `finalized`.
 	/// Only a covering relay view permits expiring blocks and ACK history. Retain the ACK
 	/// head under the oldest snapshot in either the block window or the finalized ring.
@@ -1068,11 +1061,7 @@ where
 			if let Some(at) = boundary.state_at.filter(|at| next.1.state_at != Some(*at)) {
 				let root = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?.root;
 				match root {
-					Some(root)
-						if ring.roots.contains(&root) && !pins.iter().any(|(r, _)| r == &root) =>
-					{
-						pins.push((root, at))
-					},
+					Some(root) if ring.roots.contains(&root) => pins.push((root, at)),
 					_ => {
 						if let Some(root) = root {
 							removed.entry(root.0).or_default().push(at);
