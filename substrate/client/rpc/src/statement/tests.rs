@@ -513,3 +513,75 @@ async fn stalled_subscription_ends_after_timeout() {
 	assert!(received.len() <= 2, "{} messages were queued", received.len());
 	assert!(received.iter().all(|(_, remaining)| *remaining != Some(0)));
 }
+
+fn subscribe_request() -> String {
+	serde_json::json!({
+		"jsonrpc": "2.0",
+		"id": 1,
+		"method": "statement_subscribeStatement",
+		"params": [shared_topic_filter()],
+	})
+	.to_string()
+}
+
+/// The notifications before the subscription's error notification, and that error.
+async fn read_until_error(
+	mut notifications: tokio::sync::mpsc::Receiver<Box<serde_json::value::RawValue>>,
+) -> (Vec<serde_json::Value>, serde_json::Value) {
+	let mut before_error = Vec::new();
+	loop {
+		let raw = tokio::time::timeout(std::time::Duration::from_secs(10), notifications.recv())
+			.await
+			.expect("No notification within the timeout")
+			.expect("Subscription ended without an error notification");
+		let mut notification: serde_json::Value =
+			serde_json::from_str(raw.get()).expect("Valid JSON");
+		match notification["params"].get_mut("error") {
+			Some(error) => return (before_error, error.take()),
+			None => before_error.push(notification),
+		}
+	}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn failed_read_ends_the_subscription_with_an_error() {
+	// A client waits for `remaining: Some(0)`, so a subscription that cannot read the store must
+	// tell it so instead of going quiet.
+	let (store, api, _temp_dir) = setup();
+	submit_large_statements(&store);
+	api.read_permits.close();
+	let (_response, notifications) = api
+		.into_rpc()
+		.raw_json_request(&subscribe_request(), 16)
+		.await
+		.expect("Valid request");
+
+	let (before_error, error) = read_until_error(notifications).await;
+
+	assert!(before_error.is_empty(), "nothing could be read, got {before_error:?}");
+	assert!(error.as_str().is_some_and(|error| !error.is_empty()), "got {error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stalled_subscription_ends_with_an_error() {
+	// A client that waits for `remaining: Some(0)` must learn that the node gave up on it.
+	let (store, api, _temp_dir) = setup();
+	submit_large_statements(&store);
+	let api = StatementStore { queue_stall_timeout: std::time::Duration::from_millis(300), ..api };
+	let (_response, notifications) = api
+		.into_rpc()
+		.raw_json_request(&subscribe_request(), 16)
+		.await
+		.expect("Valid request");
+
+	tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+	let (before_error, error) = read_until_error(notifications).await;
+
+	assert!(
+		before_error
+			.iter()
+			.all(|notification| notification["params"]["result"]["data"]["remaining"] != 0),
+		"the initial set must not look complete: {before_error:?}"
+	);
+	assert!(error.as_str().is_some_and(|error| !error.is_empty()), "got {error}");
+}

@@ -5,7 +5,8 @@ doc:
     `statement_subscribeStatement` read every matching statement into memory when the
     subscription started. Existing statements are now read from the store in batches of at most
     2 MiB, only as fast as the client takes them. A subscription whose client leaves them unread
-    for two minutes is ended.
+    for two minutes, or whose existing statements cannot be read, ends with a JSON-RPC error
+    notification.
 
     In `statement_subscribeStatement`, `remaining` is now a lower bound on the existing statements
     still to come rather than their total. It is `0` exactly on the last batch of existing
@@ -13,6 +14,8 @@ doc:
 
     `StatementStoreSubscriptionApi::subscribe_statement` now returns a `SnapshotCursor` instead of
     the statements and a sender, and the new `next_snapshot_batch` reads from it.
+
+    `StatementApiServer::subscribe_statement` is now `async` and returns `SubscriptionResult`.
 - audience: Node Operator
   description: |-
     A client of `statement_subscribeStatement` no longer makes the node hold all matching
@@ -23,4 +26,4 @@ crates:
 - name: sc-rpc
   bump: minor
 - name: sc-rpc-api
-  bump: patch
+  bump: major

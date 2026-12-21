@@ -19,8 +19,9 @@
 //! Substrate statement store API.
 
 use codec::Decode;
+use futures::channel::oneshot;
 use jsonrpsee::{
-	core::{async_trait, RpcResult},
+	core::{async_trait, RpcResult, SubscriptionResult},
 	Extensions, PendingSubscriptionSink,
 };
 /// Re-export the API for backward compatibility.
@@ -168,26 +169,25 @@ impl StatementApiServer for StatementStore {
 		}
 	}
 
-	fn subscribe_statement(
+	async fn subscribe_statement(
 		&self,
 		pending: PendingSubscriptionSink,
 		_ext: &Extensions,
 		topic_filter: TopicFilter,
-	) {
+	) -> SubscriptionResult {
 		let optimized_topic_filter: OptimizedTopicFilter = topic_filter.into();
 
 		let (cursor, subscription_stream) =
 			match self.store.subscribe_statement(optimized_topic_filter) {
 				Ok(res) => res,
 				Err(err) => {
-					spawn_subscription_task(
-						&self.executor,
-						pending.reject(Error::StatementStore(format!(
+					pending
+						.reject(Error::StatementStore(format!(
 							"Error subscribing to statements: {:?}",
 							err
-						))),
-					);
-					return;
+						)))
+						.await;
+					return Ok(());
 				},
 			};
 
@@ -197,24 +197,31 @@ impl StatementApiServer for StatementStore {
 			read_permits: Arc::clone(&self.read_permits),
 		};
 		let queue_stall_timeout = self.queue_stall_timeout;
+		let (outcome_sender, outcome) = oneshot::channel();
 		spawn_subscription_task(&self.executor, async move {
 			let Ok(sink) = pending.accept().await else { return };
 			let subscription = Subscription::from(sink);
-			match initial_set.send(&subscription, queue_stall_timeout).await {
+			let result = match initial_set.send(&subscription, queue_stall_timeout).await {
 				Ok(()) => {
 					subscription
 						.pipe_from_stream(subscription_stream, BoundedVecDeque::new(128))
-						.await
+						.await;
+					Ok(())
 				},
-				Err(InitialSetError::Read(error)) => log::warn!(
-					target: LOG_TARGET,
-					"Failed to read existing statements for a subscription: {error}"
-				),
-				Err(error) => log::debug!(
-					target: LOG_TARGET,
-					"Statement subscription ended while sending existing statements: {error:?}"
-				),
-			}
+				Err(InitialSetError::Disconnected) => Ok(()),
+				Err(InitialSetError::Read(error)) => {
+					log::warn!(
+						target: LOG_TARGET,
+						"Failed to read existing statements for a subscription: {error}"
+					);
+					Err(format!("Failed to read existing statements: {error}"))
+				},
+				Err(InitialSetError::Stalled) => {
+					Err(format!("Existing statements were left unread for {queue_stall_timeout:?}"))
+				},
+			};
+			let _ = outcome_sender.send(result);
 		});
+		outcome.await.unwrap_or(Ok(())).map_err(Into::into)
 	}
 }

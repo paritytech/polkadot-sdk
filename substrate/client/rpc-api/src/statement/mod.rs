@@ -23,7 +23,10 @@
 //! (submit a SCALE-encoded statement). See the `StatementApi` trait below for the wire-format
 //! examples.
 
-use jsonrpsee::{core::RpcResult, proc_macros::rpc};
+use jsonrpsee::{
+	core::{RpcResult, SubscriptionResult},
+	proc_macros::rpc,
+};
 use sp_core::Bytes;
 use sp_statement_store::{StatementEvent, SubmitResult, TopicFilter};
 
@@ -49,7 +52,8 @@ pub trait StatementApi {
 	/// Batches of existing statements carry `remaining`: a lower bound on the existing statements
 	/// still to come, not their total. It is `0` exactly on the last batch of existing statements,
 	/// and statements added to the store later are only sent after that batch. A subscription whose
-	/// client leaves existing statements unread for two minutes is ended.
+	/// client leaves existing statements unread for two minutes, or whose existing statements
+	/// cannot be read, ends with an error notification.
 	///
 	///  If there are no statements in the store matching the filter, an empty batch of statements
 	/// is sent.
@@ -90,13 +94,21 @@ pub trait StatementApi {
 	///   "params": { "subscription": 4851578855668545,
 	///     "result": { "event": "newStatements", "data": { "statements": ["0x1000010000"] } } } }
 	/// ```
+	///
+	/// A subscription that ends with an error sends no further notifications after this one:
+	///
+	/// ```json
+	/// { "jsonrpc": "2.0", "method": "statement_statement",
+	///   "params": { "subscription": 4851578855668545,
+	///     "error": "Existing statements were left unread for 120s" } }
+	/// ```
 	#[subscription(
 		name = "statement_subscribeStatement" => "statement_statement",
 		unsubscribe = "statement_unsubscribeStatement",
 		item = StatementEvent,
 		with_extensions,
 	)]
-	fn subscribe_statement(&self, topic_filter: TopicFilter);
+	async fn subscribe_statement(&self, topic_filter: TopicFilter) -> SubscriptionResult;
 
 	/// Submit a SCALE-encoded statement.
 	///
