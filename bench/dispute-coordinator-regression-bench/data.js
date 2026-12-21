@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797783590797,
+  "lastUpdate": 1797854171688,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "c8c3e3f1d9d535e9c29f2cd505ef79266a821bed",
-          "message": "[Release|CI/CD] Publish release draft as empty when body length exceeds github requirements (#12526)\n\nThis PR fixes a following issue:\nWhen release draft body is too long and exceeds GitHub requirements of\n125000 chars, Create Release Draft job fails and draft is not published.\nWhich leads to manual creation of the draft and manual attachment of all\nthe artefacts that we publish.\n\nWith this fix, job should not fail, but publish a draft with some\nwarning message and all the artefacts attached to the draft.\n\ncloses: https://github.com/paritytech/release-engineering/issues/297",
-          "timestamp": "2026-07-01T12:25:32Z",
-          "tree_id": "f8b2dc4d03a25857f115a283dc96d74c21c322b7",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/c8c3e3f1d9d535e9c29f2cd505ef79266a821bed"
-        },
-        "date": 1782915436586,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009974563349999993,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025105432499999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009157574889999975,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.00251262065,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8e921661df31469380f2ac0142452c2bdad5425d",
+          "message": "`asset-test-utils`: buy unlimited weight in the native teleport test (#14390)\n\n`teleports_for_native_asset_works` sends its `BuyExecution` with a\nhard-coded limit, `Limited(Weight::from_parts(3035310000, 65536))`. A\nruntime whose message weighs more than that fails the test at the\nbarrier.\n\nUse `Unlimited`, as the other tests in this file already do. The barrier\nthen sets the limit to the message's own weight, so the test follows the\nweights of the runtime under test.\n\nThis is needed as a patch release of `asset-test-utils` on `stable2612`:\nboth Fellowship Asset Hubs fail the test after their stable2612 re-bench\n(polkadot-fellows/runtimes#1439).\n\n## Testing\n\n- The test passes on Asset Hub Westend, Asset Hub Rococo, Bridge Hub\nWestend, and Bridge Hub Rococo.\n- With this change applied to `asset-test-utils` 47.0.0, both Fellowship\nAsset Hubs pass their runtime tests at the head of\npolkadot-fellows/runtimes#1439.",
+          "timestamp": "2026-12-21T09:57:54Z",
+          "tree_id": "5baed8300b99ce2f436680fa82cd41cd652244f3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8e921661df31469380f2ac0142452c2bdad5425d"
+        },
+        "date": 1797854123709,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025980516100000007,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009527067549999975,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010478423740000003,
             "unit": "seconds"
           }
         ]
