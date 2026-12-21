@@ -92,16 +92,18 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 	}
 	/// Storage: `Nfts::Collection` (r:1 w:1)
 	/// Proof: `Nfts::Collection` (`max_values`: None, `max_size`: Some(84), added: 2559, mode: `MaxEncodedLen`)
-	/// Storage: `Nfts::ItemMetadataOf` (r:1 w:0)
+	/// Storage: `Nfts::ItemMetadataOf` (r:1001 w:1000)
 	/// Proof: `Nfts::ItemMetadataOf` (`max_values`: None, `max_size`: Some(347), added: 2822, mode: `MaxEncodedLen`)
+	/// Storage: `System::Account` (r:2000 w:2000)
+	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `MaxEncodedLen`)
+	/// Storage: `Balances::Holds` (r:2001 w:0)
+	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `MaxEncodedLen`)
+	/// Storage: `Balances::Reserves` (r:2001 w:0)
+	/// Proof: `Balances::Reserves` (`max_values`: None, `max_size`: Some(1249), added: 3724, mode: `MaxEncodedLen`)
 	/// Storage: `Nfts::CollectionRoleOf` (r:1 w:1)
 	/// Proof: `Nfts::CollectionRoleOf` (`max_values`: None, `max_size`: Some(69), added: 2544, mode: `MaxEncodedLen`)
 	/// Storage: `Nfts::Attribute` (r:1001 w:1000)
 	/// Proof: `Nfts::Attribute` (`max_values`: None, `max_size`: Some(479), added: 2954, mode: `MaxEncodedLen`)
-	/// Storage: `Balances::Holds` (r:1 w:0)
-	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(409), added: 2884, mode: `MaxEncodedLen`)
-	/// Storage: `Balances::Reserves` (r:1 w:0)
-	/// Proof: `Balances::Reserves` (`max_values`: None, `max_size`: Some(1249), added: 3724, mode: `MaxEncodedLen`)
 	/// Storage: `Nfts::ItemConfigOf` (r:1000 w:1000)
 	/// Proof: `Nfts::ItemConfigOf` (`max_values`: None, `max_size`: Some(48), added: 2523, mode: `MaxEncodedLen`)
 	/// Storage: `Nfts::CollectionMetadataOf` (r:0 w:1)
@@ -115,22 +117,26 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 	/// The range of component `a` is `[0, 1000]`.
 	fn destroy(m: u32, c: u32, a: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `34172 + a * (119 ±0)`
-		//  Estimated: `2523990 + a * (2954 ±0)`
-		// Minimum execution time: 1_483_229_000 picoseconds.
-		Weight::from_parts(1_360_022_734, 0)
-			.saturating_add(Weight::from_parts(0, 2523990))
-			// Standard Error: 4_502
-			.saturating_add(Weight::from_parts(100_703, 0).saturating_mul(m.into()))
-			// Standard Error: 4_502
-			.saturating_add(Weight::from_parts(36_139, 0).saturating_mul(c.into()))
-			// Standard Error: 4_502
-			.saturating_add(Weight::from_parts(7_350_630, 0).saturating_mul(a.into()))
-			.saturating_add(T::DbWeight::get().reads(1006))
-			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(a.into())))
-			.saturating_add(T::DbWeight::get().writes(1005))
-			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(a.into())))
-			.saturating_add(Weight::from_parts(0, 2954).saturating_mul(a.into()))
+		//  Measured:  `327510 + a * (737 ±0) + c * (31 ±0) + m * (641 ±0)`
+		//  Estimated: `4714 + a * (3724 ±0) + c * (2523 ±0) + m * (3724 ±0)`
+		// Minimum execution time: 44_839_883_000 picoseconds.
+		Weight::from_parts(46_058_412_000, 0)
+			.saturating_add(Weight::from_parts(0, 4714))
+			// Standard Error: 359_841
+			.saturating_add(Weight::from_parts(27_275_641, 0).saturating_mul(m.into()))
+			// Standard Error: 359_841
+			.saturating_add(Weight::from_parts(28_556_278, 0).saturating_mul(a.into()))
+			.saturating_add(T::DbWeight::get().reads(6))
+			.saturating_add(T::DbWeight::get().reads((4_u64).saturating_mul(m.into())))
+			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(c.into())))
+			.saturating_add(T::DbWeight::get().reads((4_u64).saturating_mul(a.into())))
+			.saturating_add(T::DbWeight::get().writes(5))
+			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(m.into())))
+			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(c.into())))
+			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(a.into())))
+			.saturating_add(Weight::from_parts(0, 3724).saturating_mul(a.into()))
+			.saturating_add(Weight::from_parts(0, 2523).saturating_mul(c.into()))
+			.saturating_add(Weight::from_parts(0, 3724).saturating_mul(m.into()))
 	}
 	/// Storage: `Nfts::CollectionConfigOf` (r:1 w:0)
 	/// Proof: `Nfts::CollectionConfigOf` (`max_values`: None, `max_size`: Some(73), added: 2548, mode: `MaxEncodedLen`)
@@ -719,16 +725,23 @@ impl<T: frame_system::Config> pallet_nfts::WeightInfo for WeightInfo<T> {
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(5))
 	}
+	/// Storage: `System::Account` (r:10 w:10)
+	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `MaxEncodedLen`)
+	/// Storage: `Revive::OriginalAccount` (r:10 w:10)
+	/// Proof: `Revive::OriginalAccount` (`max_values`: None, `max_size`: Some(52), added: 2527, mode: `MaxEncodedLen`)
 	/// The range of component `n` is `[0, 10]`.
 	fn pay_tips(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `0`
-		//  Estimated: `0`
-		// Minimum execution time: 2_658_000 picoseconds.
-		Weight::from_parts(4_382_903, 0)
-			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 1_399
-			.saturating_add(Weight::from_parts(2_308_445, 0).saturating_mul(n.into()))
+		//  Measured:  `40 + n * (2281 ±0)`
+		//  Estimated: `990 + n * (2603 ±0)`
+		// Minimum execution time: 3_407_000 picoseconds.
+		Weight::from_parts(9_206_209, 0)
+			.saturating_add(Weight::from_parts(0, 990))
+			// Standard Error: 20_810
+			.saturating_add(Weight::from_parts(60_712_147, 0).saturating_mul(n.into()))
+			.saturating_add(T::DbWeight::get().reads((2_u64).saturating_mul(n.into())))
+			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(n.into())))
+			.saturating_add(Weight::from_parts(0, 2603).saturating_mul(n.into()))
 	}
 	/// Storage: `Nfts::Item` (r:2 w:0)
 	/// Proof: `Nfts::Item` (`max_values`: None, `max_size`: Some(861), added: 3336, mode: `MaxEncodedLen`)
