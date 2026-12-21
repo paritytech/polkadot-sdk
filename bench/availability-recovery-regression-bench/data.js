@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797783326864,
+  "lastUpdate": 1797853807039,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "polkadotdom@gmail.com",
-            "name": "polka.dom",
-            "username": "PolkadotDom"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bd1eba23a95b244a58d3a1924205d76fd14412f1",
-          "message": "Add block provider to core-fellowship (#6978)\n\nFollowing #3617, core fellowship and related code is to be made async\nbacking friendly. This PR adds the block number provider config\nparameter to pallet-core-fellowship.\n\nIn addition it\n- Adds the migration code for those teams who want to transition and\nneed it\n- Applies the migration on Westend\n- Shuffles some pre-existing core-fellowship migration code for\nergonomics\n- Adds a bound to the BlockNumberProvider sp_runtime trait\n- Fixes a couple spelling & syntax issues\n\nTODO:\nOnce Westend is updated I will write the migration for polkadot\ncollectives.\n\nNotes:\n@xlc This will be my first migration and overall first PR with a bit\nmore frame complexity, so please review carefully!\nI've tested the migration for Westend using try-runtime. Unsure what the\nstandard process is outside of that if any.\nAlso, the migration assumes consistent block times for westend and\nwestend collectives, which is not the case, but I imagine this is not so\nmuch a concern and will largely be ameliorated when writing for polkadot\ncollectives. Lastly, not confident in the runtime spec_version bump,\nthat was a bit opaque to me, if you want to take a look.\n\n@gupnik [Tracking\nlist](https://github.com/paritytech/polkadot-sdk/issues/3268#issuecomment-2339828175)\n\n---------\n\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-07-06T09:00:15Z",
-          "tree_id": "fefbd0cf1d9bde7399f17eaf9fd26547688279ed",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bd1eba23a95b244a58d3a1924205d76fd14412f1"
-        },
-        "date": 1783335899562,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.242795548833334,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13536372216666664,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.13303303423333332,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8e921661df31469380f2ac0142452c2bdad5425d",
+          "message": "`asset-test-utils`: buy unlimited weight in the native teleport test (#14390)\n\n`teleports_for_native_asset_works` sends its `BuyExecution` with a\nhard-coded limit, `Limited(Weight::from_parts(3035310000, 65536))`. A\nruntime whose message weighs more than that fails the test at the\nbarrier.\n\nUse `Unlimited`, as the other tests in this file already do. The barrier\nthen sets the limit to the message's own weight, so the test follows the\nweights of the runtime under test.\n\nThis is needed as a patch release of `asset-test-utils` on `stable2612`:\nboth Fellowship Asset Hubs fail the test after their stable2612 re-bench\n(polkadot-fellows/runtimes#1439).\n\n## Testing\n\n- The test passes on Asset Hub Westend, Asset Hub Rococo, Bridge Hub\nWestend, and Bridge Hub Rococo.\n- With this change applied to `asset-test-utils` 47.0.0, both Fellowship\nAsset Hubs pass their runtime tests at the head of\npolkadot-fellows/runtimes#1439.",
+          "timestamp": "2026-12-21T09:57:54Z",
+          "tree_id": "5baed8300b99ce2f436680fa82cd41cd652244f3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8e921661df31469380f2ac0142452c2bdad5425d"
+        },
+        "date": 1797853760654,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12450195933333333,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.070982928033335,
             "unit": "seconds"
           }
         ]
