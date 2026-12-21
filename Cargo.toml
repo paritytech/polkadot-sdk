@@ -777,7 +777,7 @@ collectives-westend-emulated-chain = { path = "cumulus/parachains/integration-te
 collectives-westend-runtime = { path = "cumulus/parachains/runtimes/collectives/collectives-westend" }
 color-eyre = { version = "0.6.3", default-features = false }
 color-print = { version = "0.3.4" }
-colored = { version = "2.0.4" }
+colored = { version = "3.1.1" }
 comfy-table = { version = "7.1.4", default-features = false }
 console = { version = "0.15.8" }
 const-crypto = { version = "0.3.0", default-features = false }
