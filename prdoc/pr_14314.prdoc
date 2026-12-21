@@ -1,0 +1,26 @@
+title: 'pallet-nfts: keep the collection attribute count in sync'
+
+doc:
+- audience: Runtime Dev
+  description: |-
+    The attribute count of a collection now follows every attribute.
+
+    - a mint with `MintType::HolderOf` counts the `UsedToClaim` attribute.
+    - a mint with `MintType::HolderOf` takes the attribute deposit for the `UsedToClaim` attribute
+      from the caller. The caller can clear the attribute with `clear_attribute` once the item
+      is burned or the collection that it was used to claim in is destroyed.
+    - new weight function `WeightInfo::mint_holder_of` for a mint with `MintType::HolderOf`.
+    - `cancel_item_attributes_approval` decrements the count for the attributes it removes, and
+      checks the witness while it removes them.
+    - `destroy` checks the attribute witness while it removes the attributes. The witness can be
+      more than the attribute count of the collection.
+    - new multi-block migration `migration::recount_attributes::RecountAttributes` to recalculate
+      the attribute counter for every collection.
+
+crates:
+- name: pallet-nfts
+  bump: major
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: asset-hub-rococo-runtime
+  bump: patch
