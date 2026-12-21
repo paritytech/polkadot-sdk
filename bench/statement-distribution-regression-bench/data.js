@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797854080926,
+  "lastUpdate": 1797862154401,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "80b03f3a8fa12067b598c6433f7583886bd28ca3",
-          "message": "Remove deprecated UnpaidLocalExporter from staging-xcm-builder (#12504)\n\n## Summary\nRemoves the deprecated `UnpaidLocalExporter` from `staging-xcm-builder`.\nUse `LocalExporter` instead.\nPart of #11561\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-07-02T14:05:41Z",
-          "tree_id": "42ab8b83f231556fb370ef27bfabfff82d80b65c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/80b03f3a8fa12067b598c6433f7583886bd28ca3"
-        },
-        "date": 1783009560765,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.11999999999998,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08393306196599996,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03827322054999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.086999525956,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "58934981+formerlybolajahmad@users.noreply.github.com",
+            "name": "Ahmad Bolaji",
+            "username": "formerlybolajahmad"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b4b6f2deec8548e3a6c47430e88f8476bbb33e95",
+          "message": "Autogenerate GetWeight `impl` for XCM Instruction (#14148)\n\nSupersedes #12298, Closes #12279. Part of #2766.\n\n# Description\n\n`derive(XcmWeightInfoTrait)` used to only generate the `XcmWeightInfo`,\nsame macro now also generates the `GetWeight<W>` _impl_ for each `Xcm`\n`Instruction`. The hand-written implementation per-version can then be\nremoved (~250 LOC). Adding an instruction now only requires adding the\nvariant.\n\nGenerated weights are unchanged.\n\n\n## Integration\n\nThis PR introduces no changes other than reducing handwritten code.\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n    * External contributors: Use `/cmd label <label-name>` to add labels\n    * Maintainers can also add labels manually\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n## Bot Commands\n\nYou can use the following bot commands in comments to help manage your\nPR:\n\n**Labeling (Self-service for contributors):**\n* `/cmd label T1-FRAME` - Add a single label\n* `/cmd label T1-FRAME R0-no-crate-publish-required` - Add multiple\nlabels\n* `/cmd label T6-XCM D2-substantial I5-enhancement` - Add multiple\nlabels at once\n\n---------\n\nCo-authored-by: Bolaji Ahmad <56865496+bolajahmad@users.noreply.github.com>\nCo-authored-by: Francisco Aguirre <franciscoaguirreperez@gmail.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>",
+          "timestamp": "2026-12-21T12:32:41Z",
+          "tree_id": "48ee48ab7c454c2000aaa069e9f7db24772a1d8d",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/b4b6f2deec8548e3a6c47430e88f8476bbb33e95"
+        },
+        "date": 1797862117891,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.12599999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03896729701999999,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.09001471074399989,
             "unit": "seconds"
           }
         ]
