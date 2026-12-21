@@ -191,6 +191,7 @@ parameter_types! {
 				frame_support::dispatch::DispatchClass::Normal,
 				|m| { *m = polkadot_runtime_common::NORMAL_DISPATCH_RATIO * *m },
 			)
+			.max_header_size(100 * 1024)
 			.build();
 }
 
@@ -462,7 +463,7 @@ parameter_types! {
 	pub const OperationalFeeMultiplier: u8 = 5;
 	/// Percentage of fees that go to the accumulation account.
 	/// The remainder goes to block author. Tips always go 100% to author.
-	pub const AccumulateForwardFeePercent: Percent = Percent::from_percent(100);
+	pub const AccumulateForwardFeePercent: Percent = Percent::from_percent(80);
 }
 
 /// Fee handler that splits fees between the accumulation account and block author.
@@ -662,8 +663,8 @@ impl ah_client::Config for Runtime {
 	type PointsPerBlock = ConstU32<20>;
 	type MaxOffenceBatchSize = ConstU32<50>;
 	type Fallback = ();
-	type MaximumValidatorsWithPoints = ConstU32<{ MaxActiveValidators::get() * 4 }>;
-	type MaxSessionReportRetries = ConstU32<5>;
+	type MaximumValidatorsWithPoints = ConstU32<{ MaxActiveValidators::get() * 2 }>;
+	type MaxSessionReportRetries = ConstU32<64>;
 }
 
 parameter_types! {
@@ -1161,7 +1162,12 @@ parameter_types! {
 impl parachains_hrmp::Config for Runtime {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
-	type ChannelManager = EnsureRoot<AccountId>;
+	type ChannelManager = frame_support::traits::EitherOfDiverse<
+		EnsureRoot<AccountId>,
+		pallet_xcm::EnsureXcm<
+			pallet_xcm::IsVoiceOfBody<xcm_config::AssetHub, xcm_config::GeneralAdminBodyId>,
+		>,
+	>;
 	type Currency = Balances;
 	type DepositProvider = Hrmp;
 	type DefaultChannelSizeAndCapacityWithSystem = ActiveConfigHrmpChannelSizeAndCapacityRatio<
@@ -1191,7 +1197,7 @@ impl parachains_scheduler::Config for Runtime {}
 parameter_types! {
 	pub const BrokerId: u32 = BROKER_ID;
 	pub const BrokerPalletId: PalletId = PalletId(*b"py/broke");
-	pub MaxXcmTransactWeight: Weight = Weight::from_parts(200_000_000, 20_000);
+	pub MaxXcmTransactWeight: Weight = Weight::from_parts(250_000_000, 20 * 1024);
 }
 
 pub struct BrokerPot;
@@ -1415,7 +1421,7 @@ impl pallet_migrations::Config for Runtime {
 	type CursorMaxLen = ConstU32<65_536>;
 	type IdentifierMaxLen = ConstU32<256>;
 	type MigrationStatusHandler = ();
-	type FailedMigrationHandler = frame_support::migrations::FreezeChainOnFailedMigration;
+	type FailedMigrationHandler = frame_support::migrations::ForceUnstuckOnFailedMigration;
 	type MaxServiceWeight = MbmServiceWeight;
 	type WeightInfo = weights::pallet_migrations::WeightInfo<Runtime>;
 }

@@ -303,8 +303,12 @@ fn tx_fees_go_to_accumulation_account() {
 			<Balances as Inspect<AccountId>>::balance(&accumulation_account);
 		let issuance_after = <Balances as Inspect<AccountId>>::total_issuance();
 
-		assert_eq!(accumulation_account_after, accumulation_account_before + fee_paid);
-		assert_eq!(issuance_before, issuance_after);
+		// `AccumulateForwardFeePercent` of the fee goes to the accumulation account.
+		let to_accumulation =
+			fee_paid * AccumulateForwardFeePercent::get().deconstruct() as Balance / 100;
+		assert_eq!(accumulation_account_after, accumulation_account_before + to_accumulation);
+		// The remainder goes to the block author; none is set here, so it is burned.
+		assert_eq!(issuance_before - (fee_paid - to_accumulation), issuance_after);
 	});
 }
 

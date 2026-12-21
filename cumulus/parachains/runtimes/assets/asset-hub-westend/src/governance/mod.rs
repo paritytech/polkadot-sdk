@@ -59,7 +59,7 @@ impl pallet_conviction_voting::Config for Runtime {
 parameter_types! {
 	pub const AlarmInterval: BlockNumber = 1;
 	pub const SubmissionDeposit: Balance = 1 * 3 * CENTS;
-	pub const UndecidingTimeout: BlockNumber = 14 * RC_DAYS;
+	pub const UndecidingTimeout: BlockNumber = 3 * RC_DAYS;
 }
 
 impl origins::pallet_custom_origins::Config for Runtime {}
@@ -119,13 +119,14 @@ parameter_types! {
 	pub const MaxPeerInHeartbeats: u32 = 10_000;
 	pub const MaxBalance: Balance = Balance::MAX;
 	pub TreasuryAccount: AccountId = Treasury::account_id();
+	pub HereLocation: xcm::latest::Location = xcm::latest::Location::here();
 }
 
 pub type TreasurySpender = EitherOf<EnsureRootWithSuccess<AccountId, MaxBalance>, Spender>;
 pub type TreasuryBalanceConverter = UnityOrOuterConversion<
 	ContainsParts<
 		FromContains<
-			xcm_builder::IsChildSystemParachain<ParaId>,
+			(xcm_builder::IsSiblingSystemParachain<ParaId, ParachainInfo>, Equals<HereLocation>),
 			xcm_builder::IsParentsOnly<ConstU8<1>>,
 		>,
 	>,
@@ -162,9 +163,9 @@ impl pallet_treasury::Config for Runtime {
 impl pallet_asset_rate::Config for Runtime {
 	type WeightInfo = weights::pallet_asset_rate::WeightInfo<Runtime>;
 	type RuntimeEvent = RuntimeEvent;
-	type CreateOrigin = EnsureRoot<AccountId>;
-	type RemoveOrigin = EnsureRoot<AccountId>;
-	type UpdateOrigin = EnsureRoot<AccountId>;
+	type CreateOrigin = EitherOfDiverse<EnsureRoot<AccountId>, Treasurer>;
+	type RemoveOrigin = EitherOfDiverse<EnsureRoot<AccountId>, Treasurer>;
+	type UpdateOrigin = EitherOfDiverse<EnsureRoot<AccountId>, Treasurer>;
 	type Currency = Balances;
 	type AssetKind = <Runtime as pallet_treasury::Config>::AssetKind;
 	#[cfg(feature = "runtime-benchmarks")]
@@ -192,7 +193,7 @@ impl pallet_multi_asset_bounties::Config for Runtime {
 	type BountyValueMinimum = BountyValueMinimum;
 	type ChildBountyValueMinimum = ChildBountyValueMinimum;
 	type MaxActiveChildBountyCount = MaxActiveChildBountyCount;
-	type WeightInfo = pallet_multi_asset_bounties::weights::SubstrateWeight<Runtime>;
+	type WeightInfo = weights::pallet_multi_asset_bounties::WeightInfo<Runtime>;
 	type FundingSource = pallet_multi_asset_bounties::PalletIdAsFundingSource<
 		TreasuryPalletId,
 		Runtime,
