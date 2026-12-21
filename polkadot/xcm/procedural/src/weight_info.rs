@@ -76,7 +76,7 @@ pub fn derive(item: proc_macro::TokenStream) -> proc_macro::TokenStream {
 			#weight_info_provider_ident: XcmWeightInfo #enum_ty_generics
 		));
 		let (impl_generics, _, where_clause) = impl_source_generics.split_for_impl();
-		(impl_generics, where_clause)
+		(quote::quote!(#impl_generics), quote::quote!(#where_clause))
 	};
 
 	match data {

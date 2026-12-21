@@ -13,7 +13,7 @@ doc:
       - It no longer composes with a manual `GetWeight` impl for the same enum.
       - `staging-xcm` must be resolvable from the crate using the derive.
       - The generic parameter name `__XcmWeightInfoProvider` is reserved.
-      - Empty enums are addressed.
+      - Enums without variants are not supported by the generated `GetWeight` impl.
 
 
 crates:

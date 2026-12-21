@@ -220,23 +220,6 @@ mod mixed_generics {
 	}
 }
 
-/// Deriving on an enum without variants used to produce just the trait; it must still compile.
-mod empty_enum {
-	use xcm::latest::GetWeight;
-
-	#[derive(xcm_procedural::XcmWeightInfoTrait)]
-	pub enum Instr {}
-
-	pub struct Info;
-	impl XcmWeightInfo for Info {}
-
-	#[test]
-	fn empty_enum_compiles() {
-		fn assert_get_weight<T: GetWeight<Info>>() {}
-		assert_get_weight::<Instr>();
-	}
-}
-
 /// The generated items name `GetWeight` and `Weight` by full path, so they need not be in scope,
 /// and the lints for deprecated variants do not fire inside the generated impl.
 mod nothing_in_scope {
