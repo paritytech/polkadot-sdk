@@ -984,7 +984,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::NominationPools => false,
 			ProxyType::SudoBalances => match c {
 				RuntimeCall::Sudo(pallet_sudo::Call::sudo { call: ref x }) => {
-					matches!(x.as_ref(), &RuntimeCall::Balances(..))
+					matches!(x.as_ref().as_ref(), &RuntimeCall::Balances(..))
 				},
 				RuntimeCall::Utility(..) => true,
 				_ => false,
@@ -1886,6 +1886,8 @@ pub mod migrations {
 			FastUnstakePalletStr,
 			<Runtime as frame_system::Config>::DbWeight,
 		>,
+		// unreleased
+		pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 		// permanent
 		pallet_xcm::migration::MigrateToLatestXcmVersion<Runtime>,
 	);
@@ -2683,10 +2685,18 @@ sp_api::impl_runtime_apis! {
 					}
 				}
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
-			impl frame_system_benchmarking::Config for Runtime {}
+			impl frame_system_benchmarking::Config for Runtime {
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
+				}
+			}
 			impl pallet_transaction_payment::BenchmarkConfig for Runtime {}
 
 			use xcm::latest::{

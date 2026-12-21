@@ -80,10 +80,11 @@ use frame_support::{
 	traits::{
 		fungibles::{Balanced, Create, Credit, Inspect, Mutate},
 		tokens::{
-			AssetId, Balance,
+			AssetId, Balance, DepositConsequence,
 			Fortitude::Polite,
 			Precision::Exact,
 			Preservation::{Expendable, Preserve},
+			Provenance::Extant,
 		},
 		AccountTouch, Incrementable, OnUnbalanced,
 	},
@@ -1299,6 +1300,17 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Ensures `pool_account` can take in `amount` of `asset`, e.g. that it isn't blocked.
+		pub(crate) fn ensure_pool_can_receive(
+			pool_account: &T::AccountId,
+			asset: T::AssetKind,
+			amount: T::Balance,
+		) -> Result<(), Error<T>> {
+			let can_deposit = T::Assets::can_deposit(asset, pool_account, amount, Extant);
+			ensure!(can_deposit == DepositConsequence::Success, Error::<T>::PoolUnavailable);
+			Ok(())
+		}
+
 		/// Resolve the effective swap fee for `pool_id`.
 		///
 		/// Returns the per-pool override from [`PoolFees`] if one is set, otherwise falls back to
@@ -1592,6 +1604,9 @@ pub mod pallet {
 				return None;
 			}
 
+			// The pool has to receive what the user pays in, otherwise the swap fails.
+			Self::ensure_pool_can_receive(&pool_account, asset1, amount).ok()?;
+
 			Some(amount_out)
 		}
 
@@ -1628,12 +1643,17 @@ pub mod pallet {
 				return None;
 			}
 
-			if include_fee {
+			let amount_in = if include_fee {
 				let fee = Self::pool_fee_for(&asset1, &asset2).ok()?;
-				Self::get_amount_in(fee, &amount, &balance1, &balance2).ok()
+				Self::get_amount_in(fee, &amount, &balance1, &balance2).ok()?
 			} else {
-				Self::quote(&amount, &balance2, &balance1).ok()
-			}
+				Self::quote(&amount, &balance2, &balance1).ok()?
+			};
+
+			// The pool has to receive what the user pays in, otherwise the swap fails.
+			Self::ensure_pool_can_receive(&pool_account, asset1, amount_in).ok()?;
+
+			Some(amount_in)
 		}
 	}
 }
