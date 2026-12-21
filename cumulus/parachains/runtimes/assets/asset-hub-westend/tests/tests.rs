@@ -3142,7 +3142,7 @@ fn value_moving_calls() -> Vec<(&'static str, RuntimeCall)> {
 /// Regression test for <https://github.com/paritytech/polkadot-sdk/issues/12466>.
 ///
 /// `ProxyType::NonTransfer` is documented as permitting "any call that does not transfer funds or
-/// assets", but it is implemented as a deny-list and so fails open. `ForeignAssets` and
+/// assets", but it used to be a deny list, which fails open. `ForeignAssets` and
 /// `PoolAssets` transfers were reachable, as were swaps, XCM transfers, contract calls carrying a
 /// value, and index transfers (which repatriate the reserved deposit).
 #[test]
@@ -3167,7 +3167,7 @@ fn non_transfer_proxy_rejects_value_moving_calls() {
 	);
 }
 
-/// The deny-list above must not over-reach: calls that do not move value stay available, including
+/// The allow list must not over-reach: calls that do not move value stay available, including
 /// the ones backing the proxy types `NonTransfer` declares as its subsets.
 #[test]
 fn non_transfer_proxy_still_permits_non_value_moving_calls() {

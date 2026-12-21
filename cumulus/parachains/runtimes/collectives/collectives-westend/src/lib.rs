@@ -327,11 +327,51 @@ impl Default for ProxyType {
 		Self::Any
 	}
 }
+
+/// The salary calls a member makes for themselves.
+///
+/// Specifically omitting `payout_other`, which pays the claimant's salary to any account.
+macro_rules! own_salary_call {
+	() => {
+		pallet_salary::Call::init { .. } |
+			pallet_salary::Call::bump { .. } |
+			pallet_salary::Call::induct { .. } |
+			pallet_salary::Call::register { .. } |
+			pallet_salary::Call::payout { .. } |
+			pallet_salary::Call::check_payment { .. }
+	};
+}
+
 impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(c, RuntimeCall::Balances { .. }),
+			ProxyType::NonTransfer => matches!(
+				c,
+				RuntimeCall::System(_) |
+					RuntimeCall::ParachainSystem(_) |
+					RuntimeCall::Timestamp(_) |
+					RuntimeCall::CollatorSelection(_) |
+					RuntimeCall::Session(_) |
+					RuntimeCall::Utility(_) |
+					RuntimeCall::Multisig(_) |
+					RuntimeCall::Proxy(_) |
+					RuntimeCall::Preimage(_) |
+					RuntimeCall::Alliance(_) |
+					RuntimeCall::AllianceMotion(_) |
+					RuntimeCall::FellowshipCollective(_) |
+					RuntimeCall::FellowshipReferenda(_) |
+					RuntimeCall::FellowshipCore(_) |
+					RuntimeCall::FellowshipSalary(own_salary_call!()) |
+					RuntimeCall::FellowshipTreasury(_) |
+					RuntimeCall::AmbassadorCollective(_) |
+					RuntimeCall::AmbassadorReferenda(_) |
+					RuntimeCall::AmbassadorContent(_) |
+					RuntimeCall::AmbassadorCore(_) |
+					RuntimeCall::AmbassadorSalary(own_salary_call!()) |
+					RuntimeCall::SecretaryCollective(_) |
+					RuntimeCall::SecretarySalary(own_salary_call!())
+			),
 			ProxyType::CancelProxy => matches!(
 				c,
 				RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
@@ -356,7 +396,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				RuntimeCall::FellowshipCollective { .. } |
 					RuntimeCall::FellowshipReferenda { .. } |
 					RuntimeCall::FellowshipCore { .. } |
-					RuntimeCall::FellowshipSalary { .. } |
+					RuntimeCall::FellowshipSalary(own_salary_call!()) |
 					RuntimeCall::FellowshipTreasury { .. } |
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
@@ -367,14 +407,14 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::AmbassadorReferenda { .. } |
 					RuntimeCall::AmbassadorContent { .. } |
 					RuntimeCall::AmbassadorCore { .. } |
-					RuntimeCall::AmbassadorSalary { .. } |
+					RuntimeCall::AmbassadorSalary(own_salary_call!()) |
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
 			ProxyType::Secretary => matches!(
 				c,
 				RuntimeCall::SecretaryCollective { .. } |
-					RuntimeCall::SecretarySalary { .. } |
+					RuntimeCall::SecretarySalary(own_salary_call!()) |
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
@@ -385,7 +425,16 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
-			(ProxyType::NonTransfer, _) => true,
+			// Only list proxy types whose calls are all allowed by `NonTransfer`.
+			(
+				ProxyType::NonTransfer,
+				ProxyType::CancelProxy |
+				ProxyType::Collator |
+				ProxyType::Alliance |
+				ProxyType::Fellowship |
+				ProxyType::Ambassador |
+				ProxyType::Secretary,
+			) => true,
 			_ => false,
 		}
 	}

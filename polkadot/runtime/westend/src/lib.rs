@@ -970,10 +970,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				// Specifically omitting Sudo pallet
 				RuntimeCall::Proxy(..) |
 				RuntimeCall::Multisig(..) |
-				RuntimeCall::Registrar(paras_registrar::Call::register{..}) |
-				RuntimeCall::Registrar(paras_registrar::Call::deregister{..}) |
-				// Specifically omitting Registrar `swap`
-				RuntimeCall::Registrar(paras_registrar::Call::reserve{..}) |
+				// Specifically omitting the entire Registrar pallet
 				RuntimeCall::Crowdloan(..) |
 				RuntimeCall::Slots(..) |
 				RuntimeCall::Auctions(..) // Specifically omitting the entire XCM Pallet
@@ -1022,6 +1019,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
+			// `Auction` and `ParaRegistration` admit `Registrar` calls, and `SudoBalances` admits
+			// `Sudo` calls, which `NonTransfer` omits.
+			(
+				ProxyType::NonTransfer,
+				ProxyType::Auction | ProxyType::ParaRegistration | ProxyType::SudoBalances,
+			) => false,
 			(ProxyType::NonTransfer, _) => true,
 			_ => false,
 		}
