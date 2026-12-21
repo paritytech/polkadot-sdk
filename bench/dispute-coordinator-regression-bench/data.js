@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797862216668,
+  "lastUpdate": 1797878262649,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "OmarAbdulla7@hotmail.com",
-            "name": "Omar",
-            "username": "0xOmarA"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "b018f456e08863df9e2d0742e577ebbc29f0fb24",
-          "message": "[pallet-revive] Version Trivial Runtime API Functions (#12447)\n\n# Description\n\nThis PR versions all of the runtime API functions in pallet-revive which\nhave a trivial interface and therefore doesn't require us to add a lot\nof new wire types or move too many things around. Any runtime API\nfunction which required a complex wire type to be defined for it is\nintentionally not versioned in this PR.\n\nThe following checklist shows all of the runtime API functions we have\nin pallet-revive. The checked-off functions are the ones which have been\nversioned in this PR (plus the `trace_block` function which was\nversioned in #12244).\n\n- [ ] `eth_block`\n- [x] `eth_block_hash`\n- [x] `eth_receipt_data`\n- [x] `balance`\n- [x] `block_author`\n- [x] `block_gas_limit`\n- [x] `max_extrinsic_weight_in_gas`\n- [x] `gas_price`\n- [x] `nonce`\n- [x] `address`\n- [ ] `eth_transact`\n- [ ] `eth_transact_with_config`\n- [ ] `eth_estimate_gas`\n- [x] `eth_pre_dispatch_weight`\n- [ ] `call`\n- [ ] `instantiate`\n- [x] `upload_code`\n- [x] `get_storage_var_key`\n- [x] `get_storage`\n- [x] `trace_block`\n- [x] `trace_tx`\n- [ ] `trace_call`\n- [ ] `trace_call_with_config`\n- [x] `runtime_pallets_address`\n- [x] `code`\n- [x] `account_id`\n- [x] `new_balance_with_dust`\n\nMost notably is that all of the functions which make use of\n`GenericTransaction` or of `Block` have not been versioned yet. This is\nplanned in an upcoming PR.\n\nAlso, this PR adds a `GUIDE.md` file into the `pallet-revive-types`\ncrate which serves as a guide on how versioning can be done. This file\nwas written such that it can be consumed by us or by agents to do all of\nthe mechanical work needed to version any runtime API function. It\ncurrently contains a guide on how to version an unversioned runtime API\nfunction and I'm planning on adding a section on updating a versioned\nruntime API function in the future.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-01T17:09:47Z",
-          "tree_id": "e71c7e4a2c4b59da14f58ef78e17bb81128041f5",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/b018f456e08863df9e2d0742e577ebbc29f0fb24"
-        },
-        "date": 1782932820551,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002563142010000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010382290339999998,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009144226949999988,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010083675109999992,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940",
+          "message": "pallet-ranked-collective: let VoteWeight depend on the poll's class (#14246)\n\n## Summary\n\n`Config::VoteWeight` currently only sees the voter's rank relative to\nthe poll's minimum rank (`Convert<Rank, Votes>`). This adds a way for\nthe vote-weight scheme to also depend on the poll's class, which is\nneeded for cases where some poll classes should use flat\n(one-member-one-vote) weighting while others keep the usual\nrank-weighted schemes.\n\n- `Config::VoteWeight` now requires `VoteWeightOfClass<ClassOf<Self,\nI>>` instead of `Convert<Rank, Votes>`.\n- A blanket impl (`impl<Class, T: Convert<Rank, Votes>>\nVoteWeightOfClass<Class> for T`) means every existing `Convert`\nimplementor - `Unit`, `Linear`, `Geometric`, or any custom one - keeps\nsatisfying the new bound automatically. No runtime using this pallet\nneeds to change anything.\n- A class-dependent scheme (e.g. flat voting on some classes) should be\nimplemented in the runtime.\n\nChecked every existing `Config` impl in the repo (collectives-westend's\nambassador/fellowship/secretary, rococo's fellowship, kitchensink, and\nthe core-fellowship/salary integration test mocks) - they all use\n`Linear` or `Geometric` directly, so all compile unchanged against the\nnew bound.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Bastian Köcher <info@kchr.de>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-21T16:49:32Z",
+          "tree_id": "31c2b1a1675e49936bdc20e4eb608c8784f70f18",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940"
+        },
+        "date": 1797878216610,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009353261449999983,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010436750430000008,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025448682100000005,
             "unit": "seconds"
           }
         ]
