@@ -211,8 +211,24 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 		};
 		let response =
 			match FetchResponse::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &bytes[..]) {
-				Ok(response) => response,
-				_ => {
+				Ok(Ok(response)) => response,
+				Ok(Err(e)) => {
+					let result = match e {
+						FetchError::UnknownStream if kind.expects_unknown_stream() => {
+							"unknown_stream_pending"
+						},
+						FetchError::UnknownStream => "unknown_stream",
+						FetchError::UnknownRoot => "unknown_root",
+						FetchError::OutsideHorizon { .. } => "outside_horizon",
+						FetchError::BeyondHead => "beyond_head",
+					};
+					observation.attempt(result);
+					only_pending &= result == "unknown_stream_pending";
+					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} refused: {e:?}");
+					refusals.push((peer, e));
+					continue;
+				},
+				Err(_) => {
 					observation.attempt("decode_error");
 					only_pending = false;
 					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
@@ -220,25 +236,6 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 					continue;
 				},
 			};
-		let response = match response {
-			Ok(response) => response,
-			Err(e) => {
-				let result = match e {
-					FetchError::UnknownStream if kind.expects_unknown_stream() => {
-						"unknown_stream_pending"
-					},
-					FetchError::UnknownStream => "unknown_stream",
-					FetchError::UnknownRoot => "unknown_root",
-					FetchError::OutsideHorizon { .. } => "outside_horizon",
-					FetchError::BeyondHead => "beyond_head",
-				};
-				observation.attempt(result);
-				only_pending &= result == "unknown_stream_pending";
-				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} refused: {e:?}");
-				refusals.push((peer, e));
-				continue;
-			},
-		};
 		let verified = match stored {
 			Some(stored) => verify_channel_messages(request, &response, stored),
 			None => verify_messages(request, &response),

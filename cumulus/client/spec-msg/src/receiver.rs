@@ -249,32 +249,29 @@ where
 				if buffer_full(start - cursor, buffered_bytes) { 0 } else { FETCH_MAX_BYTES };
 			let mut result =
 				self.fetch_from_frontier(source, stream, root, &frontier, max_bytes).await;
-			// A failed fetch from held payloads: a verified divergence means they are another
-			// fork's, and an older root may end within them. Fetch again from the cursor, and
-			// replace them only once verified: a refusal alone must not drop them.
-			if start > cursor {
-				let diverged = matches!(result, Err(RequestError::Diverged));
-				let beyond = matches!(&result, Err(RequestError::Unserved { refusals })
-					if refusals.iter().any(|(_, refusal)| *refusal == FetchError::BeyondHead));
-				if diverged || beyond {
-					log::debug!(
-						target: LOG_TARGET,
-						"{stream:?} of {source:?} under {root:?} does not run through the held \
-						 payloads from {cursor}: fetching it again",
-					);
-					result = self
-						.fetch_from_frontier(source, stream, root, stored, FETCH_MAX_BYTES)
-						.await;
-					if diverged || result.is_ok() {
-						// One statement: a guard `drop`ped by hand still makes the future `!Send`.
-						self.state
-							.lock()
-							.sources
-							.entry(source)
-							.or_default()
-							.drop_payloads_from(&stream, cursor);
-						buffered_bytes = 0;
-					}
+			let diverged = matches!(result, Err(RequestError::Diverged));
+			let beyond = matches!(&result, Err(RequestError::Unserved { refusals })
+				if refusals.iter().any(|(_, refusal)| *refusal == FetchError::BeyondHead));
+			// Held payloads may be another fork's, or run past an older root's head: fetch again
+			// from the cursor.
+			if start > cursor && (diverged || beyond) {
+				log::debug!(
+					target: LOG_TARGET,
+					"{stream:?} of {source:?} under {root:?} does not run through the held \
+					 payloads from {cursor}: fetching it again",
+				);
+				result =
+					self.fetch_from_frontier(source, stream, root, stored, FETCH_MAX_BYTES).await;
+				// Insertion replaces the tail. Only proven divergence can discard it on failure.
+				if result.is_ok() {
+					buffered_bytes = 0;
+				} else if diverged {
+					self.state
+						.lock()
+						.sources
+						.entry(source)
+						.or_default()
+						.drop_payloads_from(&stream, cursor);
 				}
 			}
 			while let Ok(response) = result {

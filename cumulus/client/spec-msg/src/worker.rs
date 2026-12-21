@@ -309,42 +309,30 @@ where
 			log::warn!(target: LOG_TARGET, "Missing header {hash:?}");
 			return Err(ImportError::Retry);
 		};
-		let sends = match self.has_api(hash) {
-			Ok(true) => match self.client.runtime_api().outbound_messages(hash) {
-				Ok(sends) => sends,
-				Err(e) if state_unavailable(&e) => {
-					log::warn!(
-						target: LOG_TARGET,
-						"State of #{} {hash:?} unavailable: {e}",
-						header.number(),
-					);
-					return Err(ImportError::Pruned);
-				},
-				Err(e) => {
-					log::warn!(target: LOG_TARGET, "outbound_messages at {hash:?} failed: {e}");
-					return Err(ImportError::Retry);
-				},
-			},
-			Ok(false) => Vec::new(),
-			Err(e) if state_unavailable(&e) => {
-				log::warn!(
-					target: LOG_TARGET,
-					"State of #{} {hash:?} unavailable: {e}",
-					header.number(),
-				);
-				return Err(ImportError::Pruned);
-			},
-			Err(e) => {
-				log::warn!(target: LOG_TARGET, "Runtime version at {hash:?} unavailable: {e}");
-				return Err(ImportError::Retry);
-			},
+		let number = *header.number();
+		let read_error = |operation: &str, e: sp_api::ApiError| {
+			if state_unavailable(&e) {
+				log::warn!(target: LOG_TARGET, "State of #{number} {hash:?} unavailable: {e}");
+				ImportError::Pruned
+			} else {
+				log::warn!(target: LOG_TARGET, "{operation} at {hash:?} failed: {e}");
+				ImportError::Retry
+			}
+		};
+		let sends = if self.has_api(hash).map_err(|e| read_error("Runtime version lookup", e))? {
+			self.client
+				.runtime_api()
+				.outbound_messages(hash)
+				.map_err(|e| read_error("outbound_messages", e))?
+		} else {
+			Vec::new()
 		};
 		let committed = read_streams_root(header.digest());
 		let sent: usize = sends.iter().map(|(_, payloads)| payloads.len()).sum();
 		let result = self.archive.write().import_block(
 			hash,
 			*header.parent_hash(),
-			(*header.number()).saturated_into(),
+			number.saturated_into(),
 			sends,
 			committed,
 		);
@@ -355,8 +343,7 @@ where
 		if sent > 0 {
 			log::debug!(
 				target: LOG_TARGET,
-				"Archived block #{} {hash:?}: {sent} sends, committing {committed:?}",
-				header.number(),
+				"Archived block #{number} {hash:?}: {sent} sends, committing {committed:?}",
 			);
 		}
 		Ok(())
