@@ -281,6 +281,37 @@ benchmarks_instance_pallet! {
 		assert_last_event::<T, I>(Event::Issued { collection, item, owner: caller }.into());
 	}
 
+	// The worst case of `mint`: the mint type is `HolderOf` another collection, and the mint has
+	// a price that goes to another account.
+	mint_holder_of {
+		let (ticket_collection, caller, caller_lookup) = create_collection::<T, I>();
+		let (ticket, ..) = mint_item::<T, I>(0);
+
+		let owner: T::AccountId = account("owner", 0, SEED);
+		let price = T::Currency::minimum_balance();
+		T::Currency::make_free_balance_be(&owner, price + price);
+		let collection = T::Helper::collection(1);
+		assert_ok!(Nfts::<T, I>::force_create(
+			SystemOrigin::Root.into(),
+			T::Lookup::unlookup(owner.clone()),
+			default_collection_config::<T, I>()
+		));
+		assert_ok!(Nfts::<T, I>::update_mint_settings(
+			SystemOrigin::Signed(owner).into(),
+			collection,
+			MintSettings {
+				mint_type: MintType::HolderOf(ticket_collection),
+				price: Some(price),
+				..Default::default()
+			}
+		));
+		let item = T::Helper::item(0);
+		let witness = MintWitness { owned_item: Some(ticket), mint_price: Some(price) };
+	}: mint(SystemOrigin::Signed(caller.clone()), collection, item, caller_lookup, Some(witness))
+	verify {
+		assert_last_event::<T, I>(Event::Issued { collection, item, owner: caller }.into());
+	}
+
 	force_mint {
 		let (collection, caller, caller_lookup) = create_collection::<T, I>();
 		let item = T::Helper::item(0);

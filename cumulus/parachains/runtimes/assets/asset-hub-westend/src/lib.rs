@@ -1600,6 +1600,7 @@ impl pallet_migrations::Config for Runtime {
 		pallet_revive::migrations::v6::Migration<Runtime>,
 		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v6.
 		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
+		pallet_nfts::migration::recount_attributes::RecountAttributes<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]
@@ -2688,6 +2689,12 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 
 				fn verify_set_code() {
 					System::assert_last_event(cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into());
+				}
+
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 			}
 
