@@ -1266,6 +1266,9 @@ impl<T: Config> Pallet<T> {
 		}
 
 		Ok(())
+	}
+}
+
 /// Return the weight of a dispatch call result as an `Option`.
 ///
 /// Will return the weight regardless of what the state of the result is.
