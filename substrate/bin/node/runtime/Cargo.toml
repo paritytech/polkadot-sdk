@@ -54,7 +54,6 @@ indiv-pallet-chunks-manager = { workspace = true }
 indiv-pallet-coinage = { workspace = true }
 indiv-pallet-dotns-gateway = { workspace = true }
 indiv-pallet-dummy-dim = { workspace = true }
-# game has a `testnet` feature.
 indiv-pallet-game = { features = ["testnet"], workspace = true }
 indiv-pallet-honour = { workspace = true }
 indiv-pallet-members = { workspace = true }
@@ -63,7 +62,6 @@ indiv-pallet-members-subscriber = { workspace = true }
 indiv-pallet-mob-rule = { workspace = true }
 indiv-pallet-network-suffix = { workspace = true }
 indiv-pallet-nft-claims = { workspace = true }
-# nft-credits has a `testnet` feature.
 indiv-pallet-nft-credits = { features = ["testnet"], workspace = true }
 indiv-pallet-origin-restriction = { workspace = true }
 indiv-pallet-people = { workspace = true }
