@@ -76,7 +76,7 @@ pub fn derive(item: proc_macro::TokenStream) -> proc_macro::TokenStream {
 			#weight_info_provider_ident: XcmWeightInfo #enum_ty_generics
 		));
 		let (impl_generics, _, where_clause) = impl_source_generics.split_for_impl();
-		(quote::quote!(#impl_generics), quote::quote!(#where_clause))
+		(impl_generics, where_clause)
 	};
 
 	match data {
@@ -125,11 +125,7 @@ pub fn derive(item: proc_macro::TokenStream) -> proc_macro::TokenStream {
 				})
 				.unzip();
 
-			let body = if match_arms.is_empty() {
-				quote::quote!(match *self {})
-			} else {
-				quote::quote!(match self { #(#match_arms)* })
-			};
+			let body = quote::quote!(match self { #(#match_arms)* });
 
 			let res = quote::quote! {
 				pub trait XcmWeightInfo #generics #trait_where_clause {
