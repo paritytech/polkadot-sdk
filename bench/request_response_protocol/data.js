@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797782735140,
+  "lastUpdate": 1797852307350,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -163835,6 +163835,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2838809122,
             "range": "± 20692382",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "25483142+joepetrowski@users.noreply.github.com",
+            "name": "joe petrowski",
+            "username": "joepetrowski"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8e921661df31469380f2ac0142452c2bdad5425d",
+          "message": "`asset-test-utils`: buy unlimited weight in the native teleport test (#14390)\n\n`teleports_for_native_asset_works` sends its `BuyExecution` with a\nhard-coded limit, `Limited(Weight::from_parts(3035310000, 65536))`. A\nruntime whose message weighs more than that fails the test at the\nbarrier.\n\nUse `Unlimited`, as the other tests in this file already do. The barrier\nthen sets the limit to the message's own weight, so the test follows the\nweights of the runtime under test.\n\nThis is needed as a patch release of `asset-test-utils` on `stable2612`:\nboth Fellowship Asset Hubs fail the test after their stable2612 re-bench\n(polkadot-fellows/runtimes#1439).\n\n## Testing\n\n- The test passes on Asset Hub Westend, Asset Hub Rococo, Bridge Hub\nWestend, and Bridge Hub Rococo.\n- With this change applied to `asset-test-utils` 47.0.0, both Fellowship\nAsset Hubs pass their runtime tests at the head of\npolkadot-fellows/runtimes#1439.",
+          "timestamp": "2026-12-21T09:57:54Z",
+          "tree_id": "5baed8300b99ce2f436680fa82cd41cd652244f3",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8e921661df31469380f2ac0142452c2bdad5425d"
+        },
+        "date": 1797852264245,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21255179,
+            "range": "± 342648",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21542575,
+            "range": "± 161232",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22814860,
+            "range": "± 167906",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 27268410,
+            "range": "± 181059",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 61942900,
+            "range": "± 855391",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 387007443,
+            "range": "± 9252985",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3068553431,
+            "range": "± 30456716",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17765121,
+            "range": "± 128768",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17939366,
+            "range": "± 210885",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 19038039,
+            "range": "± 244952",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23647969,
+            "range": "± 222562",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63240820,
+            "range": "± 999062",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 376263574,
+            "range": "± 3493696",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2850955739,
+            "range": "± 29167187",
             "unit": "ns/iter"
           }
         ]
