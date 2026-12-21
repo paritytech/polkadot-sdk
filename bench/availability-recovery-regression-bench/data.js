@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797861969382,
+  "lastUpdate": 1797878009619,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "egor@parity.io",
-            "name": "Egor_P",
-            "username": "EgorPopelyaev"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "dae5ec991842474c23a63142f4963988813f79b5",
-          "message": "[Release|CI/CD] Fix checkout of existing post-crates-release branch (#12567)\n\nThis PR fixes an issue with the checkout of existing\n`post-crate-release-stablYYMM` branch in case when it was created and\npushed to origin, but Publish crates pipeline has not ran yet",
-          "timestamp": "2026-07-06T10:26:46Z",
-          "tree_id": "6661d6173cd19a4447e2c9cce65cce967d985bca",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/dae5ec991842474c23a63142f4963988813f79b5"
-        },
-        "date": 1783348484767,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14381467023333333,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.61263476426667,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-recovery",
             "value": 11.033075931033332,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "nasihudeen04@gmail.com",
+            "name": "Nasihudeen Jimoh",
+            "username": "Kanasjnr"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940",
+          "message": "pallet-ranked-collective: let VoteWeight depend on the poll's class (#14246)\n\n## Summary\n\n`Config::VoteWeight` currently only sees the voter's rank relative to\nthe poll's minimum rank (`Convert<Rank, Votes>`). This adds a way for\nthe vote-weight scheme to also depend on the poll's class, which is\nneeded for cases where some poll classes should use flat\n(one-member-one-vote) weighting while others keep the usual\nrank-weighted schemes.\n\n- `Config::VoteWeight` now requires `VoteWeightOfClass<ClassOf<Self,\nI>>` instead of `Convert<Rank, Votes>`.\n- A blanket impl (`impl<Class, T: Convert<Rank, Votes>>\nVoteWeightOfClass<Class> for T`) means every existing `Convert`\nimplementor - `Unit`, `Linear`, `Geometric`, or any custom one - keeps\nsatisfying the new bound automatically. No runtime using this pallet\nneeds to change anything.\n- A class-dependent scheme (e.g. flat voting on some classes) should be\nimplemented in the runtime.\n\nChecked every existing `Config` impl in the repo (collectives-westend's\nambassador/fellowship/secretary, rococo's fellowship, kitchensink, and\nthe core-fellowship/salary integration test mocks) - they all use\n`Linear` or `Geometric` directly, so all compile unchanged against the\nnew bound.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Bastian Köcher <git@kchr.de>\nCo-authored-by: Bastian Köcher <info@kchr.de>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-21T16:49:32Z",
+          "tree_id": "31c2b1a1675e49936bdc20e4eb608c8784f70f18",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a540b9e7fe9298c3dda7cebaf76b3c1f0bc39940"
+        },
+        "date": 1797877963674,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.039699062033332,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12378897386666668,
             "unit": "seconds"
           }
         ]
