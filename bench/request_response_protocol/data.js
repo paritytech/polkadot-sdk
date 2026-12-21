@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797880493289,
+  "lastUpdate": 1797891679057,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -164267,6 +164267,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2787346408,
             "range": "± 28138294",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ismailov.m.h@gmail.com",
+            "name": "muharem",
+            "username": "muharem"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a4c4c0abb42428c3f3f2047f58f4719a5638419e",
+          "message": "pallet-assets: benchmark destroy_approvals with distinct approval owners (#14355)\n\nThe `destroy_approvals` benchmark now creates each approval from a\ndistinct owner account.\n\nDestroying an approval unreserves the deposit of its owner. With\ndistinct owner per approval, the benchmark measures new\n`System::Account` access for every removed approval.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-21T20:56:41Z",
+          "tree_id": "0338102efcfcffdb333878de0790cf1256dfdf27",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a4c4c0abb42428c3f3f2047f58f4719a5638419e"
+        },
+        "date": 1797891636370,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 21511255,
+            "range": "± 236942",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 22052236,
+            "range": "± 234382",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 23548027,
+            "range": "± 380662",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26350999,
+            "range": "± 83279",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60531542,
+            "range": "± 1083904",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 379561976,
+            "range": "± 2388990",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 3019974583,
+            "range": "± 210838982",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17519797,
+            "range": "± 103350",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17791850,
+            "range": "± 206617",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18326922,
+            "range": "± 296602",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23512874,
+            "range": "± 420759",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 64352640,
+            "range": "± 993978",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 381430365,
+            "range": "± 4374497",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2829800114,
+            "range": "± 26030354",
             "unit": "ns/iter"
           }
         ]
