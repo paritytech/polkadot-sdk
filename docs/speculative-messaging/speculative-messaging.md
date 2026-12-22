@@ -505,11 +505,11 @@ penalizing the peer, even if check 5 also fails.
    fails check 2. Otherwise, a source that rewrites its history could fork B every time the author
    rotates.
 6. **Resubmissions:** When resubmitting an unaccumulated block in a new work package, keep the block
-   and pick a `TargetRoot` at the new anchor. Keep any existing lifts that already end at that
-   `TargetRoot`. For any lift that's missing or doesn't match, send zero-payload lift requests
-   (`Range { start: end.leaf_count, max_bytes: 0, .. }`). If lifts are still missing, or the
-   block's anchor or lookup anchor can't be proved anymore, drop the block and everything built on
-   it.
+   and pick a `TargetRoot` for each source from the newest 48 roots in its ring at the new anchor.
+   Every stream the block read from that source must have a lift that verifies under this root.
+   Missing lifts can be requested with `Range { start: end.leaf_count, max_bytes: 0, .. }`. If a
+   source still has no such root, or the block's own anchor or lookup anchor can't be proved
+   anymore, drop the block and everything built on it.
 
 
 ### Failure Matrix
@@ -518,7 +518,7 @@ penalizing the peer, even if check 5 also fails.
 |---|---|---|---|
 | Fetch error, timeout, or failed verification | Requester | Query another peer | Latency |
 | Sender stream reset or rewritten below cursor | Collator | Stop consuming from stream | Channel halts (see below) |
-| Missing lift or unprovable anchor on resubmission | Collator | Drop block and its descendants | Latency |
+| No usable `TargetRoot` or unprovable anchor on resubmission | Collator | Drop block and its descendants | Latency |
 | Declared `TargetRoot` missing from source's ring | Accumulate | Reject candidate and descendants | Latency |
 | Source parachain deregistered | Collator | Stop consuming; drop unlifted blocks | Unconsumed tail messages lost |
 | Invalid channel leaf sequence/format | Receiver runtime | Reject leaf as inadmissible; stop channel | Lane halts until B upgrades or force-closes it |
