@@ -343,10 +343,10 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#193 id=193 data-nosnippet>193</a>///
 <a href=#194 id=194 data-nosnippet>194</a>/// ### Optional Attributes
 <a href=#195 id=195 data-nosnippet>195</a>///
-<a href=#196 id=196 data-nosnippet>196</a>/// The keywords `extra` and `skip_meta` can be provided as optional arguments to the
-<a href=#197 id=197 data-nosnippet>197</a>/// `#[benchmark]` attribute, i.e. `#[benchmark(extra, skip_meta)]`. Including either of these
-<a href=#198 id=198 data-nosnippet>198</a>/// will enable the `extra` or `skip_meta` option, respectively. These options enable the same
-<a href=#199 id=199 data-nosnippet>199</a>/// behavior they did in the old benchmarking syntax in `frame_benchmarking`, namely:
+<a href=#196 id=196 data-nosnippet>196</a>/// The keywords `extra`, `skip_meta` and `pov_mode` can be provided as optional arguments to the
+<a href=#197 id=197 data-nosnippet>197</a>/// `#[benchmark]` attribute, i.e. `#[benchmark(extra, skip_meta)]`. Including `extra` or
+<a href=#198 id=198 data-nosnippet>198</a>/// `skip_meta` will enable the respective option. These options enable the same behavior they
+<a href=#199 id=199 data-nosnippet>199</a>/// did in the old benchmarking syntax in `frame_benchmarking`, namely:
 <a href=#200 id=200 data-nosnippet>200</a>///
 <a href=#201 id=201 data-nosnippet>201</a>/// #### `extra`
 <a href=#202 id=202 data-nosnippet>202</a>///
@@ -360,234 +360,266 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#210 id=210 data-nosnippet>210</a>/// 0x… in case a storage key that does not have metadata. Note that this skips the analysis of
 <a href=#211 id=211 data-nosnippet>211</a>/// all accesses, not just ones without metadata.
 <a href=#212 id=212 data-nosnippet>212</a>///
-<a href=#213 id=213 data-nosnippet>213</a>/// ## Where Clause
+<a href=#213 id=213 data-nosnippet>213</a>/// #### `pov_mode`
 <a href=#214 id=214 data-nosnippet>214</a>///
-<a href=#215 id=215 data-nosnippet>215</a>/// Some pallets require a where clause specifying constraints on their generics to make
-<a href=#216 id=216 data-nosnippet>216</a>/// writing benchmarks feasible. To accommodate this situation, you can provide such a where
-<a href=#217 id=217 data-nosnippet>217</a>/// clause as the (only) argument to the `#[benchmarks]` or `#[instance_benchmarks]` attribute
-<a href=#218 id=218 data-nosnippet>218</a>/// macros. Below is an example of this taken from the `message-queue` pallet.
+<a href=#215 id=215 data-nosnippet>215</a>/// Selects how the proof size (PoV) of the storage accessed by the benchmark is estimated. It
+<a href=#216 id=216 data-nosnippet>216</a>/// is written as `pov_mode = &lt;Mode&gt;`, optionally followed by per-key overrides in braces:
+<a href=#217 id=217 data-nosnippet>217</a>/// `pov_mode = &lt;Mode&gt; { &lt;key&gt;: &lt;Mode&gt;, .. }`. It can be given only once per benchmark. The
+<a href=#218 id=218 data-nosnippet>218</a>/// modes are:
 <a href=#219 id=219 data-nosnippet>219</a>///
-<a href=#220 id=220 data-nosnippet>220</a>/// ```ignore
-<a href=#221 id=221 data-nosnippet>221</a>/// #[benchmarks(
-<a href=#222 id=222 data-nosnippet>222</a>/// 	where
-<a href=#223 id=223 data-nosnippet>223</a>/// 		&lt;&lt;T as Config&gt;::MessageProcessor as ProcessMessage&gt;::Origin: From&lt;u32&gt; + PartialEq,
-<a href=#224 id=224 data-nosnippet>224</a>/// 		&lt;T as Config&gt;::Size: From&lt;u32&gt;,
-<a href=#225 id=225 data-nosnippet>225</a>/// )]
-<a href=#226 id=226 data-nosnippet>226</a>/// mod benchmarks {
-<a href=#227 id=227 data-nosnippet>227</a>/// 	use super::*;
-<a href=#228 id=228 data-nosnippet>228</a>/// 	// ...
-<a href=#229 id=229 data-nosnippet>229</a>/// }
-<a href=#230 id=230 data-nosnippet>230</a>/// ```
-<a href=#231 id=231 data-nosnippet>231</a>///
-<a href=#232 id=232 data-nosnippet>232</a>/// ## Benchmark Tests
-<a href=#233 id=233 data-nosnippet>233</a>///
-<a href=#234 id=234 data-nosnippet>234</a>/// Benchmark tests can be generated using the old syntax in `frame_benchmarking`,
-<a href=#235 id=235 data-nosnippet>235</a>/// including the `frame_benchmarking::impl_benchmark_test_suite` macro.
-<a href=#236 id=236 data-nosnippet>236</a>///
-<a href=#237 id=237 data-nosnippet>237</a>/// An example is shown below (taken from the `message-queue` pallet's `benchmarking` module):
-<a href=#238 id=238 data-nosnippet>238</a>/// ```ignore
-<a href=#239 id=239 data-nosnippet>239</a>/// #[benchmarks]
-<a href=#240 id=240 data-nosnippet>240</a>/// mod benchmarks {
-<a href=#241 id=241 data-nosnippet>241</a>/// 	use super::*;
-<a href=#242 id=242 data-nosnippet>242</a>/// 	// ...
-<a href=#243 id=243 data-nosnippet>243</a>/// 	impl_benchmark_test_suite!(
-<a href=#244 id=244 data-nosnippet>244</a>/// 		MessageQueue,
-<a href=#245 id=245 data-nosnippet>245</a>/// 		crate::mock::new_test_ext::&lt;crate::integration_test::Test&gt;(),
-<a href=#246 id=246 data-nosnippet>246</a>/// 		crate::integration_test::Test
-<a href=#247 id=247 data-nosnippet>247</a>/// 	);
-<a href=#248 id=248 data-nosnippet>248</a>/// }
-<a href=#249 id=249 data-nosnippet>249</a>/// ```
-<a href=#250 id=250 data-nosnippet>250</a>///
-<a href=#251 id=251 data-nosnippet>251</a>/// ## Benchmark Function Generation
-<a href=#252 id=252 data-nosnippet>252</a>///
-<a href=#253 id=253 data-nosnippet>253</a>/// The benchmark function definition that you provide is used to automatically create a number
-<a href=#254 id=254 data-nosnippet>254</a>/// of impls and structs required by the benchmarking engine. Additionally, a benchmark
-<a href=#255 id=255 data-nosnippet>255</a>/// function is also generated that resembles the function definition you provide, with a few
-<a href=#256 id=256 data-nosnippet>256</a>/// modifications:
-<a href=#257 id=257 data-nosnippet>257</a>/// 1. The function name is transformed from i.e. `original_name` to `_original_name` so as not to
-<a href=#258 id=258 data-nosnippet>258</a>///    collide with the struct `original_name` that is created for some of the benchmarking engine
-<a href=#259 id=259 data-nosnippet>259</a>///    impls.
-<a href=#260 id=260 data-nosnippet>260</a>/// 2. Appropriate `T: Config` and `I` (if this is an instance benchmark) generics are added to the
-<a href=#261 id=261 data-nosnippet>261</a>///    function automatically during expansion, so you should not add these manually on your
-<a href=#262 id=262 data-nosnippet>262</a>///    function definition (but you may make use of `T` and `I` anywhere within your benchmark
-<a href=#263 id=263 data-nosnippet>263</a>///    function, in any of the three sections (setup, call, verification).
-<a href=#264 id=264 data-nosnippet>264</a>/// 3. Arguments such as `u: Linear&lt;10, 100&gt;` are converted to `u: u32` to make the function
-<a href=#265 id=265 data-nosnippet>265</a>///    directly callable.
-<a href=#266 id=266 data-nosnippet>266</a>/// 4. A `verify: bool` param is added as the last argument. Specifying `true` will result in the
-<a href=#267 id=267 data-nosnippet>267</a>///    verification section of your function executing, while a value of `false` will skip
-<a href=#268 id=268 data-nosnippet>268</a>///    verification.
-<a href=#269 id=269 data-nosnippet>269</a>/// 5. If you specify a return type on the function definition, it must conform to the [rules
-<a href=#270 id=270 data-nosnippet>270</a>///    below](#support-for-result-benchmarkerror-and-the--operator), and the last statement of the
-<a href=#271 id=271 data-nosnippet>271</a>///    function definition must resolve to something compatible with `Result&lt;(), BenchmarkError&gt;`.
-<a href=#272 id=272 data-nosnippet>272</a>///
-<a href=#273 id=273 data-nosnippet>273</a>/// The reason we generate an actual function as part of the expansion is to allow the compiler
-<a href=#274 id=274 data-nosnippet>274</a>/// to enforce several constraints that would otherwise be difficult to enforce and to reduce
-<a href=#275 id=275 data-nosnippet>275</a>/// developer confusion (especially regarding the use of the `?` operator, as covered below).
-<a href=#276 id=276 data-nosnippet>276</a>///
-<a href=#277 id=277 data-nosnippet>277</a>/// Note that any attributes, comments, and doc comments attached to your benchmark function
-<a href=#278 id=278 data-nosnippet>278</a>/// definition are also carried over onto the resulting benchmark function and the struct for
-<a href=#279 id=279 data-nosnippet>279</a>/// that benchmark. As a result you should be careful about what attributes you attach here as
-<a href=#280 id=280 data-nosnippet>280</a>/// they will be replicated in multiple places.
-<a href=#281 id=281 data-nosnippet>281</a>///
-<a href=#282 id=282 data-nosnippet>282</a>/// ### Support for `Result&lt;(), BenchmarkError&gt;` and the `?` operator
-<a href=#283 id=283 data-nosnippet>283</a>///
-<a href=#284 id=284 data-nosnippet>284</a>/// You may optionally specify `Result&lt;(), BenchmarkError&gt;` as the return type of your
-<a href=#285 id=285 data-nosnippet>285</a>/// benchmark function definition. If you do so, you must return a compatible `Result&lt;(),
-<a href=#286 id=286 data-nosnippet>286</a>/// BenchmarkError&gt;` as the *last statement* of your benchmark function definition. You may
-<a href=#287 id=287 data-nosnippet>287</a>/// also use the `?` operator throughout your benchmark function definition if you choose to
-<a href=#288 id=288 data-nosnippet>288</a>/// follow this route. See the example below:
-<a href=#289 id=289 data-nosnippet>289</a>///
-<a href=#290 id=290 data-nosnippet>290</a>/// ```ignore
-<a href=#291 id=291 data-nosnippet>291</a>/// #![cfg(feature = "runtime-benchmarks")]
-<a href=#292 id=292 data-nosnippet>292</a>///
-<a href=#293 id=293 data-nosnippet>293</a>/// use super::{mock_helpers::*, Pallet as MyPallet};
-<a href=#294 id=294 data-nosnippet>294</a>/// use frame_benchmarking::v2::*;
-<a href=#295 id=295 data-nosnippet>295</a>///
-<a href=#296 id=296 data-nosnippet>296</a>/// #[benchmarks]
-<a href=#297 id=297 data-nosnippet>297</a>/// mod benchmarks {
-<a href=#298 id=298 data-nosnippet>298</a>/// 	use super::*;
-<a href=#299 id=299 data-nosnippet>299</a>///
-<a href=#300 id=300 data-nosnippet>300</a>/// 	#[benchmark]
-<a href=#301 id=301 data-nosnippet>301</a>/// 	fn bench_name(x: Linear&lt;5, 25&gt;) -&gt; Result&lt;(), BenchmarkError&gt; {
-<a href=#302 id=302 data-nosnippet>302</a>/// 		// setup code
-<a href=#303 id=303 data-nosnippet>303</a>/// 		let z = x + 4;
-<a href=#304 id=304 data-nosnippet>304</a>/// 		let caller = whitelisted_caller();
-<a href=#305 id=305 data-nosnippet>305</a>///
-<a href=#306 id=306 data-nosnippet>306</a>/// 		// note we can make use of the ? operator here because of the return type
-<a href=#307 id=307 data-nosnippet>307</a>/// 		something(z)?;
+<a href=#220 id=220 data-nosnippet>220</a>/// - `MaxEncodedLen`: use the maximal encoded length of the accessed value, as given by
+<a href=#221 id=221 data-nosnippet>221</a>///   `MaxEncodedLen`. This needs the storage item to be bounded.
+<a href=#222 id=222 data-nosnippet>222</a>/// - `Measured`: use the size of the value that the benchmark actually accessed, plus some trie
+<a href=#223 id=223 data-nosnippet>223</a>///   overhead. Use it where no `MaxEncodedLen` bound exists. The benchmark runs against an empty
+<a href=#224 id=224 data-nosnippet>224</a>///   snapshot, so the measured size depends on what the benchmark itself puts into storage and can
+<a href=#225 id=225 data-nosnippet>225</a>///   be off for the real chain state.
+<a href=#226 id=226 data-nosnippet>226</a>/// - `Ignored`: do not estimate the proof size.
+<a href=#227 id=227 data-nosnippet>227</a>///
+<a href=#228 id=228 data-nosnippet>228</a>/// The mode given first is the default for all storage keys that the benchmark touches. A key
+<a href=#229 id=229 data-nosnippet>229</a>/// in the braces overrides it for that key. A key is the name of a pallet, such as `Whitelist`,
+<a href=#230 id=230 data-nosnippet>230</a>/// which covers all of its storage items, or of one of its storage items, such as
+<a href=#231 id=231 data-nosnippet>231</a>/// `Preimage::PreimageFor`. Without the attribute the mode is taken from the
+<a href=#232 id=232 data-nosnippet>232</a>/// `--default-pov-mode` option of `frame-benchmarking-cli`, which is `max-encoded-len` unless
+<a href=#233 id=233 data-nosnippet>233</a>/// set otherwise.
+<a href=#234 id=234 data-nosnippet>234</a>///
+<a href=#235 id=235 data-nosnippet>235</a>/// ```ignore
+<a href=#236 id=236 data-nosnippet>236</a>/// #[benchmark(pov_mode = MaxEncodedLen {
+<a href=#237 id=237 data-nosnippet>237</a>/// 	// Skip the proof size estimate for this pallet.
+<a href=#238 id=238 data-nosnippet>238</a>/// 	Whitelist: Ignored,
+<a href=#239 id=239 data-nosnippet>239</a>/// 	// Use the measured size for this item only.
+<a href=#240 id=240 data-nosnippet>240</a>/// 	Preimage::PreimageFor: Measured
+<a href=#241 id=241 data-nosnippet>241</a>/// })]
+<a href=#242 id=242 data-nosnippet>242</a>/// fn dispatch_whitelisted_call(n: Linear&lt;1, 10_000&gt;) { /* .. */ }
+<a href=#243 id=243 data-nosnippet>243</a>/// ```
+<a href=#244 id=244 data-nosnippet>244</a>///
+<a href=#245 id=245 data-nosnippet>245</a>/// ## Where Clause
+<a href=#246 id=246 data-nosnippet>246</a>///
+<a href=#247 id=247 data-nosnippet>247</a>/// Some pallets require a where clause specifying constraints on their generics to make
+<a href=#248 id=248 data-nosnippet>248</a>/// writing benchmarks feasible. To accommodate this situation, you can provide such a where
+<a href=#249 id=249 data-nosnippet>249</a>/// clause as the (only) argument to the `#[benchmarks]` or `#[instance_benchmarks]` attribute
+<a href=#250 id=250 data-nosnippet>250</a>/// macros. Below is an example of this taken from the `message-queue` pallet.
+<a href=#251 id=251 data-nosnippet>251</a>///
+<a href=#252 id=252 data-nosnippet>252</a>/// ```ignore
+<a href=#253 id=253 data-nosnippet>253</a>/// #[benchmarks(
+<a href=#254 id=254 data-nosnippet>254</a>/// 	where
+<a href=#255 id=255 data-nosnippet>255</a>/// 		&lt;&lt;T as Config&gt;::MessageProcessor as ProcessMessage&gt;::Origin: From&lt;u32&gt; + PartialEq,
+<a href=#256 id=256 data-nosnippet>256</a>/// 		&lt;T as Config&gt;::Size: From&lt;u32&gt;,
+<a href=#257 id=257 data-nosnippet>257</a>/// )]
+<a href=#258 id=258 data-nosnippet>258</a>/// mod benchmarks {
+<a href=#259 id=259 data-nosnippet>259</a>/// 	use super::*;
+<a href=#260 id=260 data-nosnippet>260</a>/// 	// ...
+<a href=#261 id=261 data-nosnippet>261</a>/// }
+<a href=#262 id=262 data-nosnippet>262</a>/// ```
+<a href=#263 id=263 data-nosnippet>263</a>///
+<a href=#264 id=264 data-nosnippet>264</a>/// ## Benchmark Tests
+<a href=#265 id=265 data-nosnippet>265</a>///
+<a href=#266 id=266 data-nosnippet>266</a>/// Benchmark tests can be generated using the old syntax in `frame_benchmarking`,
+<a href=#267 id=267 data-nosnippet>267</a>/// including the `frame_benchmarking::impl_benchmark_test_suite` macro.
+<a href=#268 id=268 data-nosnippet>268</a>///
+<a href=#269 id=269 data-nosnippet>269</a>/// An example is shown below (taken from the `message-queue` pallet's `benchmarking` module):
+<a href=#270 id=270 data-nosnippet>270</a>/// ```ignore
+<a href=#271 id=271 data-nosnippet>271</a>/// #[benchmarks]
+<a href=#272 id=272 data-nosnippet>272</a>/// mod benchmarks {
+<a href=#273 id=273 data-nosnippet>273</a>/// 	use super::*;
+<a href=#274 id=274 data-nosnippet>274</a>/// 	// ...
+<a href=#275 id=275 data-nosnippet>275</a>/// 	impl_benchmark_test_suite!(
+<a href=#276 id=276 data-nosnippet>276</a>/// 		MessageQueue,
+<a href=#277 id=277 data-nosnippet>277</a>/// 		crate::mock::new_test_ext::&lt;crate::integration_test::Test&gt;(),
+<a href=#278 id=278 data-nosnippet>278</a>/// 		crate::integration_test::Test
+<a href=#279 id=279 data-nosnippet>279</a>/// 	);
+<a href=#280 id=280 data-nosnippet>280</a>/// }
+<a href=#281 id=281 data-nosnippet>281</a>/// ```
+<a href=#282 id=282 data-nosnippet>282</a>///
+<a href=#283 id=283 data-nosnippet>283</a>/// ## Benchmark Function Generation
+<a href=#284 id=284 data-nosnippet>284</a>///
+<a href=#285 id=285 data-nosnippet>285</a>/// The benchmark function definition that you provide is used to automatically create a number
+<a href=#286 id=286 data-nosnippet>286</a>/// of impls and structs required by the benchmarking engine. Additionally, a benchmark
+<a href=#287 id=287 data-nosnippet>287</a>/// function is also generated that resembles the function definition you provide, with a few
+<a href=#288 id=288 data-nosnippet>288</a>/// modifications:
+<a href=#289 id=289 data-nosnippet>289</a>/// 1. The function name is transformed from i.e. `original_name` to `_original_name` so as not to
+<a href=#290 id=290 data-nosnippet>290</a>///    collide with the struct `original_name` that is created for some of the benchmarking engine
+<a href=#291 id=291 data-nosnippet>291</a>///    impls.
+<a href=#292 id=292 data-nosnippet>292</a>/// 2. Appropriate `T: Config` and `I` (if this is an instance benchmark) generics are added to the
+<a href=#293 id=293 data-nosnippet>293</a>///    function automatically during expansion, so you should not add these manually on your
+<a href=#294 id=294 data-nosnippet>294</a>///    function definition (but you may make use of `T` and `I` anywhere within your benchmark
+<a href=#295 id=295 data-nosnippet>295</a>///    function, in any of the three sections (setup, call, verification).
+<a href=#296 id=296 data-nosnippet>296</a>/// 3. Arguments such as `u: Linear&lt;10, 100&gt;` are converted to `u: u32` to make the function
+<a href=#297 id=297 data-nosnippet>297</a>///    directly callable.
+<a href=#298 id=298 data-nosnippet>298</a>/// 4. A `verify: bool` param is added as the last argument. Specifying `true` will result in the
+<a href=#299 id=299 data-nosnippet>299</a>///    verification section of your function executing, while a value of `false` will skip
+<a href=#300 id=300 data-nosnippet>300</a>///    verification.
+<a href=#301 id=301 data-nosnippet>301</a>/// 5. If you specify a return type on the function definition, it must conform to the [rules
+<a href=#302 id=302 data-nosnippet>302</a>///    below](#support-for-result-benchmarkerror-and-the--operator), and the last statement of the
+<a href=#303 id=303 data-nosnippet>303</a>///    function definition must resolve to something compatible with `Result&lt;(), BenchmarkError&gt;`.
+<a href=#304 id=304 data-nosnippet>304</a>///
+<a href=#305 id=305 data-nosnippet>305</a>/// The reason we generate an actual function as part of the expansion is to allow the compiler
+<a href=#306 id=306 data-nosnippet>306</a>/// to enforce several constraints that would otherwise be difficult to enforce and to reduce
+<a href=#307 id=307 data-nosnippet>307</a>/// developer confusion (especially regarding the use of the `?` operator, as covered below).
 <a href=#308 id=308 data-nosnippet>308</a>///
-<a href=#309 id=309 data-nosnippet>309</a>/// 		#[extrinsic_call]
-<a href=#310 id=310 data-nosnippet>310</a>/// 		extrinsic_name(SystemOrigin::Signed(caller), other, arguments);
-<a href=#311 id=311 data-nosnippet>311</a>///
-<a href=#312 id=312 data-nosnippet>312</a>/// 		// verification code
-<a href=#313 id=313 data-nosnippet>313</a>/// 		assert_eq!(MyPallet::&lt;T&gt;::my_var(), z);
-<a href=#314 id=314 data-nosnippet>314</a>///
-<a href=#315 id=315 data-nosnippet>315</a>/// 		// we must return a valid `Result&lt;(), BenchmarkError&gt;` as the last line of our benchmark
-<a href=#316 id=316 data-nosnippet>316</a>/// 		// function definition. This line is not included as part of the verification code that
-<a href=#317 id=317 data-nosnippet>317</a>/// 		// appears above it.
-<a href=#318 id=318 data-nosnippet>318</a>/// 		Ok(())
-<a href=#319 id=319 data-nosnippet>319</a>/// 	}
-<a href=#320 id=320 data-nosnippet>320</a>/// }
-<a href=#321 id=321 data-nosnippet>321</a>/// ```
-<a href=#322 id=322 data-nosnippet>322</a>///
-<a href=#323 id=323 data-nosnippet>323</a>/// ## Migrate from v1 to v2
+<a href=#309 id=309 data-nosnippet>309</a>/// Note that any attributes, comments, and doc comments attached to your benchmark function
+<a href=#310 id=310 data-nosnippet>310</a>/// definition are also carried over onto the resulting benchmark function and the struct for
+<a href=#311 id=311 data-nosnippet>311</a>/// that benchmark. As a result you should be careful about what attributes you attach here as
+<a href=#312 id=312 data-nosnippet>312</a>/// they will be replicated in multiple places.
+<a href=#313 id=313 data-nosnippet>313</a>///
+<a href=#314 id=314 data-nosnippet>314</a>/// ### Support for `Result&lt;(), BenchmarkError&gt;` and the `?` operator
+<a href=#315 id=315 data-nosnippet>315</a>///
+<a href=#316 id=316 data-nosnippet>316</a>/// You may optionally specify `Result&lt;(), BenchmarkError&gt;` as the return type of your
+<a href=#317 id=317 data-nosnippet>317</a>/// benchmark function definition. If you do so, you must return a compatible `Result&lt;(),
+<a href=#318 id=318 data-nosnippet>318</a>/// BenchmarkError&gt;` as the *last statement* of your benchmark function definition. You may
+<a href=#319 id=319 data-nosnippet>319</a>/// also use the `?` operator throughout your benchmark function definition if you choose to
+<a href=#320 id=320 data-nosnippet>320</a>/// follow this route. See the example below:
+<a href=#321 id=321 data-nosnippet>321</a>///
+<a href=#322 id=322 data-nosnippet>322</a>/// ```ignore
+<a href=#323 id=323 data-nosnippet>323</a>/// #![cfg(feature = "runtime-benchmarks")]
 <a href=#324 id=324 data-nosnippet>324</a>///
-<a href=#325 id=325 data-nosnippet>325</a>/// To migrate your code from benchmarking v1 to benchmarking v2, you may follow these
-<a href=#326 id=326 data-nosnippet>326</a>/// steps:
-<a href=#327 id=327 data-nosnippet>327</a>/// 1. Change the import from `frame_benchmarking::v1::` to `frame_benchmarking::v2::*`, or
-<a href=#328 id=328 data-nosnippet>328</a>///    `frame::benchmarking::prelude::*` under the umbrella crate;
-<a href=#329 id=329 data-nosnippet>329</a>/// 2. Move the code inside the v1 `benchmarks! { ... }` block to the v2 benchmarks module `mod
-<a href=#330 id=330 data-nosnippet>330</a>///    benchmarks { ... }` under the benchmarks macro (`#[benchmarks]` for a regular module, or
-<a href=#331 id=331 data-nosnippet>331</a>///    `#[instance_benchmarks]` to set up the module in instance benchmarking mode);
-<a href=#332 id=332 data-nosnippet>332</a>/// 3. Turn each v1 benchmark into a function inside the v2 benchmarks module with the same name,
-<a href=#333 id=333 data-nosnippet>333</a>///    having either a blank return type or a return type compatible with `Result&lt;(),
-<a href=#334 id=334 data-nosnippet>334</a>///    BenchmarkError&gt;`. For instance, `foo { ... }` can become `fn foo() -&gt; Result&lt;(),
-<a href=#335 id=335 data-nosnippet>335</a>///    BenchmarkError&gt;`. More in detail:
-<a href=#336 id=336 data-nosnippet>336</a>///    1. Move all the v1 complexity parameters as [ParamRange](`v2::ParamRange`) arguments to the
-<a href=#337 id=337 data-nosnippet>337</a>///       v2 function, and their setup code to the body of the function. For instance, `let y in 0
-<a href=#338 id=338 data-nosnippet>338</a>///       .. 10 =&gt; setup(y)?;` from v1 will give a `y: Linear&lt;0, 10&gt;` argument to the corresponding
-<a href=#339 id=339 data-nosnippet>339</a>///       function in v2, while `setup(y)?;` will be moved to the body of the function;
-<a href=#340 id=340 data-nosnippet>340</a>///    2. Move all the v1 setup code to the body of the v2 function;
-<a href=#341 id=341 data-nosnippet>341</a>///    3. Move the benchmarked code to the body of the v2 function under the appropriate macro
-<a href=#342 id=342 data-nosnippet>342</a>///       attribute: `#[extrinsic_call]` for extrinsic pallet calls and `#[block]` for blocks of
-<a href=#343 id=343 data-nosnippet>343</a>///       code;
-<a href=#344 id=344 data-nosnippet>344</a>///    4. Move the v1 verify code block to the body of the v2 function, after the
-<a href=#345 id=345 data-nosnippet>345</a>///       `#[extrinsic_call]` or `#[block]` attribute.
-<a href=#346 id=346 data-nosnippet>346</a>///    5. If the function returns a `Result&lt;(), BenchmarkError&gt;`, end with `Ok(())`.
-<a href=#347 id=347 data-nosnippet>347</a>///
-<a href=#348 id=348 data-nosnippet>348</a>/// As for tests, the code is the same as v1 (see [Benchmark Tests](#benchmark-tests)).
-<a href=#349 id=349 data-nosnippet>349</a>///
-<a href=#350 id=350 data-nosnippet>350</a>/// As an example migration, the following v1 code
-<a href=#351 id=351 data-nosnippet>351</a>///
-<a href=#352 id=352 data-nosnippet>352</a>/// ```ignore
-<a href=#353 id=353 data-nosnippet>353</a>/// #![cfg(feature = "runtime-benchmarks")]
+<a href=#325 id=325 data-nosnippet>325</a>/// use super::{mock_helpers::*, Pallet as MyPallet};
+<a href=#326 id=326 data-nosnippet>326</a>/// use frame_benchmarking::v2::*;
+<a href=#327 id=327 data-nosnippet>327</a>///
+<a href=#328 id=328 data-nosnippet>328</a>/// #[benchmarks]
+<a href=#329 id=329 data-nosnippet>329</a>/// mod benchmarks {
+<a href=#330 id=330 data-nosnippet>330</a>/// 	use super::*;
+<a href=#331 id=331 data-nosnippet>331</a>///
+<a href=#332 id=332 data-nosnippet>332</a>/// 	#[benchmark]
+<a href=#333 id=333 data-nosnippet>333</a>/// 	fn bench_name(x: Linear&lt;5, 25&gt;) -&gt; Result&lt;(), BenchmarkError&gt; {
+<a href=#334 id=334 data-nosnippet>334</a>/// 		// setup code
+<a href=#335 id=335 data-nosnippet>335</a>/// 		let z = x + 4;
+<a href=#336 id=336 data-nosnippet>336</a>/// 		let caller = whitelisted_caller();
+<a href=#337 id=337 data-nosnippet>337</a>///
+<a href=#338 id=338 data-nosnippet>338</a>/// 		// note we can make use of the ? operator here because of the return type
+<a href=#339 id=339 data-nosnippet>339</a>/// 		something(z)?;
+<a href=#340 id=340 data-nosnippet>340</a>///
+<a href=#341 id=341 data-nosnippet>341</a>/// 		#[extrinsic_call]
+<a href=#342 id=342 data-nosnippet>342</a>/// 		extrinsic_name(SystemOrigin::Signed(caller), other, arguments);
+<a href=#343 id=343 data-nosnippet>343</a>///
+<a href=#344 id=344 data-nosnippet>344</a>/// 		// verification code
+<a href=#345 id=345 data-nosnippet>345</a>/// 		assert_eq!(MyPallet::&lt;T&gt;::my_var(), z);
+<a href=#346 id=346 data-nosnippet>346</a>///
+<a href=#347 id=347 data-nosnippet>347</a>/// 		// we must return a valid `Result&lt;(), BenchmarkError&gt;` as the last line of our benchmark
+<a href=#348 id=348 data-nosnippet>348</a>/// 		// function definition. This line is not included as part of the verification code that
+<a href=#349 id=349 data-nosnippet>349</a>/// 		// appears above it.
+<a href=#350 id=350 data-nosnippet>350</a>/// 		Ok(())
+<a href=#351 id=351 data-nosnippet>351</a>/// 	}
+<a href=#352 id=352 data-nosnippet>352</a>/// }
+<a href=#353 id=353 data-nosnippet>353</a>/// ```
 <a href=#354 id=354 data-nosnippet>354</a>///
-<a href=#355 id=355 data-nosnippet>355</a>/// use frame_benchmarking::v1::*;
+<a href=#355 id=355 data-nosnippet>355</a>/// ## Migrate from v1 to v2
 <a href=#356 id=356 data-nosnippet>356</a>///
-<a href=#357 id=357 data-nosnippet>357</a>/// benchmarks! {
-<a href=#358 id=358 data-nosnippet>358</a>///
-<a href=#359 id=359 data-nosnippet>359</a>///   // first dispatchable: this is a user dispatchable and operates on a `u8` vector of
-<a href=#360 id=360 data-nosnippet>360</a>///   // size `l`
-<a href=#361 id=361 data-nosnippet>361</a>///   foo {
-<a href=#362 id=362 data-nosnippet>362</a>///     let caller = funded_account::&lt;T&gt;(b"caller", 0);
-<a href=#363 id=363 data-nosnippet>363</a>///     let l in 1 .. 10_000 =&gt; initialize_l(l);
-<a href=#364 id=364 data-nosnippet>364</a>///   }: {
-<a href=#365 id=365 data-nosnippet>365</a>///     _(RuntimeOrigin::Signed(caller), vec![0u8; l])
-<a href=#366 id=366 data-nosnippet>366</a>///   } verify {
-<a href=#367 id=367 data-nosnippet>367</a>///     assert_last_event::&lt;T&gt;(Event::FooExecuted { result: Ok(()) }.into());
-<a href=#368 id=368 data-nosnippet>368</a>///   }
-<a href=#369 id=369 data-nosnippet>369</a>/// }
-<a href=#370 id=370 data-nosnippet>370</a>/// ```
-<a href=#371 id=371 data-nosnippet>371</a>///
-<a href=#372 id=372 data-nosnippet>372</a>/// would become the following v2 code:
-<a href=#373 id=373 data-nosnippet>373</a>///
-<a href=#374 id=374 data-nosnippet>374</a>/// ```ignore
-<a href=#375 id=375 data-nosnippet>375</a>/// #![cfg(feature = "runtime-benchmarks")]
-<a href=#376 id=376 data-nosnippet>376</a>///
-<a href=#377 id=377 data-nosnippet>377</a>/// use frame_benchmarking::v2::*;
-<a href=#378 id=378 data-nosnippet>378</a>///
-<a href=#379 id=379 data-nosnippet>379</a>/// #[benchmarks]
-<a href=#380 id=380 data-nosnippet>380</a>/// mod benchmarks {
-<a href=#381 id=381 data-nosnippet>381</a>///   use super::*;
-<a href=#382 id=382 data-nosnippet>382</a>///
-<a href=#383 id=383 data-nosnippet>383</a>///   // first dispatchable: foo; this is a user dispatchable and operates on a `u8` vector of
-<a href=#384 id=384 data-nosnippet>384</a>///   // size `l`
-<a href=#385 id=385 data-nosnippet>385</a>///   #[benchmark]
-<a href=#386 id=386 data-nosnippet>386</a>///   fn foo(l: Linear&lt;1 .. 10_000&gt;) -&gt; Result&lt;(), BenchmarkError&gt; {
-<a href=#387 id=387 data-nosnippet>387</a>///     let caller = funded_account::&lt;T&gt;(b"caller", 0);
-<a href=#388 id=388 data-nosnippet>388</a>///     initialize_l(l);
-<a href=#389 id=389 data-nosnippet>389</a>///
-<a href=#390 id=390 data-nosnippet>390</a>///     #[extrinsic_call]
-<a href=#391 id=391 data-nosnippet>391</a>///     _(RuntimeOrigin::Signed(caller), vec![0u8; l]);
-<a href=#392 id=392 data-nosnippet>392</a>///
-<a href=#393 id=393 data-nosnippet>393</a>///     // Everything onwards will be treated as test.
-<a href=#394 id=394 data-nosnippet>394</a>///     assert_last_event::&lt;T&gt;(Event::FooExecuted { result: Ok(()) }.into());
-<a href=#395 id=395 data-nosnippet>395</a>///     Ok(())
-<a href=#396 id=396 data-nosnippet>396</a>///   }
-<a href=#397 id=397 data-nosnippet>397</a>/// }
-<a href=#398 id=398 data-nosnippet>398</a>/// ```
-<a href=#399 id=399 data-nosnippet>399</a></span><span class="kw">pub mod </span>v2 {
-<a href=#400 id=400 data-nosnippet>400</a>	<span class="kw">pub use super</span>::<span class="kw-2">*</span>;
-<a href=#401 id=401 data-nosnippet>401</a>	<span class="kw">pub use </span>frame_support_procedural::{
-<a href=#402 id=402 data-nosnippet>402</a>		benchmark, benchmarks, block, extrinsic_call, instance_benchmarks,
-<a href=#403 id=403 data-nosnippet>403</a>	};
-<a href=#404 id=404 data-nosnippet>404</a>
-<a href=#405 id=405 data-nosnippet>405</a>	<span class="comment">// Used in #[benchmark] implementation to ensure that benchmark function arguments
-<a href=#406 id=406 data-nosnippet>406</a>	// implement [`ParamRange`].
-<a href=#407 id=407 data-nosnippet>407</a>	</span><span class="attr">#[doc(hidden)]
-<a href=#408 id=408 data-nosnippet>408</a>	</span><span class="kw">pub use </span>static_assertions::{assert_impl_all, assert_type_eq_all};
-<a href=#409 id=409 data-nosnippet>409</a>
-<a href=#410 id=410 data-nosnippet>410</a>	<span class="doccomment">/// Used by the new benchmarking code to specify that a benchmarking variable is linear
-<a href=#411 id=411 data-nosnippet>411</a>	/// over some specified range, i.e. `Linear&lt;0, 1_000&gt;` means that the corresponding variable
-<a href=#412 id=412 data-nosnippet>412</a>	/// is allowed to range from `0` to `1000`, inclusive.
-<a href=#413 id=413 data-nosnippet>413</a>	///
-<a href=#414 id=414 data-nosnippet>414</a>	/// See [`v2`] for more info.
-<a href=#415 id=415 data-nosnippet>415</a>	</span><span class="kw">pub struct </span>Linear&lt;<span class="kw">const </span>A: u32, <span class="kw">const </span>B: u32&gt;;
-<a href=#416 id=416 data-nosnippet>416</a>
-<a href=#417 id=417 data-nosnippet>417</a>	<span class="doccomment">/// Trait that must be implemented by all structs that can be used as parameter range types
-<a href=#418 id=418 data-nosnippet>418</a>	/// in the new benchmarking code (i.e. `Linear&lt;0, 1_000&gt;`). Right now there is just
-<a href=#419 id=419 data-nosnippet>419</a>	/// [`Linear`] but this could later be extended to support additional non-linear parameter
-<a href=#420 id=420 data-nosnippet>420</a>	/// ranges.
-<a href=#421 id=421 data-nosnippet>421</a>	///
-<a href=#422 id=422 data-nosnippet>422</a>	/// See [`v2`] for more info.
-<a href=#423 id=423 data-nosnippet>423</a>	</span><span class="kw">pub trait </span>ParamRange {
-<a href=#424 id=424 data-nosnippet>424</a>		<span class="doccomment">/// Represents the (inclusive) starting number of this `ParamRange`.
-<a href=#425 id=425 data-nosnippet>425</a>		</span><span class="kw">fn </span>start(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32;
-<a href=#426 id=426 data-nosnippet>426</a>
-<a href=#427 id=427 data-nosnippet>427</a>		<span class="doccomment">/// Represents the (inclusive) ending number of this `ParamRange`.
-<a href=#428 id=428 data-nosnippet>428</a>		</span><span class="kw">fn </span>end(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32;
-<a href=#429 id=429 data-nosnippet>429</a>	}
-<a href=#430 id=430 data-nosnippet>430</a>
-<a href=#431 id=431 data-nosnippet>431</a>	<span class="kw">impl</span>&lt;<span class="kw">const </span>A: u32, <span class="kw">const </span>B: u32&gt; ParamRange <span class="kw">for </span>Linear&lt;A, B&gt; {
-<a href=#432 id=432 data-nosnippet>432</a>		<span class="kw">fn </span>start(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
-<a href=#433 id=433 data-nosnippet>433</a>			A
-<a href=#434 id=434 data-nosnippet>434</a>		}
-<a href=#435 id=435 data-nosnippet>435</a>
-<a href=#436 id=436 data-nosnippet>436</a>		<span class="kw">fn </span>end(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
-<a href=#437 id=437 data-nosnippet>437</a>			B
-<a href=#438 id=438 data-nosnippet>438</a>		}
-<a href=#439 id=439 data-nosnippet>439</a>	}
-<a href=#440 id=440 data-nosnippet>440</a>}
+<a href=#357 id=357 data-nosnippet>357</a>/// To migrate your code from benchmarking v1 to benchmarking v2, you may follow these
+<a href=#358 id=358 data-nosnippet>358</a>/// steps:
+<a href=#359 id=359 data-nosnippet>359</a>/// 1. Change the import from `frame_benchmarking::v1::` to `frame_benchmarking::v2::*`, or
+<a href=#360 id=360 data-nosnippet>360</a>///    `frame::benchmarking::prelude::*` under the umbrella crate;
+<a href=#361 id=361 data-nosnippet>361</a>/// 2. Move the code inside the v1 `benchmarks! { ... }` block to the v2 benchmarks module `mod
+<a href=#362 id=362 data-nosnippet>362</a>///    benchmarks { ... }` under the benchmarks macro (`#[benchmarks]` for a regular module, or
+<a href=#363 id=363 data-nosnippet>363</a>///    `#[instance_benchmarks]` to set up the module in instance benchmarking mode);
+<a href=#364 id=364 data-nosnippet>364</a>/// 3. Turn each v1 benchmark into a function inside the v2 benchmarks module with the same name,
+<a href=#365 id=365 data-nosnippet>365</a>///    having either a blank return type or a return type compatible with `Result&lt;(),
+<a href=#366 id=366 data-nosnippet>366</a>///    BenchmarkError&gt;`. For instance, `foo { ... }` can become `fn foo() -&gt; Result&lt;(),
+<a href=#367 id=367 data-nosnippet>367</a>///    BenchmarkError&gt;`. More in detail:
+<a href=#368 id=368 data-nosnippet>368</a>///    1. Move all the v1 complexity parameters as [ParamRange](`v2::ParamRange`) arguments to the
+<a href=#369 id=369 data-nosnippet>369</a>///       v2 function, and their setup code to the body of the function. For instance, `let y in 0
+<a href=#370 id=370 data-nosnippet>370</a>///       .. 10 =&gt; setup(y)?;` from v1 will give a `y: Linear&lt;0, 10&gt;` argument to the corresponding
+<a href=#371 id=371 data-nosnippet>371</a>///       function in v2, while `setup(y)?;` will be moved to the body of the function;
+<a href=#372 id=372 data-nosnippet>372</a>///    2. Move all the v1 setup code to the body of the v2 function;
+<a href=#373 id=373 data-nosnippet>373</a>///    3. Move the benchmarked code to the body of the v2 function under the appropriate macro
+<a href=#374 id=374 data-nosnippet>374</a>///       attribute: `#[extrinsic_call]` for extrinsic pallet calls and `#[block]` for blocks of
+<a href=#375 id=375 data-nosnippet>375</a>///       code;
+<a href=#376 id=376 data-nosnippet>376</a>///    4. Move the v1 verify code block to the body of the v2 function, after the
+<a href=#377 id=377 data-nosnippet>377</a>///       `#[extrinsic_call]` or `#[block]` attribute.
+<a href=#378 id=378 data-nosnippet>378</a>///    5. If the function returns a `Result&lt;(), BenchmarkError&gt;`, end with `Ok(())`.
+<a href=#379 id=379 data-nosnippet>379</a>///
+<a href=#380 id=380 data-nosnippet>380</a>/// As for tests, the code is the same as v1 (see [Benchmark Tests](#benchmark-tests)).
+<a href=#381 id=381 data-nosnippet>381</a>///
+<a href=#382 id=382 data-nosnippet>382</a>/// As an example migration, the following v1 code
+<a href=#383 id=383 data-nosnippet>383</a>///
+<a href=#384 id=384 data-nosnippet>384</a>/// ```ignore
+<a href=#385 id=385 data-nosnippet>385</a>/// #![cfg(feature = "runtime-benchmarks")]
+<a href=#386 id=386 data-nosnippet>386</a>///
+<a href=#387 id=387 data-nosnippet>387</a>/// use frame_benchmarking::v1::*;
+<a href=#388 id=388 data-nosnippet>388</a>///
+<a href=#389 id=389 data-nosnippet>389</a>/// benchmarks! {
+<a href=#390 id=390 data-nosnippet>390</a>///
+<a href=#391 id=391 data-nosnippet>391</a>///   // first dispatchable: this is a user dispatchable and operates on a `u8` vector of
+<a href=#392 id=392 data-nosnippet>392</a>///   // size `l`
+<a href=#393 id=393 data-nosnippet>393</a>///   foo {
+<a href=#394 id=394 data-nosnippet>394</a>///     let caller = funded_account::&lt;T&gt;(b"caller", 0);
+<a href=#395 id=395 data-nosnippet>395</a>///     let l in 1 .. 10_000 =&gt; initialize_l(l);
+<a href=#396 id=396 data-nosnippet>396</a>///   }: {
+<a href=#397 id=397 data-nosnippet>397</a>///     _(RuntimeOrigin::Signed(caller), vec![0u8; l])
+<a href=#398 id=398 data-nosnippet>398</a>///   } verify {
+<a href=#399 id=399 data-nosnippet>399</a>///     assert_last_event::&lt;T&gt;(Event::FooExecuted { result: Ok(()) }.into());
+<a href=#400 id=400 data-nosnippet>400</a>///   }
+<a href=#401 id=401 data-nosnippet>401</a>/// }
+<a href=#402 id=402 data-nosnippet>402</a>/// ```
+<a href=#403 id=403 data-nosnippet>403</a>///
+<a href=#404 id=404 data-nosnippet>404</a>/// would become the following v2 code:
+<a href=#405 id=405 data-nosnippet>405</a>///
+<a href=#406 id=406 data-nosnippet>406</a>/// ```ignore
+<a href=#407 id=407 data-nosnippet>407</a>/// #![cfg(feature = "runtime-benchmarks")]
+<a href=#408 id=408 data-nosnippet>408</a>///
+<a href=#409 id=409 data-nosnippet>409</a>/// use frame_benchmarking::v2::*;
+<a href=#410 id=410 data-nosnippet>410</a>///
+<a href=#411 id=411 data-nosnippet>411</a>/// #[benchmarks]
+<a href=#412 id=412 data-nosnippet>412</a>/// mod benchmarks {
+<a href=#413 id=413 data-nosnippet>413</a>///   use super::*;
+<a href=#414 id=414 data-nosnippet>414</a>///
+<a href=#415 id=415 data-nosnippet>415</a>///   // first dispatchable: foo; this is a user dispatchable and operates on a `u8` vector of
+<a href=#416 id=416 data-nosnippet>416</a>///   // size `l`
+<a href=#417 id=417 data-nosnippet>417</a>///   #[benchmark]
+<a href=#418 id=418 data-nosnippet>418</a>///   fn foo(l: Linear&lt;1 .. 10_000&gt;) -&gt; Result&lt;(), BenchmarkError&gt; {
+<a href=#419 id=419 data-nosnippet>419</a>///     let caller = funded_account::&lt;T&gt;(b"caller", 0);
+<a href=#420 id=420 data-nosnippet>420</a>///     initialize_l(l);
+<a href=#421 id=421 data-nosnippet>421</a>///
+<a href=#422 id=422 data-nosnippet>422</a>///     #[extrinsic_call]
+<a href=#423 id=423 data-nosnippet>423</a>///     _(RuntimeOrigin::Signed(caller), vec![0u8; l]);
+<a href=#424 id=424 data-nosnippet>424</a>///
+<a href=#425 id=425 data-nosnippet>425</a>///     // Everything onwards will be treated as test.
+<a href=#426 id=426 data-nosnippet>426</a>///     assert_last_event::&lt;T&gt;(Event::FooExecuted { result: Ok(()) }.into());
+<a href=#427 id=427 data-nosnippet>427</a>///     Ok(())
+<a href=#428 id=428 data-nosnippet>428</a>///   }
+<a href=#429 id=429 data-nosnippet>429</a>/// }
+<a href=#430 id=430 data-nosnippet>430</a>/// ```
+<a href=#431 id=431 data-nosnippet>431</a></span><span class="kw">pub mod </span>v2 {
+<a href=#432 id=432 data-nosnippet>432</a>	<span class="kw">pub use super</span>::<span class="kw-2">*</span>;
+<a href=#433 id=433 data-nosnippet>433</a>	<span class="kw">pub use </span>frame_support_procedural::{
+<a href=#434 id=434 data-nosnippet>434</a>		benchmark, benchmarks, block, extrinsic_call, instance_benchmarks,
+<a href=#435 id=435 data-nosnippet>435</a>	};
+<a href=#436 id=436 data-nosnippet>436</a>
+<a href=#437 id=437 data-nosnippet>437</a>	<span class="comment">// Used in #[benchmark] implementation to ensure that benchmark function arguments
+<a href=#438 id=438 data-nosnippet>438</a>	// implement [`ParamRange`].
+<a href=#439 id=439 data-nosnippet>439</a>	</span><span class="attr">#[doc(hidden)]
+<a href=#440 id=440 data-nosnippet>440</a>	</span><span class="kw">pub use </span>static_assertions::{assert_impl_all, assert_type_eq_all};
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a>	<span class="doccomment">/// Used by the new benchmarking code to specify that a benchmarking variable is linear
+<a href=#443 id=443 data-nosnippet>443</a>	/// over some specified range, i.e. `Linear&lt;0, 1_000&gt;` means that the corresponding variable
+<a href=#444 id=444 data-nosnippet>444</a>	/// is allowed to range from `0` to `1000`, inclusive.
+<a href=#445 id=445 data-nosnippet>445</a>	///
+<a href=#446 id=446 data-nosnippet>446</a>	/// See [`v2`] for more info.
+<a href=#447 id=447 data-nosnippet>447</a>	</span><span class="kw">pub struct </span>Linear&lt;<span class="kw">const </span>A: u32, <span class="kw">const </span>B: u32&gt;;
+<a href=#448 id=448 data-nosnippet>448</a>
+<a href=#449 id=449 data-nosnippet>449</a>	<span class="doccomment">/// Trait that must be implemented by all structs that can be used as parameter range types
+<a href=#450 id=450 data-nosnippet>450</a>	/// in the new benchmarking code (i.e. `Linear&lt;0, 1_000&gt;`). Right now there is just
+<a href=#451 id=451 data-nosnippet>451</a>	/// [`Linear`] but this could later be extended to support additional non-linear parameter
+<a href=#452 id=452 data-nosnippet>452</a>	/// ranges.
+<a href=#453 id=453 data-nosnippet>453</a>	///
+<a href=#454 id=454 data-nosnippet>454</a>	/// See [`v2`] for more info.
+<a href=#455 id=455 data-nosnippet>455</a>	</span><span class="kw">pub trait </span>ParamRange {
+<a href=#456 id=456 data-nosnippet>456</a>		<span class="doccomment">/// Represents the (inclusive) starting number of this `ParamRange`.
+<a href=#457 id=457 data-nosnippet>457</a>		</span><span class="kw">fn </span>start(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32;
+<a href=#458 id=458 data-nosnippet>458</a>
+<a href=#459 id=459 data-nosnippet>459</a>		<span class="doccomment">/// Represents the (inclusive) ending number of this `ParamRange`.
+<a href=#460 id=460 data-nosnippet>460</a>		</span><span class="kw">fn </span>end(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32;
+<a href=#461 id=461 data-nosnippet>461</a>	}
+<a href=#462 id=462 data-nosnippet>462</a>
+<a href=#463 id=463 data-nosnippet>463</a>	<span class="kw">impl</span>&lt;<span class="kw">const </span>A: u32, <span class="kw">const </span>B: u32&gt; ParamRange <span class="kw">for </span>Linear&lt;A, B&gt; {
+<a href=#464 id=464 data-nosnippet>464</a>		<span class="kw">fn </span>start(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
+<a href=#465 id=465 data-nosnippet>465</a>			A
+<a href=#466 id=466 data-nosnippet>466</a>		}
+<a href=#467 id=467 data-nosnippet>467</a>
+<a href=#468 id=468 data-nosnippet>468</a>		<span class="kw">fn </span>end(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u32 {
+<a href=#469 id=469 data-nosnippet>469</a>			B
+<a href=#470 id=470 data-nosnippet>470</a>		}
+<a href=#471 id=471 data-nosnippet>471</a>	}
+<a href=#472 id=472 data-nosnippet>472</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

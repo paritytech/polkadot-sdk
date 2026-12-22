@@ -148,7 +148,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 	}
 </style>
 
-<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc mod"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module v2</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../frame_benchmarking/index.html">frame_<wbr>benchmarking</a><span class="version">28.0.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module v2</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#general-syntax" title="General Syntax">General Syntax</a></li><li><a href="#benchmark-definitions" title="Benchmark Definitions">Benchmark Definitions</a><ul><li><a href="#extrinsic_call-and-block" title="`#[extrinsic_call]` and `#[block]`"><code>#[extrinsic_call]</code> and <code>#[block]</code></a></li><li><a href="#optional-attributes" title="Optional Attributes">Optional Attributes</a></li></ul></li><li><a href="#where-clause" title="Where Clause">Where Clause</a></li><li><a href="#benchmark-tests" title="Benchmark Tests">Benchmark Tests</a></li><li><a href="#benchmark-function-generation" title="Benchmark Function Generation">Benchmark Function Generation</a><ul><li><a href="#support-for-result-benchmarkerror-and-the--operator" title="Support for `Result&#60;(), BenchmarkError&#62;` and the `?` operator">Support for <code>Result&lt;(), BenchmarkError&gt;</code> and the <code>?</code> operator</a></li></ul></li><li><a href="#migrate-from-v1-to-v2" title="Migrate from v1 to v2">Migrate from v1 to v2</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#traits" title="Traits">Traits</a></li><li><a href="#attributes" title="Attribute Macros">Attribute Macros</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate frame_<wbr>benchmarking</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">frame_benchmarking</a></div><h1>Module <span>v2</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/frame_benchmarking/lib.rs.html#399">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Contains macros, structs, and traits associated with v2 of the pallet benchmarking syntax.</p>
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc mod"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module v2</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../frame_benchmarking/index.html">frame_<wbr>benchmarking</a><span class="version">28.0.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module v2</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#general-syntax" title="General Syntax">General Syntax</a></li><li><a href="#benchmark-definitions" title="Benchmark Definitions">Benchmark Definitions</a><ul><li><a href="#extrinsic_call-and-block" title="`#[extrinsic_call]` and `#[block]`"><code>#[extrinsic_call]</code> and <code>#[block]</code></a></li><li><a href="#optional-attributes" title="Optional Attributes">Optional Attributes</a></li></ul></li><li><a href="#where-clause" title="Where Clause">Where Clause</a></li><li><a href="#benchmark-tests" title="Benchmark Tests">Benchmark Tests</a></li><li><a href="#benchmark-function-generation" title="Benchmark Function Generation">Benchmark Function Generation</a><ul><li><a href="#support-for-result-benchmarkerror-and-the--operator" title="Support for `Result&#60;(), BenchmarkError&#62;` and the `?` operator">Support for <code>Result&lt;(), BenchmarkError&gt;</code> and the <code>?</code> operator</a></li></ul></li><li><a href="#migrate-from-v1-to-v2" title="Migrate from v1 to v2">Migrate from v1 to v2</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#traits" title="Traits">Traits</a></li><li><a href="#attributes" title="Attribute Macros">Attribute Macros</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate frame_<wbr>benchmarking</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">frame_benchmarking</a></div><h1>Module <span>v2</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/frame_benchmarking/lib.rs.html#431">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Contains macros, structs, and traits associated with v2 of the pallet benchmarking syntax.</p>
 <p>The <a href="attr.benchmarks.html" title="attr frame_benchmarking::v2::benchmarks"><code>v2::benchmarks</code></a> and <a href="attr.instance_benchmarks.html" title="attr frame_benchmarking::v2::instance_benchmarks"><code>v2::instance_benchmarks</code></a> macros can be used to designate a
 module as a benchmarking module that can contain benchmarks and benchmark tests. The
 <code>#[benchmarks]</code> variant will set up a regular, non-instance benchmarking module, and the
@@ -252,10 +252,10 @@ function definition even though this behavior has not been stabilized
 yet—<code>#[extrinsic_call]</code> and <code>#[block]</code> are parsed and consumed as part of the benchmark
 definition parsing code, so they never expand as their own attribute macros.</p>
 <h4 id="optional-attributes"><a class="doc-anchor" href="#optional-attributes">§</a>Optional Attributes</h4>
-<p>The keywords <code>extra</code> and <code>skip_meta</code> can be provided as optional arguments to the
-<code>#[benchmark]</code> attribute, i.e. <code>#[benchmark(extra, skip_meta)]</code>. Including either of these
-will enable the <code>extra</code> or <code>skip_meta</code> option, respectively. These options enable the same
-behavior they did in the old benchmarking syntax in <code>frame_benchmarking</code>, namely:</p>
+<p>The keywords <code>extra</code>, <code>skip_meta</code> and <code>pov_mode</code> can be provided as optional arguments to the
+<code>#[benchmark]</code> attribute, i.e. <code>#[benchmark(extra, skip_meta)]</code>. Including <code>extra</code> or
+<code>skip_meta</code> will enable the respective option. These options enable the same behavior they
+did in the old benchmarking syntax in <code>frame_benchmarking</code>, namely:</p>
 <h5 id="extra"><a class="doc-anchor" href="#extra">§</a><code>extra</code></h5>
 <p>Specifies that this benchmark should not normally run. To run benchmarks marked with
 <code>extra</code>, you will need to invoke the <code>frame-benchmarking-cli</code> with <code>--extra</code>.</p>
@@ -264,7 +264,34 @@ behavior they did in the old benchmarking syntax in <code>frame_benchmarking</co
 benchmarked code read or wrote. This useful to suppress the prints in the form of unknown
 0x… in case a storage key that does not have metadata. Note that this skips the analysis of
 all accesses, not just ones without metadata.</p>
-<h3 id="where-clause"><a class="doc-anchor" href="#where-clause">§</a>Where Clause</h3>
+<h5 id="pov_mode"><a class="doc-anchor" href="#pov_mode">§</a><code>pov_mode</code></h5>
+<p>Selects how the proof size (PoV) of the storage accessed by the benchmark is estimated. It
+is written as <code>pov_mode = &lt;Mode&gt;</code>, optionally followed by per-key overrides in braces:
+<code>pov_mode = &lt;Mode&gt; { &lt;key&gt;: &lt;Mode&gt;, .. }</code>. It can be given only once per benchmark. The
+modes are:</p>
+<ul>
+<li><code>MaxEncodedLen</code>: use the maximal encoded length of the accessed value, as given by
+<code>MaxEncodedLen</code>. This needs the storage item to be bounded.</li>
+<li><code>Measured</code>: use the size of the value that the benchmark actually accessed, plus some trie
+overhead. Use it where no <code>MaxEncodedLen</code> bound exists. The benchmark runs against an empty
+snapshot, so the measured size depends on what the benchmark itself puts into storage and can
+be off for the real chain state.</li>
+<li><code>Ignored</code>: do not estimate the proof size.</li>
+</ul>
+<p>The mode given first is the default for all storage keys that the benchmark touches. A key
+in the braces overrides it for that key. A key is the name of a pallet, such as <code>Whitelist</code>,
+which covers all of its storage items, or of one of its storage items, such as
+<code>Preimage::PreimageFor</code>. Without the attribute the mode is taken from the
+<code>--default-pov-mode</code> option of <code>frame-benchmarking-cli</code>, which is <code>max-encoded-len</code> unless
+set otherwise.</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[benchmark(pov_mode = MaxEncodedLen {
+	<span class="comment">// Skip the proof size estimate for this pallet.
+	</span>Whitelist: Ignored,
+	<span class="comment">// Use the measured size for this item only.
+	</span>Preimage::PreimageFor: Measured
+})]
+</span><span class="kw">fn </span>dispatch_whitelisted_call(n: Linear&lt;<span class="number">1</span>, <span class="number">10_000</span>&gt;) { <span class="comment">/* .. */ </span>}</code></pre></div><h3 id="where-clause"><a class="doc-anchor" href="#where-clause">§</a>Where Clause</h3>
 <p>Some pallets require a where clause specifying constraints on their generics to make
 writing benchmarks feasible. To accommodate this situation, you can provide such a where
 clause as the (only) argument to the <code>#[benchmarks]</code> or <code>#[instance_benchmarks]</code> attribute

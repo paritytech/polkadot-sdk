@@ -252,10 +252,10 @@ function definition even though this behavior has not been stabilized
 yet—<code>#[extrinsic_call]</code> and <code>#[block]</code> are parsed and consumed as part of the benchmark
 definition parsing code, so they never expand as their own attribute macros.</p>
 <h4 id="optional-attributes"><a class="doc-anchor" href="#optional-attributes">§</a>Optional Attributes</h4>
-<p>The keywords <code>extra</code> and <code>skip_meta</code> can be provided as optional arguments to the
-<code>#[benchmark]</code> attribute, i.e. <code>#[benchmark(extra, skip_meta)]</code>. Including either of these
-will enable the <code>extra</code> or <code>skip_meta</code> option, respectively. These options enable the same
-behavior they did in the old benchmarking syntax in <code>frame_benchmarking</code>, namely:</p>
+<p>The keywords <code>extra</code>, <code>skip_meta</code> and <code>pov_mode</code> can be provided as optional arguments to the
+<code>#[benchmark]</code> attribute, i.e. <code>#[benchmark(extra, skip_meta)]</code>. Including <code>extra</code> or
+<code>skip_meta</code> will enable the respective option. These options enable the same behavior they
+did in the old benchmarking syntax in <code>frame_benchmarking</code>, namely:</p>
 <h5 id="extra"><a class="doc-anchor" href="#extra">§</a><code>extra</code></h5>
 <p>Specifies that this benchmark should not normally run. To run benchmarks marked with
 <code>extra</code>, you will need to invoke the <code>frame-benchmarking-cli</code> with <code>--extra</code>.</p>
@@ -264,7 +264,34 @@ behavior they did in the old benchmarking syntax in <code>frame_benchmarking</co
 benchmarked code read or wrote. This useful to suppress the prints in the form of unknown
 0x… in case a storage key that does not have metadata. Note that this skips the analysis of
 all accesses, not just ones without metadata.</p>
-<h3 id="where-clause"><a class="doc-anchor" href="#where-clause">§</a>Where Clause</h3>
+<h5 id="pov_mode"><a class="doc-anchor" href="#pov_mode">§</a><code>pov_mode</code></h5>
+<p>Selects how the proof size (PoV) of the storage accessed by the benchmark is estimated. It
+is written as <code>pov_mode = &lt;Mode&gt;</code>, optionally followed by per-key overrides in braces:
+<code>pov_mode = &lt;Mode&gt; { &lt;key&gt;: &lt;Mode&gt;, .. }</code>. It can be given only once per benchmark. The
+modes are:</p>
+<ul>
+<li><code>MaxEncodedLen</code>: use the maximal encoded length of the accessed value, as given by
+<code>MaxEncodedLen</code>. This needs the storage item to be bounded.</li>
+<li><code>Measured</code>: use the size of the value that the benchmark actually accessed, plus some trie
+overhead. Use it where no <code>MaxEncodedLen</code> bound exists. The benchmark runs against an empty
+snapshot, so the measured size depends on what the benchmark itself puts into storage and can
+be off for the real chain state.</li>
+<li><code>Ignored</code>: do not estimate the proof size.</li>
+</ul>
+<p>The mode given first is the default for all storage keys that the benchmark touches. A key
+in the braces overrides it for that key. A key is the name of a pallet, such as <code>Whitelist</code>,
+which covers all of its storage items, or of one of its storage items, such as
+<code>Preimage::PreimageFor</code>. Without the attribute the mode is taken from the
+<code>--default-pov-mode</code> option of <code>frame-benchmarking-cli</code>, which is <code>max-encoded-len</code> unless
+set otherwise.</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[benchmark(pov_mode = MaxEncodedLen {
+	<span class="comment">// Skip the proof size estimate for this pallet.
+	</span>Whitelist: Ignored,
+	<span class="comment">// Use the measured size for this item only.
+	</span>Preimage::PreimageFor: Measured
+})]
+</span><span class="kw">fn </span>dispatch_whitelisted_call(n: Linear&lt;<span class="number">1</span>, <span class="number">10_000</span>&gt;) { <span class="comment">/* .. */ </span>}</code></pre></div><h3 id="where-clause"><a class="doc-anchor" href="#where-clause">§</a>Where Clause</h3>
 <p>Some pallets require a where clause specifying constraints on their generics to make
 writing benchmarks feasible. To accommodate this situation, you can provide such a where
 clause as the (only) argument to the <code>#[benchmarks]</code> or <code>#[instance_benchmarks]</code> attribute
