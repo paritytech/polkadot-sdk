@@ -160,13 +160,7 @@ where
 		versioned.check_is_decodable().map_err(|()| SendError::ExceedsMaxMessageSize)?;
 		let encoded = versioned.encode();
 		let capacity = match Pallet::<T>::can_send(channel, encoded.len()) {
-			// A fee query runs after finalization. Upgrade hooks also run without an execution
-			// phase, but their sends must fail validation before fees are taken. In the block that
-			// sets new code, the migration has not run, so fee queries fail until the next block.
-			Err(Error::<T>::NotInitialized)
-				if frame_system::LastRuntimeUpgrade::<T>::get()
-					.is_some_and(|last| !last.was_upgraded(&T::Version::get())) =>
-			{
+			Err(Error::<T>::NotInitialized) if on_finished_block::<T>() => {
 				Pallet::<T>::can_send_next_block(channel, encoded.len())
 			},
 			result => result,
@@ -198,6 +192,10 @@ where
 	fn deliver(
 		DeliveryTicket(channel, encoded, topic): Self::Ticket,
 	) -> Result<XcmHash, SendError> {
+		// `eth_call` and `eth_estimateGas` send without calling `clear_messages` first.
+		if on_finished_block::<T>() {
+			Self::clear_messages();
+		}
 		let len = encoded.len();
 		let weight = delivery_weight::<T>(channel, len as u32);
 		let message_id = send_xcm_leaf::<T>(channel, encoded, topic)
@@ -206,6 +204,15 @@ where
 		frame_system::Pallet::<T>::register_extra_weight_unchecked(weight, send_class::<T>());
 		Ok(message_id)
 	}
+}
+
+/// Whether the state is a finished block's, as in a runtime API call. Upgrade hooks also run
+/// without an execution phase, but their sends must fail validation before fees are taken. In the
+/// block that sets new code, the migration has not run, so this is false until the next block.
+fn on_finished_block<T: Config>() -> bool {
+	frame_system::Pallet::<T>::execution_phase().is_none() &&
+		frame_system::LastRuntimeUpgrade::<T>::get()
+			.is_some_and(|last| !last.was_upgraded(&T::Version::get()))
 }
 
 pub(super) fn send_xcm_leaf<T: Config>(
