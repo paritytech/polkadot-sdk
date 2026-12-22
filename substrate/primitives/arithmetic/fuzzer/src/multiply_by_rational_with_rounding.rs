@@ -44,7 +44,7 @@ fn main() {
 			check::<u32>(f as u32, n as u32, d as u32, r);
 			check::<u64>(f as u64, n as u64, d as u64, r);
 			check::<u128>(f, n, d, r);
-		})
+		});
 	}
 }
 

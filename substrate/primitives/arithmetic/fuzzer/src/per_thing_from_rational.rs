@@ -44,7 +44,7 @@ fn main() {
 			check::<Permill>(n, d, r.0);
 			check::<Perbill>(n, d, r.0);
 			check::<Perquintill>(n, d, r.0);
-		})
+		});
 	}
 }
 
