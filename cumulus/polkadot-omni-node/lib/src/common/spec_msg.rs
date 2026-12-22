@@ -100,7 +100,7 @@ pub(crate) struct SpecMsgNetwork<Block: NodeBlock> {
 }
 
 /// The receiver a collator feeds its inherent and collations from.
-pub(crate) type SpecMsgReceiver = Arc<Receiver<Hash, dyn Transport>>;
+pub(crate) type SpecMsgReceiver = Arc<Receiver<dyn Transport>>;
 
 /// Register the fetch protocol in the network configuration, and get the handle that opens other
 /// paras' DHTs, for [`start`].
@@ -218,7 +218,6 @@ where
 		Some("spec-msg"),
 		follow_watched_paras::<Block, _>(
 			client.clone(),
-			receiver.clone(),
 			relay_chain_interface.clone(),
 			relay_peers,
 		),
@@ -226,7 +225,7 @@ where
 	spawner.spawn(
 		"spec-msg-receiver",
 		Some("spec-msg"),
-		run_receiver::<Block, _, _, _>(client, backend, relay_chain_interface, receiver.clone()),
+		run_receiver::<Block, _, _>(client, relay_chain_interface, receiver.clone()),
 	);
 	Some(receiver)
 }
@@ -302,13 +301,11 @@ async fn read_own_peers<Block: NodeBlock>(
 	}
 }
 
-/// Follow the paras the receiver may fetch from: those the best block's channels name, and the
-/// sources of unfinalized consumption records, which a resubmission may still need. Read at
-/// startup and at each relay best head, so a record replayed after startup is followed while the
-/// parachain best is unchanged.
+/// Follow the paras the receiver may fetch from: those the best block's channels name, and those
+/// the finalized block's do, since resubmitting an unfinalized block may need a source whose
+/// channel has closed since. Read at startup and at each relay best head.
 async fn follow_watched_paras<Block, RuntimeApi>(
 	client: Arc<ParachainClient<Block, RuntimeApi>>,
-	receiver: SpecMsgReceiver,
 	relay_chain_interface: Arc<dyn RelayChainInterface>,
 	relay_peers: RelayPeers,
 ) where
@@ -324,10 +321,11 @@ async fn follow_watched_paras<Block, RuntimeApi>(
 	};
 	let watched = || {
 		// No `SpecMsgApi` follows no channel; a failed read keeps the last set.
-		let view = chain_view(&*client, client.chain_info().best_hash).ok()?;
-		let mut paras: BTreeSet<_> =
-			view.map(|view| view.sources.into_keys().collect()).unwrap_or_default();
-		paras.extend(receiver.live_sources());
+		let info = client.chain_info();
+		let mut paras = BTreeSet::new();
+		for at in [info.best_hash, info.finalized_hash] {
+			paras.extend(chain_view(&*client, at).ok()?.unwrap_or_default().sources.into_keys());
+		}
 		Some(paras)
 	};
 	follow_on_heads(heads, watched, |paras| relay_peers.follow(paras)).await
@@ -364,9 +362,8 @@ mod tests {
 	#[test]
 	fn watched_paras_are_followed_at_startup_and_on_each_relay_head() {
 		let (a, b) = (ParaId::from(2000), ParaId::from(2001));
-		// Startup: a channel from A. Then a replayed record needs B while the best block's
-		// channels are unchanged, a head changes nothing, the record finalizes, and the runtime
-		// cannot be asked.
+		// Startup: a channel from A. Then one from B opens, a head changes nothing, B's channel
+		// closes and that finalizes, and the runtime cannot be asked.
 		let views = parking_lot::Mutex::new(std::collections::VecDeque::from([
 			Some(BTreeSet::from([a])),
 			Some(BTreeSet::from([a, b])),

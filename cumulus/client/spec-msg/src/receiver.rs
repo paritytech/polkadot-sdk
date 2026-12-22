@@ -17,11 +17,11 @@
 
 //! The inclusion-tier receiver.
 //!
-//! - [`Receiver::on_root`] fetches channel data and `Ack` heads under the newest included root and
-//!   tries to rebind unfinalized endpoints to it.
+//! - [`Receiver::on_root`] fetches channel data and `Ack` heads under the newest included root.
 //! - `Receiver::author_with_window` offers only locally provable items within the [`Budget`].
-//! - `Receiver::note_block` tracks unfinalized consumption for resubmission.
 //! - [`Receiver::assemble`] checks each source's lifts with `build_requires_entry`.
+//! - `Receiver::fetch_missing_lifts` proves an already built block again after its lifts left the
+//!   cache.
 
 use crate::{
 	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
@@ -39,11 +39,10 @@ use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
 	RangeResponse, Register,
 };
+use futures::{stream::FuturesUnordered, StreamExt};
 use parking_lot::Mutex;
 use std::{
-	collections::{BTreeMap, BTreeSet, HashMap},
-	fmt::Debug,
-	hash::Hash as StdHash,
+	collections::{BTreeMap, BTreeSet},
 	sync::{
 		atomic::{AtomicUsize, Ordering},
 		Arc,
@@ -107,55 +106,23 @@ impl ChainView {
 	}
 }
 
-/// An unfinalized block's consumption.
-struct LiveBlock {
-	number: u64,
-	record: ConsumptionRecord,
-}
-
-struct State<H> {
-	finalized: u64,
+struct State {
 	sources: BTreeMap<ParaId, SourcePool>,
-	live: HashMap<H, LiveBlock>,
 }
 
-impl<H: Copy + Eq + StdHash> State<H> {
-	fn live_endpoints(&self, source: ParaId) -> impl Iterator<Item = (StreamId, &MmrFrontier)> {
-		self.live
-			.values()
-			.filter_map(move |block| block.record.entries.get(&source))
-			.flatten()
-			.map(|(stream, interval)| (*stream, &interval.end))
-	}
-
-	fn unbound_endpoints(
-		&self,
-		source: ParaId,
-		root: StreamsRoot,
-	) -> impl Iterator<Item = (StreamId, &MmrFrontier)> {
-		let pool = self.sources.get(&source);
-		// Sibling blocks can reach the same leaf count with different peaks.
-		let mut seen = BTreeSet::new();
-		self.live_endpoints(source)
-			.filter(move |(stream, end)| seen.insert((*stream, end.leaf_count(), end.peaks())))
-			.filter(move |(stream, end)| !pool.is_some_and(|p| lifts_to(p, stream, end, &root)))
-	}
-}
-
-/// The receiver side of chain `us`, fetching over `T`. `H` is the chain's block hash.
-pub struct Receiver<H, T: ?Sized> {
+/// The receiver side of chain `us`, fetching over `T`.
+pub struct Receiver<T: ?Sized> {
 	us: ParaId,
 	budget: Budget,
 	transport: Rotating<T>,
-	state: Mutex<State<H>>,
+	state: Mutex<State>,
 	/// Where the next block starts handing out budget.
 	rotation: AtomicUsize,
 	metrics: Metrics,
 }
 
-impl<H, T> Receiver<H, T>
+impl<T> Receiver<T>
 where
-	H: Copy + Eq + StdHash + Debug,
 	T: Transport + ?Sized,
 {
 	/// A receiver with an empty pool.
@@ -164,11 +131,7 @@ where
 			us,
 			budget,
 			transport: Rotating::new(transport),
-			state: Mutex::new(State {
-				finalized: 0,
-				sources: BTreeMap::new(),
-				live: HashMap::new(),
-			}),
+			state: Mutex::new(State { sources: BTreeMap::new() }),
 			rotation: AtomicUsize::new(0),
 			metrics: Metrics::default(),
 		}
@@ -178,17 +141,6 @@ where
 	pub fn with_metrics(mut self, metrics: Metrics) -> Self {
 		self.metrics = metrics;
 		self
-	}
-
-	/// The sources of the unfinalized blocks' consumption records, which a resubmission may need
-	/// to fetch from.
-	pub fn live_sources(&self) -> BTreeSet<ParaId> {
-		self.state
-			.lock()
-			.live
-			.values()
-			.flat_map(|block| block.record.entries.keys().copied())
-			.collect()
 	}
 
 	#[cfg(test)]
@@ -203,13 +155,7 @@ where
 		}
 	}
 
-	/// Whether the record of block `hash` is noted and not final yet.
-	#[cfg(test)]
-	pub(crate) fn is_live(&self, hash: &H) -> bool {
-		self.state.lock().live.contains_key(hash)
-	}
-
-	/// A settled root covers the current watches and can prove every live block's endpoint.
+	/// A settled root covers the current watches.
 	pub fn is_settled(&self, source: &ParaId, root: &StreamsRoot, wants: &SourceWants) -> bool {
 		let state = self.state.lock();
 		let Some(pool) = state.sources.get(source) else { return false };
@@ -221,12 +167,11 @@ where
 			}) && wants
 			.channels
 			.iter()
-			.all(|(id, stored)| covers(pool, id.sender_data_stream(self.us).1, stored, root)) &&
-			state.unbound_endpoints(*source, *root).next().is_none()
+			.all(|(id, stored)| covers(pool, id.sender_data_stream(self.us).1, stored, root))
 	}
 
-	/// Fetch under `source`'s newest included root what `wants` names, and bind the live endpoints.
-	/// Does nothing if `is_settled` already holds.
+	/// Fetch under `source`'s newest included root what `wants` names. Does nothing if
+	/// `is_settled` already holds.
 	pub async fn on_root(&self, source: ParaId, root: StreamsRoot, wants: &SourceWants) {
 		if self.is_settled(&source, &root, wants) {
 			return;
@@ -307,16 +252,6 @@ where
 				let mut state = self.state.lock();
 				state.sources.entry(source).or_default().insert_head(stream, root, head);
 			}
-		}
-
-		let unbound: Vec<_> = self
-			.state
-			.lock()
-			.unbound_endpoints(source, root)
-			.map(|(stream, end)| (stream, end.clone()))
-			.collect();
-		for (stream, endpoint) in unbound {
-			self.fetch_binding(source, stream, &endpoint, root).await;
 		}
 
 		log::debug!(
@@ -401,7 +336,7 @@ where
 
 	fn plan_locked(
 		&self,
-		state: &State<H>,
+		state: &State,
 		view: &ChainView,
 		roots: &BTreeMap<ParaId, StreamsRoot>,
 		rotation: usize,
@@ -547,44 +482,20 @@ where
 		self.plan_locked(&state, view, &roots, rotation)
 	}
 
-	/// Note an imported block's consumption record.
-	pub(crate) fn note_block(&self, hash: H, number: u64, record: ConsumptionRecord) {
+	/// Drop the material that blocks built on `finalized`, the view at the finalized block, can no
+	/// longer use. The pool keeps every payload from the cursors there, since the best chain may
+	/// still sit on an earlier fork's cursor.
+	pub fn on_finalized(&self, finalized: &ChainView) {
 		let mut state = self.state.lock();
-		if number > state.finalized {
-			state.live.insert(hash, LiveBlock { number, record });
-		}
-	}
-
-	/// Blocks up to `number` are final: drop their consumption and the material only they used.
-	/// `finalized` is the view at the finalized block; the pool keeps every payload from the
-	/// cursors there, since the best chain may still sit on an earlier fork's cursor.
-	pub fn on_finalized(&self, number: u64, finalized: &ChainView) {
-		let mut state = self.state.lock();
-		if number < state.finalized {
-			return;
-		}
-		state.finalized = number;
-		state.live.retain(|_, block| block.number > number);
-		for (source, wants) in &finalized.sources {
-			if let Some(pool) = state.sources.get_mut(source) {
-				for (id, stored) in &wants.channels {
-					pool.prune_payloads(&id.sender_data_stream(self.us).1, stored.leaf_count());
-				}
+		for (source, pool) in state.sources.iter_mut() {
+			let wants = finalized.sources.get(source);
+			for (id, stored) in wants.iter().flat_map(|wants| &wants.channels) {
+				pool.prune_payloads(&id.sender_data_stream(self.us).1, stored.leaf_count());
 			}
-		}
-		let sources: Vec<ParaId> = state.sources.keys().copied().collect();
-		for source in sources {
-			let live = state
-				.live_endpoints(source)
-				.map(|(stream, end)| (stream, end.leaf_count()))
-				.collect();
-			let cursors = finalized.sources.get(&source).map(|wants| self.cursors(wants));
-			if let Some(pool) = state.sources.get_mut(&source) {
-				pool.retain_endpoints(&live, &cursors.unwrap_or_default());
-				// A forgotten source's payloads served only the blocks built before.
-				if pool.forgotten && live.is_empty() {
-					pool.payloads.clear();
-				}
+			pool.retain_endpoints(&wants.map(|wants| self.cursors(wants)).unwrap_or_default());
+			// A forgotten source's payloads served only the blocks built before.
+			if pool.forgotten {
+				pool.payloads.clear();
 			}
 		}
 	}
@@ -604,12 +515,25 @@ where
 	}
 
 	/// Prefer the newest included root. Query the submission parent's window only for a source
-	/// whose sealed consumption cannot be proved under that root.
+	/// whose consumption cannot be proved under that root.
 	pub async fn assemble<Fut>(
 		&self,
 		records: &[ConsumptionRecord],
 		newest: &BTreeMap<ParaId, StreamsRoot>,
 		window: impl Fn(ParaId) -> Fut,
+	) -> Result<LiftsBySource, String>
+	where
+		Fut: std::future::Future<Output = Result<Vec<StreamsRoot>, String>>,
+	{
+		self.assemble_with_fetched(records, newest, window, &BTreeMap::new()).await
+	}
+
+	pub(crate) async fn assemble_with_fetched<Fut>(
+		&self,
+		records: &[ConsumptionRecord],
+		newest: &BTreeMap<ParaId, StreamsRoot>,
+		window: impl Fn(ParaId) -> Fut,
+		fetched: &BTreeMap<ParaId, SourcePool>,
 	) -> Result<LiftsBySource, String>
 	where
 		Fut: std::future::Future<Output = Result<Vec<StreamsRoot>, String>>,
@@ -626,10 +550,16 @@ where
 		let window = &window;
 		let lifts =
 			futures::future::try_join_all(merged.iter().map(|(source, streams)| async move {
-				let prove = |pool: &SourcePool, root: &StreamsRoot| {
+				let prove = |pool: Option<&SourcePool>, root: &StreamsRoot| {
 					streams
 						.iter()
-						.map(|(stream, intervals)| lift(pool, stream, &intervals.last()?.end, root))
+						.map(|(stream, intervals)| {
+							let end = &intervals.last()?.end;
+							fetched
+								.get(source)
+								.and_then(|p| lift(p, stream, end, root))
+								.or_else(|| lift(pool?, stream, end, root))
+						})
 						.collect::<Option<Vec<_>>>()
 						.filter(|lifts| build_requires_entry(streams, lifts) == Ok(*root))
 				};
@@ -637,10 +567,11 @@ where
 				let no_lift = || format!("no lift for {source:?} under an included root");
 				{
 					let state = self.state.lock();
-					let pool = state.sources.get(source).ok_or_else(no_lift)?;
+					let pool = state.sources.get(source);
 					if let Some(lifts) = preferred.and_then(|root| prove(pool, root)) {
 						return Ok((*source, lifts));
 					}
+					let pool = pool.ok_or_else(no_lift)?;
 					if !pool.roots.iter().any(|root| Some(root) != preferred) {
 						return Err(no_lift());
 					}
@@ -654,13 +585,51 @@ where
 					.iter()
 					.rev()
 					.filter(|root| eligible.contains(root))
-					.find_map(|root| prove(pool, root))
+					.find_map(|root| prove(Some(pool), root))
 					.ok_or_else(no_lift)?;
 				Ok((*source, lifts))
 			}))
 			.await?;
 		LiftsBySource::try_from(lifts.into_iter().collect::<BTreeMap<_, _>>())
 			.map_err(|e| format!("{e:?}"))
+	}
+
+	/// Request, without payloads, the lifts of `records` that the pool cannot prove under `roots`.
+	/// Keep them local to the submission: its roots may never enter the receiver's cache.
+	pub(crate) async fn fetch_missing_lifts(
+		&self,
+		records: &[ConsumptionRecord],
+		roots: &BTreeMap<ParaId, StreamsRoot>,
+		deadline: futures_timer::Delay,
+	) -> BTreeMap<ParaId, SourcePool> {
+		let requests = FuturesUnordered::new();
+		{
+			let state = self.state.lock();
+			for (source, streams) in records.iter().flat_map(|record| &record.entries) {
+				let Some(root) = roots.get(source) else { continue };
+				// Start from another peer than the last attempt did.
+				self.transport.next_round(*source);
+				let pool = state.sources.get(source);
+				for (stream, Interval { end, .. }) in streams {
+					if pool.is_some_and(|pool| lifts_to(pool, stream, end, root)) {
+						continue;
+					}
+					requests.push(async move {
+						let reply = self.fetch_from_frontier(*source, *stream, *root, end, 0).await;
+						(*source, *root, *stream, end.leaf_count(), reply)
+					});
+				}
+			}
+		}
+		let mut requests = requests.take_until(deadline);
+		let mut fetched = BTreeMap::<ParaId, SourcePool>::new();
+		while let Some((source, root, stream, count, reply)) = requests.next().await {
+			if let Ok(response) = reply {
+				let pool = fetched.entry(source).or_default();
+				pool.insert_binding(stream, count, root, response.lift);
+			}
+		}
+		fetched
 	}
 
 	#[cfg(test)]
@@ -672,27 +641,6 @@ where
 		futures::executor::block_on(
 			self.assemble(records, roots, |_| std::future::ready(Ok(Vec::new()))),
 		)
-	}
-
-	/// Fetch and store the binding of `stream` at `endpoint` under `root`: a proofs-only request
-	/// whose response must start from the endpoint.
-	async fn fetch_binding(
-		&self,
-		source: ParaId,
-		stream: StreamId,
-		endpoint: &MmrFrontier,
-		root: StreamsRoot,
-	) {
-		let count = endpoint.leaf_count();
-		let Ok(response) = self.fetch_from_frontier(source, stream, root, endpoint, 0).await else {
-			return;
-		};
-		let mut state = self.state.lock();
-		state
-			.sources
-			.entry(source)
-			.or_default()
-			.insert_binding(stream, count, root, response.lift);
 	}
 }
 

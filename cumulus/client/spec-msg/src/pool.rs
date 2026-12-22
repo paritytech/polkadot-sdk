@@ -27,8 +27,8 @@ use std::{
 };
 
 /// Source roots kept per source, newest last. Lifts target the newest root the material covers.
-/// An older root can still prove a sealed candidate's consumption while its lift remains cached
-/// and the root remains in the relay window.
+/// An older root can still prove a block's consumption while its lift remains cached and the root
+/// remains in the relay window.
 pub const ROOTS_KEPT: usize = 8;
 
 /// A verified head read of an `Ack` stream: what one register read carries.
@@ -191,29 +191,20 @@ impl SourcePool {
 		self.heads.insert(stream, head);
 	}
 
-	/// Keep the bindings that `live` still names, plus those of the newest head reads. `live` holds
-	/// `(stream, leaf count)` endpoints of unfinalized blocks, and `finalized` each stream's cursor
-	/// at the finalized block.
-	///
-	/// Bindings above the finalized cursor stay under every kept root: a block built but not yet
-	/// noted as live, or one the runtime cut (lifted by rebasing a later binding), may need them.
+	/// Keep the bindings above each stream's cursor at the finalized block, `finalized`, under
+	/// every kept root, plus those of the newest head reads. A block built on the finalized one may
+	/// need them, directly or by rebasing a later binding where the runtime cut its offer.
 	///
 	/// Drop a lane's payloads, reach, head and bindings once a later lane in the same direction and
-	/// domain is finalized, the lane itself is not, and no live block names it. A full queue can
-	/// hide a live lane, so absence alone proves nothing.
-	pub fn retain_endpoints(
-		&mut self,
-		live: &BTreeSet<(StreamId, u64)>,
-		finalized: &BTreeMap<StreamId, u64>,
-	) {
-		// A live block may still rebase a lift on the tail.
+	/// domain is finalized and the lane itself is not. A full queue can hide a live lane, so
+	/// absence alone proves nothing.
+	pub fn retain_endpoints(&mut self, finalized: &BTreeMap<StreamId, u64>) {
 		let keep_stream = |stream: &StreamId| {
 			let mut last = *stream;
 			match &mut last {
 				StreamId::Channel { num, .. } | StreamId::Ack { num, .. } => *num = u16::MAX,
 			}
-			finalized.range(*stream..=last).next().is_none_or(|(id, _)| id == stream) ||
-				live.range((*stream, 0)..=(*stream, u64::MAX)).next().is_some()
+			finalized.range(*stream..=last).next().is_none_or(|(id, _)| id == stream)
 		};
 		self.payloads.retain(|stream, _| keep_stream(stream));
 		self.reach.retain(|stream, _| keep_stream(stream));
@@ -222,7 +213,7 @@ impl SourcePool {
 		let heads: BTreeSet<_> =
 			self.heads.iter().map(|(stream, head)| (*stream, head.end_count())).collect();
 		self.bindings.retain(|key @ (stream, count), _| match finalized.get(stream) {
-			Some(cursor) => count > cursor || live.contains(key) || heads.contains(key),
+			Some(cursor) => count > cursor || heads.contains(key),
 			None => keep_stream(stream),
 		});
 	}

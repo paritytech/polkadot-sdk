@@ -678,7 +678,7 @@ fn receiver_fetch_and_finalized_sender_watermark_update_their_nodes_metrics() {
 		.expect("finalized block is archived; qed");
 	let (receiver_registry, receiver_metrics) = metrics();
 	let peer = |archive| (PeerId::random(), TestPeer { archive: Arc::new(archive), tamper: false });
-	let receiver = Receiver::<u64, _>::new(
+	let receiver = Receiver::new(
 		2001.into(),
 		Budget::default(),
 		Arc::new(ArchiveTransport(vec![peer(TestArchive::open(store))])),

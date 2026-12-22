@@ -229,40 +229,31 @@ impl Chain {
 	}
 
 	/// Build, enact and import one block; return its record.
-	fn block(&mut self, receiver: &Receiver<u64, Sender>) -> ConsumptionRecord {
+	fn block(&mut self, receiver: &Receiver<Sender>) -> ConsumptionRecord {
 		let data = offer(receiver, &self.view());
-		self.import(receiver, &data)
+		self.import(&data)
 	}
 
 	/// Build, enact and import a block whose runtime admits only the first `admitted` payloads of
 	/// the planned channel item, as `create_inherent` cuts an item at the first payload it cannot
 	/// admit or at the block's proof budget; return its record.
-	fn cut_block(
-		&mut self,
-		receiver: &Receiver<u64, Sender>,
-		admitted: usize,
-	) -> ConsumptionRecord {
+	fn cut_block(&mut self, receiver: &Receiver<Sender>, admitted: usize) -> ConsumptionRecord {
 		let mut data = offer(receiver, &self.view());
 		let payloads = data.channels.get_mut(&in_id(0)).expect("a channel item is planned");
 		assert!(admitted < payloads.len(), "the runtime admits a strict prefix");
 		payloads.truncate(admitted);
-		self.import(receiver, &data)
+		self.import(&data)
 	}
 
-	/// Enact `data` and import the block; return its record.
-	fn import(
-		&mut self,
-		receiver: &Receiver<u64, Sender>,
-		data: &MessagingInherentData,
-	) -> ConsumptionRecord {
+	/// Enact `data` as the next block; return its record.
+	fn import(&mut self, data: &MessagingInherentData) -> ConsumptionRecord {
 		let record = self.enact(data);
 		self.number += 1;
-		receiver.note_block(self.number, self.number, record.clone());
 		record
 	}
 }
 
-fn receiver(sender: &Arc<Sender>, budget: Budget) -> Receiver<u64, Sender> {
+fn receiver(sender: &Arc<Sender>, budget: Budget) -> Receiver<Sender> {
 	Receiver::new(US.into(), budget, sender.clone())
 }
 
@@ -278,7 +269,7 @@ fn view_of(wants: SourceWants) -> ChainView {
 	ChainView { sources: BTreeMap::from([(source(), wants)]) }
 }
 
-fn offer(receiver: &Receiver<u64, Sender>, view: &ChainView) -> MessagingInherentData {
+fn offer(receiver: &Receiver<Sender>, view: &ChainView) -> MessagingInherentData {
 	let roots = view
 		.sources
 		.keys()
@@ -288,11 +279,7 @@ fn offer(receiver: &Receiver<u64, Sender>, view: &ChainView) -> MessagingInheren
 }
 
 /// What the candidate's `Requires` would be, as the PVF synthesizes it.
-fn assert_requires(
-	receiver: &Receiver<u64, Sender>,
-	records: &[ConsumptionRecord],
-	root: StreamsRoot,
-) {
+fn assert_requires(receiver: &Receiver<Sender>, records: &[ConsumptionRecord], root: StreamsRoot) {
 	let lifts = receiver
 		.assemble_newest(records, &BTreeMap::from([(source(), root)]))
 		.expect("the receiver has the lift material");
@@ -388,34 +375,6 @@ fn blocks_cut_short_of_a_proofs_only_binding_lift() {
 	assert!(!sender.requests(channel(US)).iter().any(cut), "no cut endpoint is fetched");
 	assert_requires(&receiver, &[first], root);
 	assert_requires(&receiver, &[second], root);
-}
-
-#[test]
-fn a_block_lifts_to_a_newer_root_once_its_endpoints_are_rebound() {
-	let sender = Sender::new();
-	let root1 =
-		sender.author(vec![(channel(US), payloads(1, 3)), (ack(US), vec![register(0).encode()])]);
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-
-	block_on(receiver.on_root(source(), root1, &chain.wants()));
-	let first = chain.block(&receiver);
-	assert_requires(&receiver, &[first.clone()], root1);
-
-	// The source moves on: more data, and three registers of which the node reads the newest.
-	let root2 = sender.author(vec![
-		(channel(US), payloads(2, 2)),
-		(ack(US), (1..=3).map(|i| register(i).encode()).collect()),
-	]);
-	block_on(receiver.on_root(source(), root2, &chain.wants()));
-	let second = chain.block(&receiver);
-	assert_eq!(chain.frontier.leaf_count(), 5);
-	assert_eq!(chain.register, Some(register(3)));
-	assert_eq!(chain.read_at, Some(3), "two leaves skipped");
-
-	// The first block now lifts to the newer root as well: its endpoints were rebound.
-	assert_requires(&receiver, &[first], root2);
-	assert_requires(&receiver, &[second], root2);
 }
 
 #[test]
@@ -643,7 +602,7 @@ fn final_blocks_are_not_rebound_to_newer_roots() {
 	let first = chain.block(&receiver);
 
 	// Block 1 is final, so it is never bundled again: a newer root does not fetch its binding.
-	receiver.on_finalized(1, &chain.view());
+	receiver.on_finalized(&chain.view());
 	let root2 = sender.author(vec![(channel(US), payloads(2, 1))]);
 	block_on(receiver.on_root(source(), root2, &chain.wants()));
 	let at_one = |r: &MessagesRequest| matches!(r, MessagesRequest::Range { under, start: MessagePosition(1), .. } if *under == root2);
@@ -678,7 +637,7 @@ fn payloads_survive_a_best_cursor_that_a_reorg_drops() {
 	assert_eq!(consumed.channels[&in_id(0)], [data.clone(), more].concat());
 
 	// Only finality at cursor 3 lets the first three go; a cursor of 0 is then uncovered.
-	receiver.on_finalized(1, &view_of(at_three));
+	receiver.on_finalized(&view_of(at_three));
 	assert!(!receiver.is_settled(&source(), &root2, &at_zero));
 	assert!(offer(&receiver, &view_of(at_zero)).is_empty());
 }
@@ -697,11 +656,10 @@ fn a_receiver_rollback_refetches_the_prefix_of_the_surviving_sender_fork() {
 	let replacement = payloads(2, 1);
 	let root = sender.author(vec![(lane(0), replacement.clone())]);
 	let mut other = Chain::default();
-	let record = other.enact(&MessagingInherentData {
+	other.enact(&MessagingInherentData {
 		channels: [(in_id(0), replacement.clone())].into(),
 		..Default::default()
 	});
-	receiver.note_block(2, 2, record);
 	let mut one = zero.clone();
 	one.channels.insert(in_id(0), other.frontier);
 	block_on(receiver.on_root(source(), root, &one));
@@ -901,7 +859,7 @@ fn authoring_uses_only_locally_bound_items() {
 }
 
 fn add_second_source(
-	receiver: &Receiver<u64, Sender>,
+	receiver: &Receiver<Sender>,
 	root: StreamsRoot,
 	view: &mut ChainView,
 ) -> InChannelId {
@@ -936,7 +894,7 @@ fn an_item_bound_only_under_an_older_root_leaves_its_slot_to_another_source() {
 /// A relay reorg includes another source block 2 than the one whose sends the pool holds: the
 /// rounds under the new root, and the blocks built meanwhile.
 fn rounds_after_a_reorg(
-	receiver: &Receiver<u64, Sender>,
+	receiver: &Receiver<Sender>,
 	chain: &mut Chain,
 	root: StreamsRoot,
 ) -> Vec<ConsumptionRecord> {
@@ -996,45 +954,6 @@ fn payloads_of_an_abandoned_sender_fork_are_replaced() {
 		Err(cumulus_primitives_spec_messaging_protocol::FetchError::UnknownRoot)
 	);
 	assert!(served(&sender.archive.read(), &messages(channel(US), 1, root2b, u32::MAX)).is_ok());
-}
-
-#[test]
-fn a_late_import_cannot_restore_a_finalized_source_watch() {
-	let sender = Sender::new();
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-	let root = sender.author(vec![(channel(US), payloads(1, 1))]);
-	block_on(receiver.on_root(source(), root, &chain.wants()));
-	let record = chain.block(&receiver);
-	assert!(receiver.live_sources().contains(&source()));
-
-	receiver.on_finalized(1, &chain.view());
-	receiver.note_block(1, 1, record);
-	assert!(!receiver.live_sources().contains(&source()));
-}
-
-#[test]
-fn receiver_finality_retires_a_watch_for_consumption_on_a_losing_sender_fork() {
-	let sender = Sender::new();
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-	let root = sender.author(vec![(channel(US), payloads(1, 1))]);
-	block_on(receiver.on_root(source(), root, &chain.wants()));
-	let record = chain.block(&receiver);
-	assert!(record.entries.contains_key(&source()));
-
-	sender.fork_at(0, Model::default());
-	let sibling = sender.author(vec![(channel(US), payloads(2, 1))]);
-	let winner = sender.branch.lock()[0];
-	sender
-		.archive
-		.write()
-		.retain(winner, Some(&BTreeMap::new()), u64::MAX, crate::tests::EMPTY_RING)
-		.unwrap();
-	block_on(receiver.on_root(source(), sibling, &SourceWants::default()));
-	assert!(receiver.live_sources().contains(&source()));
-	receiver.on_finalized(chain.number, &ChainView::default());
-	assert!(!receiver.live_sources().contains(&source()));
 }
 
 #[test]
@@ -1146,69 +1065,6 @@ fn an_older_root_ending_within_held_payloads_is_fetched_from_the_cursor() {
 	assert_eq!(consumed.channels[&in_id(0)], data);
 }
 
-/// Block 1 of a bundle reads the register under `root1`; a newer root's round runs before block 1
-/// is imported, so it binds nothing of block 1. Return block 1's record and both roots.
-fn a_round_before_block_one_is_imported(
-	sender: &Sender,
-	receiver: &Receiver<u64, Sender>,
-	chain: &mut Chain,
-) -> (ConsumptionRecord, StreamsRoot, StreamsRoot) {
-	let root1 = sender.author(vec![(ack(US), vec![register(0).encode()])]);
-	block_on(receiver.on_root(source(), root1, &chain.wants()));
-	let wants = chain.wants();
-	let first = chain.enact(&offer(&receiver, &chain.view()));
-	// The register moved on under the newer root, and the channel has data.
-	let root2 =
-		sender.author(vec![(ack(US), vec![register(1).encode()]), (channel(US), payloads(1, 2))]);
-	block_on(receiver.on_root(source(), root2, &wants));
-	assert!(receiver.is_settled(&source(), &root2, &wants));
-	chain.number += 1;
-	receiver.note_block(1, 1, first.clone());
-	(first, root1, root2)
-}
-
-#[test]
-fn a_block_read_before_a_newer_round_lifts_to_its_root() {
-	let sender = Sender::new();
-	let receiver = receiver(&sender, Budget::default());
-	let mut chain = Chain::default();
-	let (first, _, root2) = a_round_before_block_one_is_imported(&sender, &receiver, &mut chain);
-	let wants = chain.wants();
-	assert!(!receiver.is_settled(&source(), &root2, &wants));
-	block_on(receiver.on_root(source(), root2, &wants));
-	assert_requires(&receiver, std::slice::from_ref(&first), root2);
-	assert!(receiver.is_settled(&source(), &root2, &wants));
-
-	let requests = sender.log.lock().len();
-	block_on(receiver.on_root(source(), root2, &wants));
-	assert_eq!(sender.log.lock().len(), requests);
-}
-
-#[test]
-fn same_count_sibling_ack_reads_bind_on_their_respective_forks() {
-	let sender = Sender::new();
-	let receiver = receiver(&sender, Budget::default());
-	let stream = ack(US);
-	let wants = lanes(0, true);
-	let mut forks = Vec::new();
-	for tag in [1, 2] {
-		sender.fork_at(0, Model::default());
-		let payloads = [register(tag).encode(), register(tag + 1).encode()];
-		let root = sender.author(vec![(stream, payloads.to_vec())]);
-		let interval =
-			Interval { start: MmrFrontier::new().root(), end: frontier_at(&payloads, 1) };
-		let record =
-			ConsumptionRecord { entries: BTreeMap::from([(source(), vec![(stream, interval)])]) };
-		receiver.note_block(tag, 1, record.clone());
-		forks.push((root, record));
-	}
-
-	for (root, record) in forks {
-		block_on(receiver.on_root(source(), root, &wants));
-		assert_requires(&receiver, &[record], root);
-	}
-}
-
 #[test]
 fn the_receiver_futures_are_send() {
 	fn send<T: Send>(_: &T) {}
@@ -1300,21 +1156,20 @@ fn first_block_budget_cuts_preserve_delivery_and_every_bundle_lifts() {
 					*sender.down.write() = false;
 				}
 				chain.number += 1;
-				receiver.note_block(chain.number, chain.number, record.clone());
 				states.push(chain.clone());
 				records.push(record);
 			}
 			// Finality of a block before the bundle may arrive before its collation is assembled.
 			if rng.below(2) == 0 {
 				let finalized = (chain.number - size).saturating_sub(rng.below(4));
-				receiver.on_finalized(finalized, &states[finalized as usize].view());
+				receiver.on_finalized(&states[finalized as usize].view());
 			}
 			if let Some(root) = planned_root {
 				assert_requires(&receiver, &records, root);
 			}
 			// Finality trails the best block by up to two bundles.
 			let finalized = chain.number.saturating_sub(rng.below(8));
-			receiver.on_finalized(finalized, &states[finalized as usize].view());
+			receiver.on_finalized(&states[finalized as usize].view());
 		}
 
 		assert!(cuts >= 20, "seed {seed}: only {cuts} cuts");
@@ -1332,7 +1187,7 @@ fn first_block_budget_cuts_preserve_delivery_and_every_bundle_lifts() {
 }
 
 #[test]
-fn a_finalized_successor_releases_the_old_lane_after_its_last_live_block() {
+fn a_finalized_successor_releases_the_old_lane() {
 	let sender = Sender::new();
 	let root =
 		sender.author(vec![(lane(0), payloads(1, 3)), (ack(US), vec![register(0).encode()])]);
@@ -1347,20 +1202,15 @@ fn a_finalized_successor_releases_the_old_lane_after_its_last_live_block() {
 	overlap
 		.channels
 		.insert(InChannelId { domain: 1, ..in_id(2) }, MmrFrontier::new());
-	receiver.on_finalized(1, &ChainView::default());
-	receiver.on_finalized(2, &view_of(overlap));
+	receiver.on_finalized(&ChainView::default());
+	receiver.on_finalized(&view_of(overlap));
 	assert!(receiver.is_settled(&source(), &root, &old));
 
-	// A sealed block on another fork needs the tail to lift its cut prefix.
-	let mut chain = Chain { number: 3, ..Default::default() };
-	let record = chain.cut_block(&receiver, 1);
 	let successor = view_of(SourceWants {
 		channels: BTreeMap::from([(in_id(2), MmrFrontier::new())]),
 		registers: BTreeMap::from([(next, MessagePosition(0))]),
 	});
-	receiver.on_finalized(3, &successor);
-	assert_requires(&receiver, &[record], root);
-	receiver.on_finalized(4, &successor);
+	receiver.on_finalized(&successor);
 	assert!(!receiver.is_settled(&source(), &root, &lanes(0, true)));
 
 	// A late request for the old lane must start with an empty buffer.
@@ -1387,7 +1237,7 @@ fn a_cut_endpoint_keeps_its_lift_material_past_finality() {
 	block_on(receiver.on_root(source(), root2, &chain.wants()));
 	// A finality notification for an earlier block prunes the pool before the collation is
 	// assembled.
-	receiver.on_finalized(0, &Chain::default().view());
+	receiver.on_finalized(&Chain::default().view());
 	assert_requires(&receiver, &[record], root1);
 }
 
@@ -1406,7 +1256,7 @@ fn a_register_read_assembles_when_finality_lands_before_its_import() {
 	// A newer root moves the `Ack` head, and an earlier block is finalized.
 	let root2 = sender.author(vec![(ack(US), vec![register(1).encode()])]);
 	block_on(receiver.on_root(source(), root2, &wants));
-	receiver.on_finalized(0, &Chain::default().view());
+	receiver.on_finalized(&Chain::default().view());
 	assert_requires(&receiver, &[record], root1);
 }
 
@@ -1424,7 +1274,7 @@ fn a_channel_item_assembles_when_finality_lands_before_its_import() {
 	let root2 = sender.author(vec![(channel(US), payloads(2, 1))]);
 	*sender.down.write() = true;
 	block_on(receiver.on_root(source(), root2, &wants));
-	receiver.on_finalized(0, &Chain::default().view());
+	receiver.on_finalized(&Chain::default().view());
 	assert_requires(&receiver, &[record], root1);
 }
 
