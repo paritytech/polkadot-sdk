@@ -6796,11 +6796,13 @@ checksum = "86e3bdc80eee6e16b2b6b0f87fbc98c04bee3455e35174c0de1a125d0688c632"
 
 [[package]]
 name = "dlmalloc"
-version = "0.2.4"
+version = "0.2.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "203540e710bfadb90e5e29930baf5d10270cec1f43ab34f46f78b147b2de715a"
+checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
 dependencies = [
+ "cfg-if",
  "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -18777,6 +18779,7 @@ dependencies = [
  "sp-authority-discovery",
  "sp-block-builder",
  "sp-blockchain 28.0.0",
+ "sp-chunk-allocator",
  "sp-consensus 0.32.0",
  "sp-consensus-aura",
  "sp-consensus-babe",
@@ -20092,7 +20095,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8650aabb6c35b860610e9cff5dc1af886c9e25073b7b1712a68972af4281302"
 dependencies = [
  "bytes",
- "heck 0.4.1",
+ "heck 0.5.0",
  "itertools 0.13.0",
  "log",
  "multimap",
@@ -20112,7 +20115,7 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.4.1",
+ "heck 0.5.0",
  "itertools 0.14.0",
  "log",
  "multimap",
@@ -20381,7 +20384,7 @@ dependencies = [
  "libc",
  "socket2 0.6.5",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21623,7 +21626,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21747,7 +21750,7 @@ dependencies = [
  "security-framework 3.5.1",
  "security-framework-sys",
  "webpki-root-certs 1.0.3",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -25966,6 +25969,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sp-chunk-allocator"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "dlmalloc",
+ "parity-scale-codec",
+ "sc-allocator 23.0.0",
+ "sc-executor-common 0.29.0",
+ "sc-executor-wasmtime 0.29.0",
+ "sc-runtime-test",
+ "sp-externalities 0.25.0",
+ "sp-io 30.0.0",
+ "sp-wasm-interface 20.0.0",
+]
+
+[[package]]
 name = "sp-consensus"
 version = "0.32.0"
 dependencies = [
@@ -26494,6 +26513,7 @@ dependencies = [
  "polkavm-derive 0.38.0",
  "rustversion",
  "secp256k1 0.28.2",
+ "sp-chunk-allocator",
  "sp-core 28.0.0",
  "sp-crypto-hashing 0.1.0",
  "sp-externalities 0.25.0",

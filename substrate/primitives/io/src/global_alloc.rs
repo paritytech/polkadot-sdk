@@ -15,15 +15,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use core::{
-	alloc::{GlobalAlloc, Layout},
-	ptr,
-};
+use core::alloc::{GlobalAlloc, Layout};
+#[cfg(not(feature = "chunk-allocator"))]
+use core::ptr;
 
 /// The type used to store the offset between the real pointer and the returned pointer.
+#[cfg(not(feature = "chunk-allocator"))]
 type Offset = u16;
 
 /// The length of [`Offset`].
+#[cfg(not(feature = "chunk-allocator"))]
 const OFFSET_LENGTH: usize = core::mem::size_of::<Offset>();
 
 /// Allocator used by Substrate from within the runtime.
@@ -43,11 +44,14 @@ const OFFSET_LENGTH: usize = core::mem::size_of::<Offset>();
 /// we only need to take care of alignments above `8`. The offset is stored in two bytes before the
 /// pointer that we return to the user. Depending on the alignment, we may write into the header,
 /// but given the assumptions above this should be no problem.
+#[cfg(not(feature = "chunk-allocator"))]
 struct RuntimeAllocator;
 
+#[cfg(not(feature = "chunk-allocator"))]
 #[global_allocator]
 static ALLOCATOR: RuntimeAllocator = RuntimeAllocator;
 
+#[cfg(not(feature = "chunk-allocator"))]
 unsafe impl GlobalAlloc for RuntimeAllocator {
 	unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
 		let align = layout.align();
@@ -81,5 +85,76 @@ unsafe impl GlobalAlloc for RuntimeAllocator {
 		let offset = unsafe { (ptr.sub(OFFSET_LENGTH) as *const Offset).read_unaligned() };
 
 		crate::allocator::free(ptr.sub(offset as usize))
+	}
+}
+
+/// Global allocator backed by [`sp_chunk_allocator::ChunkAllocator`].
+#[cfg(feature = "chunk-allocator")]
+mod chunk {
+	use super::*;
+	use core::cell::UnsafeCell;
+	use sp_chunk_allocator::{ChunkAllocator, HostAllocator, CHUNK_SIZE};
+
+	/// Host memory the runtime allocator may hold in chunks and large allocations.
+	///
+	/// The default heap (`DEFAULT_HEAP_ALLOC_STRATEGY`, 2048 extra pages) is 128 MiB.
+	/// Keeping 8 MiB of it out of the budget stops the runtime allocator from turning the host heap
+	/// into mostly chunk-sized blocks, which the host allocator cannot split for other sizes (such
+	/// as host-function buffers). Past the budget, allocations fall back to the host allocator, so
+	/// the whole heap stays usable, also when it is larger than the default.
+	///
+	/// Chains that set `:heappages` or change the node's default heap pages must revisit this.
+	pub const BUDGET: usize = 120 << 20;
+
+	/// Capacity of the owned-region table: every region is charged at least one chunk.
+	const MAX_REGIONS: usize = BUDGET / CHUNK_SIZE;
+
+	const _: () = assert!(BUDGET % CHUNK_SIZE == 0, "the budget must be whole chunks");
+
+	/// Chunks and large allocations come from the host allocator interface.
+	struct Host;
+
+	impl HostAllocator for Host {
+		fn malloc(&self, size: usize) -> *mut u8 {
+			// `usize` is 32 bits on wasm32. The host traps if it cannot satisfy the request.
+			crate::allocator::malloc(size as u32)
+		}
+
+		fn free(&self, ptr: *mut u8) {
+			crate::allocator::free(ptr)
+		}
+	}
+
+	struct RuntimeAllocator(UnsafeCell<ChunkAllocator<Host, MAX_REGIONS>>);
+
+	// SAFETY: the runtime is single-threaded.
+	unsafe impl Sync for RuntimeAllocator {}
+
+	impl RuntimeAllocator {
+		#[allow(clippy::mut_from_ref)]
+		fn get(&self) -> &mut ChunkAllocator<Host, MAX_REGIONS> {
+			// SAFETY: the runtime is single-threaded and the allocator is not re-entered: the
+			// host allocator never calls back into the runtime.
+			unsafe { &mut *self.0.get() }
+		}
+	}
+
+	#[global_allocator]
+	static ALLOCATOR: RuntimeAllocator =
+		RuntimeAllocator(UnsafeCell::new(ChunkAllocator::new(Host, BUDGET)));
+
+	unsafe impl GlobalAlloc for RuntimeAllocator {
+		unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+			unsafe { self.get().alloc(layout) }
+		}
+
+		unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+			// Also handles buffers allocated by host functions: those are returned to the host.
+			unsafe { self.get().dealloc(ptr, layout) }
+		}
+
+		unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+			unsafe { self.get().realloc(ptr, layout, new_size) }
+		}
 	}
 }

@@ -28,6 +28,9 @@ substrate-wasm-builder = { optional = true, workspace = true, default-features =
 
 [features]
 default = ["std"]
+# Use the runtime-side chunk allocator (`sp-io/chunk-allocator`). The build script also builds a
+# second wasm binary with this feature (`WASM_BINARY_CHUNK_ALLOCATOR`), for allocator benchmarks.
+chunk-allocator = ["sp-io/chunk-allocator"]
 std = [
 	"log/std",
 	"sp-core/std",

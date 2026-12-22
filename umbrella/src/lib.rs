@@ -1322,6 +1322,11 @@ pub use sp_block_builder;
 #[cfg(feature = "sp-blockchain")]
 pub use sp_blockchain;
 
+/// Runtime-side allocator that sub-allocates fixed-size chunks obtained from the host
+/// allocator.
+#[cfg(feature = "sp-chunk-allocator")]
+pub use sp_chunk_allocator;
+
 /// Common utilities for building and using consensus engines in substrate.
 #[cfg(feature = "sp-consensus")]
 pub use sp_consensus;

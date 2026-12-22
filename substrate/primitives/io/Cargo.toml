@@ -21,6 +21,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 bytes = { workspace = true }
 codec = { features = ["bytes"], workspace = true }
 secp256k1 = { features = ["global-context", "recovery"], optional = true, workspace = true, default-features = true }
+sp-chunk-allocator = { optional = true, workspace = true }
 sp-core = { workspace = true }
 sp-crypto-hashing = { workspace = true }
 sp-externalities = { workspace = true }
@@ -61,6 +62,7 @@ std = [
 	"log/std",
 	"secp256k1/global-context",
 	"secp256k1/std",
+	"sp-chunk-allocator?/std",
 	"sp-core/std",
 	"sp-crypto-hashing/std",
 	"sp-externalities/std",
@@ -82,6 +84,14 @@ with-tracing = ["sp-tracing/with-tracing"]
 disable_panic_handler = []
 disable_oom = []
 disable_allocator = []
+
+# Replace the runtime's global allocator with `sp-chunk-allocator`: fine-grained allocation runs
+# inside the runtime (splitting and coalescing free memory), on 8 MiB chunks obtained from the host
+# allocator. Avoids memory stranded in the host allocator's per-order free lists. Changes
+# runtime behavior: enabling it requires a runtime upgrade.
+#
+# Has no effect with `disable_allocator` or on native builds.
+chunk-allocator = ["dep:sp-chunk-allocator"]
 
 # This feature flag controls the runtime's behavior when encountering
 # a panic or when it runs out of memory, improving the diagnostics.

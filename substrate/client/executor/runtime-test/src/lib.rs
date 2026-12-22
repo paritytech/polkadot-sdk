@@ -24,6 +24,19 @@ include!(concat!(env!("OUT_DIR"), "/wasm_binary.rs"));
 
 /// Wasm binary unwrapped. If built with `SKIP_WASM_BUILD`, the function panics.
 #[cfg(feature = "std")]
+#[allow(dead_code)]
+mod chunk_allocator_binary {
+	include!(concat!(env!("OUT_DIR"), "/wasm_binary_chunk_allocator.rs"));
+}
+
+/// The test runtime built with the runtime-side chunk allocator (`sp-io/chunk-allocator`).
+#[cfg(feature = "std")]
+pub fn wasm_binary_chunk_allocator_unwrap() -> &'static [u8] {
+	chunk_allocator_binary::WASM_BINARY
+		.expect("Development wasm binary is not available. Testing is only supported with the flag disabled.")
+}
+
+#[cfg(feature = "std")]
 pub fn wasm_binary_unwrap() -> &'static [u8] {
 	WASM_BINARY.expect(
 		"Development wasm binary is not available. Testing is only supported with the flag \
@@ -352,6 +365,87 @@ sp_core::wasm_export_functions! {
 
 	fn test_take_i8(value: i8) {
 		assert_eq!(value, -66);
+	}
+
+	// Allocator benchmarks (`sp-chunk-allocator`, `benches/runtime.rs`). Each returns a checksum so that the work
+	// cannot be optimised away.
+
+	// `n` small allocations (8 to 255 bytes) kept live at once, then freed.
+	fn bench_alloc_small_live(n: u32) -> u64 {
+		let mut boxes = Vec::with_capacity(n as usize);
+		for i in 0..n as usize {
+			boxes.push(vec![i as u8; 8 + (i * 37) % 248]);
+		}
+		let sum = boxes.iter().map(|b| b.len() as u64 + b[0] as u64).sum();
+		core::hint::black_box(&boxes);
+		sum
+	}
+
+	// `n` short-lived small allocations: each is freed before the next one.
+	fn bench_alloc_small_churn(n: u32) -> u64 {
+		let mut sum = 0u64;
+		for i in 0..n as usize {
+			let b = core::hint::black_box(vec![i as u8; 8 + (i * 37) % 248]);
+			sum += b.len() as u64;
+		}
+		sum
+	}
+
+	// `n / 64` vectors, each grown one element at a time to 64 elements (repeated `realloc`).
+	fn bench_vec_growth(n: u32) -> u64 {
+		let mut sum = 0u64;
+		for i in 0..(n / 64) as u64 {
+			let mut v = Vec::new();
+			for j in 0..64u64 {
+				v.push(i ^ j);
+			}
+			sum += core::hint::black_box(&v).iter().sum::<u64>();
+		}
+		sum
+	}
+
+	// A `BTreeMap<u32, Vec<u8>>` with `n` pseudo-random keys; half the entries are removed.
+	fn bench_btree_map(n: u32) -> u64 {
+		let mut map = alloc::collections::BTreeMap::new();
+		let mut key = 0x9E37_79B9u32;
+		for i in 0..n {
+			key = key.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+			map.insert(key, vec![i as u8; 16 + (i as usize % 48)]);
+		}
+		let keys: Vec<u32> = map.keys().step_by(2).copied().collect();
+		for k in keys {
+			map.remove(&k);
+		}
+		map.values().map(|v| v.len() as u64).sum()
+	}
+
+	// Encodes and decodes `n` small `Vec<u32>`s inside a `Vec`, like decoding nested calls.
+	fn bench_decode_nested(n: u32) -> u64 {
+		use sp_runtime::codec::{Decode, Encode};
+		let value: Vec<Vec<u32>> = (0..n).map(|i| vec![i; 1 + (i as usize % 8)]).collect();
+		let encoded = value.encode();
+		let decoded = Vec::<Vec<u32>>::decode(&mut &encoded[..]).unwrap();
+		decoded.iter().map(|v| v.len() as u64).sum::<u64>() + encoded.len() as u64
+	}
+
+	// Decodes a `Vec` of `n` 272-byte, 16-aligned elements (the shape of a `RuntimeCall` on
+	// wasm32), so the codec grows one large buffer by repeated reallocation.
+	fn bench_decode_large_vec(n: u32) -> u64 {
+		use sp_runtime::codec::{Compact, Decode, Encode};
+		let mut encoded = Compact(n).encode();
+		encoded.resize(encoded.len() + n as usize * 272, 1);
+		let decoded = Vec::<(u128, [u8; 256])>::decode(&mut &encoded[..]).unwrap();
+		decoded.len() as u64 + decoded.capacity() as u64 + encoded.len() as u64
+	}
+
+	// `n` storage reads: each returns a buffer allocated by the host, freed by the runtime.
+	fn bench_storage_get(n: u32) -> u64 {
+		storage::set(b"bench_storage_get", &[7u8; 32]);
+		let mut sum = 0u64;
+		for _ in 0..n {
+			sum += storage::get(b"bench_storage_get").map_or(0, |v| v.len() as u64);
+		}
+		sum
 	}
 
 	fn allocate_two_gigabyte() -> u32 {

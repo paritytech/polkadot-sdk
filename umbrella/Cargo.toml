@@ -196,6 +196,7 @@ std = [
 	"sp-arithmetic?/std",
 	"sp-authority-discovery?/std",
 	"sp-block-builder?/std",
+	"sp-chunk-allocator?/std",
 	"sp-consensus-aura?/std",
 	"sp-consensus-babe?/std",
 	"sp-consensus-beefy?/std",
@@ -771,6 +772,7 @@ runtime-full = [
 	"sp-arithmetic",
 	"sp-authority-discovery",
 	"sp-block-builder",
+	"sp-chunk-allocator",
 	"sp-consensus-aura",
 	"sp-consensus-babe",
 	"sp-consensus-beefy",
@@ -846,6 +848,7 @@ runtime = [
 	"sp-arithmetic",
 	"sp-authority-discovery",
 	"sp-block-builder",
+	"sp-chunk-allocator",
 	"sp-consensus-aura",
 	"sp-consensus-babe",
 	"sp-consensus-beefy",
@@ -2035,6 +2038,11 @@ path = "../substrate/primitives/authority-discovery"
 default-features = false
 optional = true
 path = "../substrate/primitives/block-builder"
+
+[dependencies.sp-chunk-allocator]
+default-features = false
+optional = true
+path = "../substrate/primitives/chunk-allocator"
 
 [dependencies.sp-consensus-aura]
 default-features = false
