@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797892497136,
+  "lastUpdate": 1797907847493,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "oliver.tale-yazdi@parity.io",
-            "name": "Oliver Tale-Yazdi",
-            "username": "ggwpez"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "42d7fd2cdbfd1a5e9133db64bac84aa45cc107ec",
-          "message": "[dmp] Use page queue instead of single vec (#11909)\n\nThe relay DMP queue pallet currently uses one `Para -> Vec<Message>` map\nto map parachains to their messages.\nUsing one big vector per parachain is not ideal, hence i change it to a\n`(Para, Index) -> Message` list.\n\n## Storage\n\nA lazy multi-block-migration is in place `migration::MigrateV0ToV1` and\nmust be applied to all chains that deploy the DMP pallet.\nAll new storage items should be used through the static functions of\n`InboundDownwardQueue` to preserve invariants.\n\n#### DownwardMessageQueueMeta\n\n`ParaId -> InboundDownwardQueueMeta`: Maps parachain ID to metadata for\nmanaging the list.\n\n#### DownwardMessageQueuePages\n\n`ParaId -> PageIndex -> Message`: Treats each message as page and stores\nall pages.\n\n#### DownwardMessageQueueLazyDelete\n\n`PageId -> (PageIndex, PageIndex)`: For lazily sweeping old queues.\nContains `[first, last)` range of pages to be deleted.\n\n#### <s>DownwardMessageQueues</s>\n\nRemoved the old Vector based page map.\n\n## Migration\n\nTo keep the message ordering and MQC correct, we treat:\n- v1 as front, if present (otherwise v0)\n- v0 as back, if present (otherwise v1)\n- Define all messages as: v1 ++ v0\n\n---------\n\nSigned-off-by: Oliver Tale-Yazdi <oliver.tale-yazdi@parity.io>\nCo-authored-by: Bastian Köcher <git@kchr.de>",
-          "timestamp": "2026-07-02T15:21:54Z",
-          "tree_id": "d74ab678479297fc9d79ffc513898ce752960f07",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/42d7fd2cdbfd1a5e9133db64bac84aa45cc107ec"
-        },
-        "date": 1783018444962,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010700890719999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.00924572966999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025906509200000006,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-coordinator",
             "value": 0.0025828567300000002,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8f80940c00cef2c3b91de9e75228434ce3bc24e9",
+          "message": "frame-benchmarking: document the pov_mode benchmark attribute (#14087)\n\n# Description\n\nFixes #8620\n\nThe `#[benchmark]` attribute of `frame_benchmarking::v2` accepts\n`pov_mode`, but the macro docs only described `extra` and `skip_meta`.\nThis adds a `pov_mode` section: the syntax with per-key overrides, the\nthree modes (`MaxEncodedLen`, `Measured`, `Ignored`), what a key refers\nto, and the `--default-pov-mode` fallback.\n\n## Integration\n\nNo code changes, docs only.\n\n## Review Notes\n\nThe description follows the parser in `frame-support-procedural`\n(`benchmark.rs`) and the handling of keys in `frame-benchmarking-cli`\n(`parse_pov_modes`: a pallet name alone covers all of its storage items,\n`Pallet::Item` a single one). The remark that `Measured` can be off for\nthe real chain state comes from the discussion in the issue.",
+          "timestamp": "2026-12-22T01:11:47Z",
+          "tree_id": "174b7a2e78890fa6dda4c2035c0ac41226c36a7f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8f80940c00cef2c3b91de9e75228434ce3bc24e9"
+        },
+        "date": 1797907806122,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025861794899999994,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010639425999999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009597773179999977,
             "unit": "seconds"
           }
         ]
