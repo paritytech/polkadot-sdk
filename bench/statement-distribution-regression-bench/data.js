@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797892447331,
+  "lastUpdate": 1797907799941,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "73991674+Nathy-bajo@users.noreply.github.com",
-            "name": "Nathaniel Bajo",
-            "username": "Nathy-bajo"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "1835c2b95598b02c0d04fc7d80c00479f82aceca",
-          "message": "pallet-revive eth-rpc: make SubmittedTransaction::gas() return Option<U256> (#12220)\n\ncloses #11889\n\nChange `SubmittedTransaction::gas()` to return `Option<U256>` mirroring\nthe underlying `GenericTransaction::gas` field, and skip the\n`wait_for_receipt` gas-limit assertion when no gas limit is set,\nremoving the panic that occurred on legacy/incomplete payloads.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Marian Radu <marian@parity.io>",
-          "timestamp": "2026-07-03T08:36:55Z",
-          "tree_id": "da2b3cfd040e0ca003110ebc0f4ffc190c6697de",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/1835c2b95598b02c0d04fc7d80c00479f82aceca"
-        },
-        "date": 1783074000455,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.12600000000003,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03874452031400002,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.0880135580019999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08246688399399993,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8f80940c00cef2c3b91de9e75228434ce3bc24e9",
+          "message": "frame-benchmarking: document the pov_mode benchmark attribute (#14087)\n\n# Description\n\nFixes #8620\n\nThe `#[benchmark]` attribute of `frame_benchmarking::v2` accepts\n`pov_mode`, but the macro docs only described `extra` and `skip_meta`.\nThis adds a `pov_mode` section: the syntax with per-key overrides, the\nthree modes (`MaxEncodedLen`, `Measured`, `Ignored`), what a key refers\nto, and the `--default-pov-mode` fallback.\n\n## Integration\n\nNo code changes, docs only.\n\n## Review Notes\n\nThe description follows the parser in `frame-support-procedural`\n(`benchmark.rs`) and the handling of keys in `frame-benchmarking-cli`\n(`parse_pov_modes`: a pallet name alone covers all of its storage items,\n`Pallet::Item` a single one). The remark that `Measured` can be off for\nthe real chain state comes from the discussion in the issue.",
+          "timestamp": "2026-12-22T01:11:47Z",
+          "tree_id": "174b7a2e78890fa6dda4c2035c0ac41226c36a7f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8f80940c00cef2c3b91de9e75228434ce3bc24e9"
+        },
+        "date": 1797907757430,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.118,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.03914454752600001,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.0891734826399999,
             "unit": "seconds"
           }
         ]
