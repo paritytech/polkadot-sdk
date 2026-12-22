@@ -31,7 +31,7 @@ pub mod onchain;
 mod shared;
 
 use alloc::vec::Vec;
-use codec::{Decode, Encode};
+use codec::{Decode, Encode, EncodeLike};
 use core::fmt::Debug;
 use sp_runtime::{
 	traits::{Convert, OpaqueKeys},
@@ -90,7 +90,6 @@ pub mod pallet {
 
 	/// Mapping from historical session indices to session-data root hash and validator count.
 	#[pallet::storage]
-	#[pallet::getter(fn historical_root)]
 	pub type HistoricalSessions<T: Config> =
 		StorageMap<_, Twox64Concat, SessionIndex, (T::Hash, ValidatorCount), OptionQuery>;
 
@@ -109,6 +108,13 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
+	/// The session-data root hash and validator count of the given historical session, if stored.
+	pub fn historical_root<KArg: EncodeLike<SessionIndex>>(
+		session: KArg,
+	) -> Option<(T::Hash, ValidatorCount)> {
+		HistoricalSessions::<T>::get(session)
+	}
+
 	/// Prune historical stored session roots up to (but not including)
 	/// `up_to`.
 	pub fn prune_up_to(up_to: SessionIndex) {
