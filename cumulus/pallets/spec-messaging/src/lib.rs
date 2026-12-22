@@ -56,7 +56,7 @@ use frame_support::{
 	traits::{EnsureOrigin, Get, PreInherents},
 	BoundedVec,
 };
-use frame_system::pallet_prelude::BlockNumberFor;
+use frame_system::{pallet_prelude::BlockNumberFor, Phase};
 use polkadot_core_primitives::Hash;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use polkadot_primitives::v9::MAX_COMMITMENT_ENTRIES;
@@ -146,7 +146,8 @@ pub mod pallet {
 		/// This parachain's own id; consumed streams are addressed to it.
 		type SelfParaId: Get<ParaId>;
 
-		/// Maximum unacknowledged `Data` leaves per lane. `Close` needs no credit.
+		/// Maximum unacknowledged `Data` leaves per lane. `Close` needs no credit. Only sends from
+		/// hooks may use the last quarter.
 		#[pallet::constant]
 		type MaxInFlight: Get<u32>;
 
@@ -1271,11 +1272,24 @@ impl<T: Config> Pallet<T> {
 		let max_size = state.send_size_limit().ok_or(Error::<T>::NotOpen)?;
 		ensure!(leaf_len <= u64::from(max_size), Error::<T>::MessageTooBig);
 
-		let sent = Self::sent_count(channel.data_stream());
-		let up_to = state.acknowledged_up_to().0;
-		ensure!(sent.saturating_sub(up_to) < T::MaxInFlight::get() as u64, Error::<T>::NoCredit);
+		ensure!(Self::in_flight(channel, &state) < Self::credit_limit(), Error::<T>::NoCredit);
 
 		Ok(())
+	}
+
+	fn in_flight(channel: OutChannelId, state: &OutChannelState) -> u64 {
+		Self::sent_count(channel.data_stream()).saturating_sub(state.acknowledged_up_to().0)
+	}
+
+	/// A refused transaction rolls back, but refusing XCM that the message queue forwards can trap
+	/// its assets.
+	fn credit_limit() -> u64 {
+		let max = T::MaxInFlight::get();
+		let reserved = match frame_system::Pallet::<T>::execution_phase() {
+			Some(Phase::Initialization | Phase::Finalization) => 0,
+			_ => max / 4,
+		};
+		u64::from(max - reserved)
 	}
 
 	pub(crate) fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
