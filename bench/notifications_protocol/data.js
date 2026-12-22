@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797891629738,
+  "lastUpdate": 1797906711385,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -293375,6 +293375,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2290531461,
             "range": "± 21832937",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8f80940c00cef2c3b91de9e75228434ce3bc24e9",
+          "message": "frame-benchmarking: document the pov_mode benchmark attribute (#14087)\n\n# Description\n\nFixes #8620\n\nThe `#[benchmark]` attribute of `frame_benchmarking::v2` accepts\n`pov_mode`, but the macro docs only described `extra` and `skip_meta`.\nThis adds a `pov_mode` section: the syntax with per-key overrides, the\nthree modes (`MaxEncodedLen`, `Measured`, `Ignored`), what a key refers\nto, and the `--default-pov-mode` fallback.\n\n## Integration\n\nNo code changes, docs only.\n\n## Review Notes\n\nThe description follows the parser in `frame-support-procedural`\n(`benchmark.rs`) and the handling of keys in `frame-benchmarking-cli`\n(`parse_pov_modes`: a pallet name alone covers all of its storage items,\n`Pallet::Item` a single one). The remark that `Measured` can be off for\nthe real chain state comes from the discussion in the issue.",
+          "timestamp": "2026-12-22T01:11:47Z",
+          "tree_id": "174b7a2e78890fa6dda4c2035c0ac41226c36a7f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8f80940c00cef2c3b91de9e75228434ce3bc24e9"
+        },
+        "date": 1797906676973,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4029259,
+            "range": "± 30139",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 301684,
+            "range": "± 4103",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 3864275,
+            "range": "± 35234",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 371895,
+            "range": "± 9095",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 4755406,
+            "range": "± 20672",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 874450,
+            "range": "± 7909",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 10233176,
+            "range": "± 71488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 4813547,
+            "range": "± 70489",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 42745104,
+            "range": "± 178070",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 36689422,
+            "range": "± 370302",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 332257626,
+            "range": "± 4158412",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 282641580,
+            "range": "± 959448",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2459109648,
+            "range": "± 16049828",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2261114636,
+            "range": "± 19288269",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3345766,
+            "range": "± 28252",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 1847398,
+            "range": "± 8226",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3448054,
+            "range": "± 142250",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2014287,
+            "range": "± 9679",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4567743,
+            "range": "± 20639",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2262146,
+            "range": "± 20703",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 7739904,
+            "range": "± 169140",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5183431,
+            "range": "± 71072",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 36723446,
+            "range": "± 237602",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 34619432,
+            "range": "± 272187",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 304181161,
+            "range": "± 2867625",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 275953276,
+            "range": "± 607588",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2475267268,
+            "range": "± 35033332",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2246905521,
+            "range": "± 17661169",
             "unit": "ns/iter"
           }
         ]
