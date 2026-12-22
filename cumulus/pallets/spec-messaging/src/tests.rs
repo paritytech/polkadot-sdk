@@ -3017,6 +3017,44 @@ mod xcm_layer {
 	}
 
 	#[test]
+	fn a_runtime_api_call_can_send_on_a_finished_block() {
+		new_test_ext().execute_with(|| {
+			open_xcm_channel();
+			for _ in 2..MaxInFlight::get() {
+				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			}
+			SpecMessaging::on_finalize(System::block_number());
+			let _ = System::finalize();
+
+			// `eth_call` never calls `clear_messages`.
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_eq!(Router::get_messages().iter().map(|(_, m)| m.len()).sum::<usize>(), 2);
+			assert_eq!(
+				send_xcm::<Router>(sibling(), xcm()),
+				Err(SendError::Transport("spec-msg XCM channel has no capacity"))
+			);
+		});
+	}
+
+	#[test]
+	fn deliver_refuses_a_send_while_an_upgrade_is_pending() {
+		new_test_ext().execute_with(|| {
+			open_xcm_channel();
+			let (ticket, _) = Router::validate(&mut Some(sibling()), &mut Some(xcm())).unwrap();
+			SpecMessaging::on_finalize(System::block_number());
+			let _ = System::finalize();
+			frame_system::LastRuntimeUpgrade::<Test>::mutate_extant(|last| {
+				last.spec_name = "previous-runtime".into();
+			});
+
+			assert!(Router::deliver(ticket).is_err());
+			assert!(System::execution_phase().is_none());
+			assert!(ThisBlock::<Test>::get().is_some_and(|s| s.committed.is_some()));
+		});
+	}
+
+	#[test]
 	fn a_send_before_our_on_initialize_sees_a_fresh_block() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
