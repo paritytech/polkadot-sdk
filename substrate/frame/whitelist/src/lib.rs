@@ -232,12 +232,19 @@ pub mod pallet {
 		///
 		/// Invariant: every whitelisted call has a requested preimage (requested on whitelist,
 		/// unrequested on removal or dispatch).
-		pub fn do_try_state() -> Result<(), TryRuntimeError> {
+		///
+		/// Note: this can be broken from *outside* this pallet. `pallet-preimage`'s
+		/// `ManagerOrigin` can `unrequest_preimage` a whitelisted hash, so a failure here
+		/// is not necessarily a bug in this pallet.
+		pub(crate) fn do_try_state() -> Result<(), TryRuntimeError> {
 			for (call_hash, _) in WhitelistedCall::<T>::iter() {
-				ensure!(
-					T::Preimages::is_requested(&call_hash),
-					"Whitelisted call has no requested preimage."
-				);
+				if !T::Preimages::is_requested(&call_hash) {
+					frame::log::error!(
+						target: "runtime::whitelist",
+						"Whitelisted call {call_hash:?} has no requested preimage."
+					);
+					return Err("Whitelisted call has no requested preimage.".into());
+				}
 			}
 			Ok(())
 		}

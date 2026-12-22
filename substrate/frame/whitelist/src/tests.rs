@@ -26,7 +26,7 @@ use frame::{
 
 /// Run the given closure in a fresh test externality and assert that all of the pallet's
 /// invariants hold afterwards.
-fn test(f: impl FnOnce()) {
+fn build_and_execute(f: impl FnOnce()) {
 	new_test_ext().execute_with(|| {
 		f();
 		Whitelist::do_try_state().expect("All invariants must hold after a test");
@@ -35,7 +35,7 @@ fn test(f: impl FnOnce()) {
 
 #[test]
 fn test_whitelist_call_and_remove() {
-	test(|| {
+	build_and_execute(|| {
 		let call = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
 		let encoded_call = call.encode();
 		let call_hash = <Test as frame_system::Config>::Hashing::hash(&encoded_call[..]);
@@ -77,7 +77,7 @@ fn test_whitelist_call_and_remove() {
 
 #[test]
 fn test_whitelist_call_and_execute() {
-	test(|| {
+	build_and_execute(|| {
 		let call = RuntimeCall::System(frame_system::Call::remark_with_event { remark: vec![1] });
 		let call_weight = call.get_dispatch_info().call_weight;
 		let encoded_call = call.encode();
@@ -153,7 +153,7 @@ fn test_whitelist_call_and_execute() {
 
 #[test]
 fn test_whitelist_call_and_execute_failing_call() {
-	test(|| {
+	build_and_execute(|| {
 		let call = RuntimeCall::Whitelist(crate::Call::dispatch_whitelisted_call {
 			call_hash: Default::default(),
 			call_encoded_len: Default::default(),
@@ -179,7 +179,7 @@ fn test_whitelist_call_and_execute_failing_call() {
 
 #[test]
 fn test_whitelist_call_and_execute_without_note_preimage() {
-	test(|| {
+	build_and_execute(|| {
 		let call = Box::new(RuntimeCall::System(frame_system::Call::remark_with_event {
 			remark: vec![1],
 		}));
@@ -204,7 +204,7 @@ fn test_whitelist_call_and_execute_without_note_preimage() {
 
 #[test]
 fn test_whitelist_call_and_execute_decode_consumes_all() {
-	test(|| {
+	build_and_execute(|| {
 		let call = RuntimeCall::System(frame_system::Call::remark_with_event { remark: vec![1] });
 		let call_weight = call.get_dispatch_info().call_weight;
 		let mut call = call.encode();
