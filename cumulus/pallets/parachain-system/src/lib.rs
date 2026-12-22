@@ -107,6 +107,10 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 ///
 /// This macro uses `()` as the consumption source and rejects V3 PoVs. A runtime that consumes
 /// speculative messages must use `register_validate_block_with_spec_msg!` instead.
+///
+/// Both macros derive `Provides` from SPMS digests. Before a runtime emits these digests,
+/// deploy validators and a relay runtime that decode `Provides`, and upgrade collators to
+/// append it.
 pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
 
 /// Experimental registration of `validate_block` for runtimes that consume speculative
@@ -135,10 +139,10 @@ pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
 /// # fn main() { registered::<Runtime>() }
 /// ```
 ///
-/// Before emitting either signal, deploy validators that decode `Provides` and `Requires` and
-/// a relay runtime that checks `Requires`. Before emitting SPMS digests, upgrade collators to
-/// append `Provides`. Before enabling consumption, upgrade parachain nodes to recover V3 PoVs
-/// and collators to include the required lifts in them.
+/// Before enabling consumption, deploy validators that decode `Requires` and a relay runtime
+/// that checks it. Also upgrade parachain nodes to recover V3 PoVs and collators to include
+/// the required lifts in them. If the runtime emits SPMS digests, follow the `Provides` steps
+/// in `register_validate_block!` too.
 #[cfg(feature = "experimental-spec-msg")]
 pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block_with_spec_msg;
 #[cfg(feature = "experimental-spec-msg")]
