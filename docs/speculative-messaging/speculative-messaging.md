@@ -175,8 +175,9 @@ opened once and closed once, and a closed lane never reopens.
   and carries every XCM version inside `VersionedXcm`. A new encoding or application gets a new
   domain, assigned by this spec.
 - `num` separates successive lanes of one domain. Each end keeps the highest `num` it has used per
-  peer, direction and domain, and opens or accepts only numbers above it. Gaps are allowed and
-  numbers never wrap, so a number is never reused and lanes are ordered.
+  peer, direction and domain, and opens or accepts only numbers above it. Gaps are allowed, for
+  example to skip a lane B never accepted or lanes used before a reset. Numbers never wrap, so a
+  number is never reused and lanes are ordered.
 - A chain that loses its lane state, through a forced head reset or a new genesis, opens or accepts
   only numbers above every number either end has used for that peer, direction and domain, because
   the old streams still verify under roots in the settlement ring.
