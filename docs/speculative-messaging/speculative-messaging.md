@@ -17,7 +17,7 @@ Throughout the document, A is the sending parachain and B is the receiving parac
 |---|---|
 | Stream | An append-only Merkle Mountain Range (MMR) of payloads, identified by a `StreamId`. |
 | Register | B's latest `Register` leaf on an acknowledgment stream. It tells A how far B has consumed and the lane's current status. |
-| Candidate | A single Parachain Service work item. Extrinsic 0 is its PoV, which holds exactly one block and, outside that block, its lifts. |
+| Candidate | A single Parachain Service work item. Extrinsic 0 is its PoV, which holds its blocks and its lifts. |
 | `TargetRoot` | A `StreamsRoot` selected from A's settlement ring at the anchor block, used to verify incoming messages for a candidate.  |
 | Cursor | The next leaf position a chain will read from an inbound stream. |
 | Lift | Work-item data (MMR extension and Patricia trie proof) proving that the stream state consumed by B is a valid prefix of A's stream under `TargetRoot`. |
@@ -121,8 +121,8 @@ chains. A chain cannot open a channel to itself.
 During candidate validation in Refine, validation code declares messaging roots to the Parachain
 Service via two host calls:
 
-1. `set_messages_streams_root(root)` (index 204) declares the `StreamsRoot` published by the
-   candidate.
+1. `set_messages_streams_root(root)` (index 204) declares the last `StreamsRoot` published by
+   the candidate.
 2. `set_messages_requires_roots(entries)` (index 205) declares the `(ParaId, StreamsRoot)` pairs
    consumed by the candidate.
 
@@ -338,8 +338,9 @@ struct LossyRead {
 ```
 
 - The inherent's dispatch class is Mandatory. A block that consumes messages or registers carries it
-  exactly once, and any other block omits it. Every `BTreeMap` must decode with strictly increasing
-  keys.
+  exactly once, and any other block omits it. `create_inherent` builds it and import accepts it
+  only in the first block of a candidate, so one lift per stream proves everything the candidate
+  consumed. Every `BTreeMap` must decode with strictly increasing keys.
 - An item is valid only if:
   - It is listed in `consumed_streams()` and is non-empty
   - It stays within `MaxTouchedStreams`, `MaxInboundMessagesPerItem`, `MaxQueueFootprint` and 32
@@ -359,7 +360,7 @@ struct LossyRead {
   budget.
 - The inherent's weight covers one register publish per inbound channel item and one send per
   register read. Its encoded bytes count toward the PoV size.
-- Lifts sit in the PoV outside the block, so the inherent also reserves `proof_size` for them,
+- Lifts sit in the PoV outside the blocks, so the inherent also reserves `proof_size` for them,
   using the Appendix A bounds: 3,660 B per stream it reads, 8 B per source and 2 B once. The
   reservation is Mandatory weight that is never refunded. Import rejects the block if the
   inherent's weight plus the reservation exceeds the budget. A block that reads no streams
@@ -367,26 +368,26 @@ struct LossyRead {
 - `create_inherent` truncates each item just before its first inadmissible leaf and drops any items
   left empty. It then trims what's left to fit the weight budget, lift reservation included, and
   the remaining Mandatory block length.
-- The runtime's maximum block `proof_size` must leave enough room under the JAM work-package limit
-  for resubmission data.
+- The runtime's maximum block `proof_size`, summed over a candidate's blocks, must leave enough room
+  under the JAM work-package limit for resubmission data.
 
 ### Refine Validation (`jam_validate_block`)
 
-The validation code runs the candidate's block in Refine:
-- It reads the SPMS digest and consumption record during execution.
+The validation code runs the candidate's blocks in Refine:
+- It reads the SPMS digests and consumption records during execution.
 - After execution:
-  - The validation code calls `set_messages_streams_root` with the digest's root if present
-  - If block consumed messages, it decodes the PoV's lifts as
-    `Vec<(ParaId, Vec<RequiresLift>)>` with sources strictly increasing and one lift per recorded
-    stream
+  - The validation code calls `set_messages_streams_root` with the last digest's root if present
+  - If the first block's consumption record is not empty, the validation code decodes the PoV's
+    lifts as `Vec<(ParaId, Vec<RequiresLift>)>` with sources strictly increasing and one lift per
+    recorded stream
 - For each `RequiresLift { advances, extension, tree_proof }`:
    - Verify `advances` is empty.
    - Apply `extension` to the stream's recorded interval `end` frontier, then walk `tree_proof`
      using the stream key.
    - Verify that all streams from the same source `ParaId` resolve to the exact same `StreamsRoot`,
      then pass all `(ParaId, StreamsRoot)` pairs to `set_messages_requires_roots` (205).
-- Any decoding error, missing/extra lift, non-empty `advances`, or failed proof check causes Refine
-  to panic without writing a log entry
+- Any decoding error, missing/extra lift, non-empty `advances`, consumption by a later block, or
+  failed proof check causes Refine to panic without writing a log entry
 
 ## 6. Fetch Protocol
 
@@ -599,8 +600,8 @@ authenticity under `under`.
 ### Inherent Trim Order
 
 When `create_inherent` has to trim items to fit the block's weight or Mandatory length limits, it
-should add items in three passes. The starting key index rotates with the block number and wraps
-around, so no message class or low-ID peer can starve the others:
+should add items in three passes. The starting key index comes from a hash of the block number and
+wraps around, so no message class or low-ID peer can starve the others:
 
 1. Register reads, for up to `MaxTouchedStreams / 2` streams and 16 sources (half of 32).
 2. Inbound channel items, up to whatever is left of the stream, source and byte budgets.
