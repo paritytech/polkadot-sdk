@@ -61,6 +61,25 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		Ok(())
 	}
 
+	/// Returns the deposit of an attribute or of item metadata to the account that paid it.
+	///
+	/// - `collection_details`: The details of the collection. The caller has to store them.
+	/// - `depositor`: The recorded depositor. `None` means that the collection's owner paid the
+	///   deposit, and that it is part of `owner_deposit`.
+	/// - `amount`: The recorded amount.
+	pub(crate) fn return_deposit(
+		collection_details: &mut CollectionDetailsFor<T, I>,
+		depositor: Option<T::AccountId>,
+		amount: DepositBalanceOf<T, I>,
+	) {
+		if let Some(depositor) = depositor {
+			T::Currency::unreserve(&depositor, amount);
+		} else {
+			collection_details.owner_deposit.saturating_reduce(amount);
+			T::Currency::unreserve(&collection_details.owner, amount);
+		}
+	}
+
 	pub(crate) fn set_next_collection_id(collection: T::CollectionId) {
 		let next_id = collection.increment();
 		NextCollectionId::<T, I>::set(next_id);

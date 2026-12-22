@@ -243,17 +243,12 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				// Clear the metadata if it's not locked.
 				if item_config.is_setting_enabled(ItemSetting::UnlockedMetadata) {
 					if let Some(metadata) = ItemMetadataOf::<T, I>::take(&collection, &item) {
-						let depositor_account =
-							metadata.deposit.account.unwrap_or(collection_details.owner.clone());
-
-						T::Currency::unreserve(&depositor_account, metadata.deposit.amount);
 						collection_details.item_metadatas.saturating_dec();
-
-						if depositor_account == collection_details.owner {
-							collection_details
-								.owner_deposit
-								.saturating_reduce(metadata.deposit.amount);
-						}
+						Self::return_deposit(
+							collection_details,
+							metadata.deposit.account,
+							metadata.deposit.amount,
+						);
 					}
 				}
 
