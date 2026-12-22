@@ -93,8 +93,8 @@ chains. A chain cannot open a channel to itself.
 ### Frontiers, StreamsRoot, and Extension Proofs
 
 - `MmrFrontier { leaf_count, peaks }` is the compact MMR state ordered largest peak first. A
-  frontier from an untrusted source is only valid if `leaf_count <= 2^48` and
-  `peaks.len() == popcount(leaf_count)`.
+  frontier from an untrusted source is only valid if `leaf_count <= 2^48` and it has one peak per
+  set bit in `leaf_count`.
 - `StreamsRoot` is a binary Patricia trie mapping every active 8-byte stream key to its `MmrRoot`.
   This includes every stream the chain has ever written to. An inner node splits its keys at
   `split_bit`, the first bit where they differ. Bit 0 is the most significant. Keys with a 0 at
