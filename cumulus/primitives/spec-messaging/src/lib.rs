@@ -55,8 +55,8 @@ pub use streams_root::{
 	TreeError, TreeRootEntry,
 };
 
-/// How `parachain-system` reads a block's consumption record without depending on the messaging
-/// pallet. `()` records nothing and rejects V3 PoVs.
+/// Experimental: how `parachain-system` reads a block's consumption record without depending on
+/// the messaging pallet. `()` records nothing and rejects V3 PoVs.
 pub trait ProvideConsumptionRecord {
 	/// Whether the parachain accepts V3 PoVs carrying speculative-messaging lifts.
 	/// If a candidate records consumption, its collator must supply matching lifts in a V3 PoV.

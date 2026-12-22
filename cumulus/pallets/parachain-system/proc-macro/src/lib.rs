@@ -67,7 +67,13 @@ impl<const WITH_SPEC_MSG: bool> Parse for Input<WITH_SPEC_MSG> {
 				parse_inner::<keywords::Runtime, _>(input, &mut runtime)?;
 			} else if lookahead.peek(keywords::BlockExecutor) {
 				parse_inner::<keywords::BlockExecutor, _>(input, &mut block_executor)?;
-			} else if WITH_SPEC_MSG && lookahead.peek(keywords::ConsumptionRecordSource) {
+			} else if input.peek(keywords::ConsumptionRecordSource) {
+				if !WITH_SPEC_MSG {
+					return Err(input.error(
+						"`ConsumptionRecordSource` requires `register_validate_block_with_spec_msg!` \
+						and the `experimental-spec-msg` feature",
+					));
+				}
 				parse_inner::<keywords::ConsumptionRecordSource, _>(
 					input,
 					&mut consumption_record_source,
@@ -171,7 +177,7 @@ fn register<const WITH_SPEC_MSG: bool>(input: proc_macro::TokenStream) -> proc_m
 	.into()
 }
 
-#[cfg(all(test, feature = "experimental-spec-msg"))]
+#[cfg(test)]
 mod tests {
 	use super::*;
 
@@ -180,7 +186,8 @@ mod tests {
 		let ordinary = "Runtime = Runtime, BlockExecutor = Executive";
 		let consuming = format!("{ordinary}, ConsumptionRecordSource = SpecMessaging");
 		assert!(syn::parse_str::<Input<false>>(ordinary).is_ok());
-		assert!(syn::parse_str::<Input<false>>(&consuming).is_err());
+		assert!(syn::parse_str::<Input<false>>(&consuming)
+			.is_err_and(|e| e.to_string().contains("register_validate_block_with_spec_msg!")));
 		assert!(syn::parse_str::<Input<true>>(ordinary).is_err());
 		assert!(syn::parse_str::<Input<true>>(&consuming).is_ok());
 	}
