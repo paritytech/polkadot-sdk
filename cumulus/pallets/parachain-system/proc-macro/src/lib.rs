@@ -19,34 +19,37 @@ use proc_macro_crate::{crate_name, FoundCrate};
 use syn::{
 	parse::{Parse, ParseStream},
 	spanned::Spanned,
-	token, Error, Ident, Path,
+	token, Error, Ident, Path, Type,
 };
 
 mod keywords {
 	syn::custom_keyword!(Runtime);
 	syn::custom_keyword!(BlockExecutor);
 	syn::custom_keyword!(CheckInherents);
+	syn::custom_keyword!(ConsumptionRecordSource);
 }
 
 struct Input {
 	runtime: Path,
 	block_executor: Path,
+	consumption_record_source: Option<Type>,
 }
 
 impl Parse for Input {
 	fn parse(input: ParseStream) -> Result<Self, Error> {
 		let mut runtime = None;
 		let mut block_executor = None;
+		let mut consumption_record_source = None;
 
-		fn parse_inner<KW: Parse + Spanned>(
+		fn parse_inner<KW: Parse + Spanned, T: Parse>(
 			input: ParseStream,
-			result: &mut Option<Path>,
+			result: &mut Option<T>,
 		) -> Result<(), Error> {
 			let kw = input.parse::<KW>()?;
 
 			if result.is_none() {
 				input.parse::<token::Eq>()?;
-				*result = Some(input.parse::<Path>()?);
+				*result = Some(input.parse::<T>()?);
 				if input.peek(token::Comma) {
 					input.parse::<token::Comma>()?;
 				}
@@ -61,9 +64,21 @@ impl Parse for Input {
 			let lookahead = input.lookahead1();
 
 			if lookahead.peek(keywords::Runtime) {
-				parse_inner::<keywords::Runtime>(input, &mut runtime)?;
+				parse_inner::<keywords::Runtime, _>(input, &mut runtime)?;
 			} else if lookahead.peek(keywords::BlockExecutor) {
-				parse_inner::<keywords::BlockExecutor>(input, &mut block_executor)?;
+				parse_inner::<keywords::BlockExecutor, _>(input, &mut block_executor)?;
+			} else if lookahead.peek(keywords::ConsumptionRecordSource) {
+				if cfg!(not(feature = "experimental-spec-msg")) {
+					return Err(Error::new(
+						input.span(),
+						"`ConsumptionRecordSource` requires the `experimental-spec-msg` feature of \
+						`cumulus-pallet-parachain-system`",
+					));
+				}
+				parse_inner::<keywords::ConsumptionRecordSource, _>(
+					input,
+					&mut consumption_record_source,
+				)?;
 			} else if lookahead.peek(keywords::CheckInherents) {
 				return Err(Error::new(input.span(), "`CheckInherents` is not supported anymore!"));
 			} else {
@@ -74,6 +89,7 @@ impl Parse for Input {
 		Ok(Self {
 			runtime: runtime.expect("Everything is parsed before; qed"),
 			block_executor: block_executor.expect("Everything is parsed before; qed"),
+			consumption_record_source,
 		})
 	}
 }
@@ -90,7 +106,7 @@ fn crate_() -> Result<Ident, Error> {
 
 #[proc_macro]
 pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-	let Input { runtime, block_executor } = match syn::parse(input) {
+	let Input { runtime, block_executor, consumption_record_source } = match syn::parse(input) {
 		Ok(t) => t,
 		Err(e) => return e.into_compile_error().into(),
 	};
@@ -98,6 +114,11 @@ pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::To
 	let crate_ = match crate_() {
 		Ok(c) => c,
 		Err(e) => return e.into_compile_error().into(),
+	};
+
+	let consumption_record_source = match consumption_record_source {
+		Some(source) => quote::quote!(#source),
+		None => quote::quote!(()),
 	};
 
 	if cfg!(not(feature = "std")) {
@@ -130,6 +151,7 @@ pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::To
 						<#runtime as #crate_::validate_block::GetRuntimeBlockType>::RuntimeBlock,
 						#block_executor,
 						#runtime,
+						#consumption_record_source,
 					>(params);
 
 					#crate_::validate_block::polkadot_parachain_primitives::write_result(&res)

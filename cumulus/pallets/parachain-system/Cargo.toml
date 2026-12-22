@@ -153,3 +153,9 @@ try-runtime = [
 #
 # Note: The parachain collator software is expected to use/include `transaction_index::HostFunctions`.
 transaction-index = []
+
+# Unstable speculative-messaging support: the `ConsumptionRecordSource` key of
+# `register_validate_block!` and the `Provides` signal from SPMS header digests.
+experimental-spec-msg = [
+	"cumulus-pallet-parachain-system-proc-macro/experimental-spec-msg",
+]
