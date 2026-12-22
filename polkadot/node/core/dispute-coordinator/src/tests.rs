@@ -2350,6 +2350,35 @@ fn resume_dispute_without_local_statement() {
 			// nor the candidate is included. Or in other words - we'll refrain from participation.
 			assert_eq!(confirmation_rx.await, Ok(ImportStatementsResult::ValidImport));
 
+			// Same candidate disputed in the previous session, stored as it's not on chain yet.
+			let (valid_vote, invalid_vote) = generate_opposing_votes_pair(
+				&test_state,
+				ValidatorIndex(1),
+				ValidatorIndex(2),
+				candidate_hash,
+				session - 1,
+				VoteType::Explicit,
+			)
+			.await;
+
+			let (pending_confirmation, confirmation_rx) = oneshot::channel();
+			virtual_overseer
+				.send(FromOrchestra::Communication {
+					msg: DisputeCoordinatorMessage::ImportStatements {
+						candidate_receipt: candidate_receipt.clone(),
+						session: session - 1,
+						statements: vec![
+							(valid_vote, ValidatorIndex(1)),
+							(invalid_vote, ValidatorIndex(2)),
+						],
+						pending_confirmation: Some(pending_confirmation),
+					},
+				})
+				.await;
+			handle_approval_vote_request(&mut virtual_overseer, &candidate_hash, HashMap::new())
+				.await;
+			assert_eq!(confirmation_rx.await, Ok(ImportStatementsResult::ValidImport));
+
 			{
 				let (tx, rx) = oneshot::channel();
 
@@ -2359,7 +2388,7 @@ fn resume_dispute_without_local_statement() {
 					})
 					.await;
 
-				assert_eq!(rx.await.unwrap().len(), 1);
+				assert_eq!(rx.await.unwrap().len(), 2);
 			}
 
 			virtual_overseer.send(FromOrchestra::Signal(OverseerSignal::Conclude)).await;
@@ -2373,7 +2402,7 @@ fn resume_dispute_without_local_statement() {
 	.resume(|mut test_state, mut virtual_overseer| {
 		Box::pin(async move {
 			let candidate_receipt = make_valid_candidate_receipt();
-			// Candidate is now backed:
+			// Candidate is now backed, we should only participate in the session it was backed in:
 			let dispute_messages = test_state
 				.handle_resume_sync_with_events(
 					&mut virtual_overseer,
@@ -2401,6 +2430,7 @@ fn resume_dispute_without_local_statement() {
 					DisputeDistributionMessage::SendDispute(msg)
 				) => {
 					assert_eq!(msg.candidate_receipt().hash(), candidate_hash);
+					assert_eq!(msg.session_index(), session);
 				}
 			);
 
@@ -2443,7 +2473,9 @@ fn resume_dispute_without_local_statement() {
 					})
 					.await;
 
-				assert!(rx.await.unwrap().is_empty());
+				// Only the one we did not participate in is left.
+				let active: Vec<_> = rx.await.unwrap().into_keys().collect();
+				assert_eq!(active, vec![(session - 1, candidate_hash)]);
 			}
 
 			virtual_overseer.send(FromOrchestra::Signal(OverseerSignal::Conclude)).await;
