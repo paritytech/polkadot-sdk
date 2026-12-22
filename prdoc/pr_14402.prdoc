@@ -1,0 +1,18 @@
+title: 'pallet-nfts: track and return deposits by their recorded depositor'
+
+doc:
+  - audience: Runtime Dev
+    description: |-
+      Every attribute and item metadata deposit in `pallet-nfts` records who paid it: an account, or
+      `None` for the collection owner. These code paths now follow that record:
+
+      - `CollectionDetails::owner_deposit` is updated based on the recorded depositor when setting an
+        attribute, setting or clearing item metadata, and burning an item.
+      - `cancel_item_attributes_approval` returns every deposit to the account that paid it.
+
+      The benchmark of `cancel_item_attributes_approval` now uses a different depositor for every
+      attribute. Runtimes should regenerate the weights of `pallet_nfts`.
+
+crates:
+  - name: pallet-nfts
+    bump: patch

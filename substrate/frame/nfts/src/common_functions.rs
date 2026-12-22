@@ -61,7 +61,7 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		Ok(())
 	}
 
-	/// Returns the deposit of an attribute or of item metadata to the account that paid it.
+	/// Returns the deposit of item metadata to the account that paid it.
 	///
 	/// - `collection_details`: The details of the collection. The caller has to store them.
 	/// - `depositor`: The recorded depositor. `None` means that the collection's owner paid the

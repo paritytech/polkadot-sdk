@@ -403,7 +403,16 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 
 		collection_details.attributes.saturating_dec();
 
-		Self::return_deposit(&mut collection_details, deposit.account, deposit.amount);
+		match deposit.account {
+			Some(deposit_account) => {
+				T::Currency::unreserve(&deposit_account, deposit.amount);
+			},
+			None if namespace == AttributeNamespace::CollectionOwner => {
+				collection_details.owner_deposit.saturating_reduce(deposit.amount);
+				T::Currency::unreserve(&collection_details.owner, deposit.amount);
+			},
+			_ => (),
+		}
 
 		Collection::<T, I>::insert(collection, &collection_details);
 		Self::deposit_event(Event::AttributeCleared { collection, maybe_item, key, namespace });
