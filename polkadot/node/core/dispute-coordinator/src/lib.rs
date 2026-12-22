@@ -408,7 +408,8 @@ impl DisputeCoordinatorSubsystem {
 			let vote_state = CandidateVoteState::new(votes, &env, now);
 			let is_disabled = |v: &ValidatorIndex| env.disabled_indices().contains(v);
 			let potential_spam =
-				is_potential_spam(&scraper, &vote_state, candidate_hash, is_disabled);
+				is_potential_spam(&scraper, &vote_state, candidate_hash, is_disabled) ||
+					scraper.candidate_session(candidate_hash).is_some_and(|s| s != session);
 			let is_included =
 				scraper.is_candidate_included(&vote_state.votes().candidate_receipt.hash());
 

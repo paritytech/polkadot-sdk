@@ -22,7 +22,7 @@ use std::{
 use futures::future::pending;
 
 use polkadot_node_network_protocol::request_response::DISPUTE_REQUEST_TIMEOUT;
-use polkadot_primitives::{CandidateHash, CandidateReceiptV2 as CandidateReceipt};
+use polkadot_primitives::{CandidateHash, CandidateReceiptV2 as CandidateReceipt, SessionIndex};
 
 use crate::{
 	receiver::batches::{batch::TickResult, waiting_queue::PendingWake},
@@ -64,12 +64,12 @@ pub struct Batches {
 	/// Kept invariants:
 	/// For each entry in `batches`, there exists an entry in `waiting_queue` as well - we wait on
 	/// all batches!
-	batches: HashMap<CandidateHash, Batch>,
+	batches: HashMap<(SessionIndex, CandidateHash), Batch>,
 	/// Waiting queue for waiting for batches to become ready for `tick`.
 	///
 	/// Kept invariants by `Batches`:
 	/// For each entry in the `waiting_queue` there exists a corresponding entry in `batches`.
-	waiting_queue: WaitingQueue<CandidateHash>,
+	waiting_queue: WaitingQueue<(SessionIndex, CandidateHash)>,
 }
 
 /// A found batch is either really found or got created so it can be found.
@@ -95,6 +95,7 @@ impl Batches {
 	/// That is either find it, or we create it as reflected by the result `FoundBatch`.
 	pub fn find_batch(
 		&mut self,
+		session: SessionIndex,
 		candidate_hash: CandidateHash,
 		candidate_receipt: CandidateReceipt,
 	) -> JfyiResult<FoundBatch<'_>> {
@@ -102,11 +103,11 @@ impl Batches {
 			return Err(JfyiError::MaxBatchLimitReached);
 		}
 		debug_assert!(candidate_hash == candidate_receipt.hash());
-		let result = match self.batches.entry(candidate_hash) {
+		let result = match self.batches.entry((session, candidate_hash)) {
 			hash_map::Entry::Vacant(vacant) => {
 				let now = Instant::now();
 				let (created, ready_at) = Batch::new(candidate_receipt, now);
-				let pending_wake = PendingWake { payload: candidate_hash, ready_at };
+				let pending_wake = PendingWake { payload: (session, candidate_hash), ready_at };
 				self.waiting_queue.push(pending_wake);
 				FoundBatch::Created(vacant.insert(created))
 			},
@@ -148,7 +149,7 @@ impl Batches {
 				TickResult::Done(import) => {
 					gum::trace!(
 						target: LOG_TARGET,
-						candidate_hash = ?wake.payload,
+						candidate_hash = ?wake.payload.1,
 						"Batch became ready."
 					);
 					imports.push(import);
@@ -156,7 +157,7 @@ impl Batches {
 				TickResult::Alive(old_batch, next_tick) => {
 					gum::trace!(
 						target: LOG_TARGET,
-						candidate_hash = ?wake.payload,
+						candidate_hash = ?wake.payload.1,
 						"Batch found to be still alive on check."
 					);
 					let pending_wake = PendingWake { payload: wake.payload, ready_at: next_tick };
