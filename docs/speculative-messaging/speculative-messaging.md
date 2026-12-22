@@ -341,10 +341,10 @@ struct LossyRead {
   exactly once, and any other block omits it. `create_inherent` builds it and import accepts it
   only in the first block of a candidate, so one lift per stream proves everything the candidate
   consumed. Every `BTreeMap` must decode with strictly increasing keys.
-- An item is valid only if:
+- An item is one entry of `channels` or `registers`. Import rejects the block unless the inherent
+  stays within `MaxTouchedStreams` and 32 sources, and every item meets these conditions:
   - It is listed in `consumed_streams()` and is non-empty
-  - It stays within `MaxTouchedStreams`, `MaxInboundMessagesPerItem`, `MaxQueueFootprint` and 32
-    sources per block
+  - It stays within `MaxInboundMessagesPerItem` and `MaxQueueFootprint`
   - Its channel leaves follow the receiver B transition table
   - Register reads start at or above the stream's cursor
 - Admission checks read only the messaging pallet's storage and queue ready pages. Earlier inherents
@@ -365,9 +365,9 @@ struct LossyRead {
   reservation is Mandatory weight that is never refunded. Import rejects the block if the
   inherent's weight plus the reservation exceeds the budget. A block that reads no streams
   reserves nothing.
-- `create_inherent` truncates each item just before its first inadmissible leaf and drops any items
-  left empty. It then trims what's left to fit the weight budget, lift reservation included, and
-  the remaining Mandatory block length.
+- `create_inherent` cuts each item to its longest prefix that meets the item conditions above, then
+  trims the items to fit the stream and source limits, the weight budget (lift reservation included)
+  and the remaining Mandatory block length. It drops any item that either step leaves empty.
 - The runtime's maximum block `proof_size`, summed over a candidate's blocks, must leave enough room
   under the JAM work-package limit for resubmission data.
 
@@ -599,7 +599,7 @@ authenticity under `under`.
 
 ### Inherent Trim Order
 
-When `create_inherent` has to trim items to fit the block's weight or Mandatory length limits, it
+When `create_inherent` has to trim items to fit the stream, source, weight or length limits, it
 should add items in three passes. The starting key index comes from a hash of the block number and
 wraps around, so no message class or low-ID peer can starve the others:
 
