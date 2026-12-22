@@ -477,7 +477,9 @@ penalizing the peer, even if check 5 also fails.
     `tree_proof`s for each).
   - Every channel leaf at or above `outbound_up_to()` at the latest finalized block, and every
     channel leaf written above that block.
-  - Every register leaf at or above the stream head under the oldest retained root.
+  - Every register leaf at or above the stream head under the oldest retained root. A leaf that
+    falls below that head is kept for another 64 JAM blocks, because a block that read it can be
+    resubmitted for about that long and may need a new lift.
   - MMR frontiers at all retained positions and connecting nodes to each retained root.
 - Any storage layout is valid provided it serves `k` payloads in `O(k + log N)` time.
 
