@@ -457,9 +457,10 @@ A response is accepted only if:
    `min(max_bytes, 15 MiB) - payload_bytes < 102,400`. This makes sure servers fill their responses,
    while leaving 1 MiB for proofs.
 
-If a request fails or times out, the requester queries another peer. Failing only check 2's frontier
-equality check ends the request without penalizing the peer, since check 4 already proves
-authenticity under `under`.
+If a request fails or times out, the requester queries another peer. If a response with
+`frontier.leaf_count == start` passes check 4 but does not match the local frontier, `under` commits
+a different history. No other peer can change that, so the requester ends the request without
+penalizing the peer, even if check 5 also fails.
 
 ### Message Retention
 
