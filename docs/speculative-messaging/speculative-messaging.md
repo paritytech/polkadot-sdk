@@ -397,18 +397,23 @@ The validation code runs the candidate's block in Refine:
 Malformed requests without exact decoding receive no response.
 
 ```rust
-struct MessagesRequest {
-    stream: StreamId,               // a stream of the serving chain
-    under: StreamsRoot,
-    start: Option<MessagePosition>, // first leaf wanted, None for the head
-    max_bytes: u32,
+enum MessagesRequest {
+    Range { stream: StreamId, under: StreamsRoot, start: MessagePosition, max_bytes: u32 },
+    Head { stream: StreamId, under: StreamsRoot },
 }
 
-struct MessagesResponse {
-    frontier: MmrFrontier,
-    payloads: BoundedVec<Vec<u8>, ConstU32<1024>>,
-    extension: MmrExtensionProof,
-    tree_proof: StreamProof,
+enum MessagesResponse {
+    Range {
+        frontier: MmrFrontier,
+        payloads: BoundedVec<Vec<u8>, ConstU32<1024>>,
+        extension: MmrExtensionProof,
+        tree_proof: StreamProof,
+    },
+    Head {
+        frontier: MmrFrontier,
+        payload: BoundedVec<u8, ConstU32<102_400>>,
+        tree_proof: StreamProof,
+    },
 }
 
 type FetchResponse = Result<MessagesResponse, FetchError>;
@@ -427,24 +432,23 @@ Let `N` be the stream's `leaf_count` under `under`:
 
 1. Return `UnknownRoot` if `under` is unknown/pruned, or `UnknownStream` if `stream` is absent from
    the trie.
-2. Let `s = start.unwrap_or(N - 1)`. Return `BeyondHead` if `s > N`, or `OutsideHorizon { lowest }`
-   if `s` has been pruned.
-3. Return `frontier` at `s` and sequential payloads starting at `s` (empty if `max_bytes == 0`),
-   stopping at `N`, `1,024` payloads, `max_bytes`, or a total encoded response size of 16 MiB.
-4. Attach `extension` (from `s + payloads.len()` to `N`) and `tree_proof`.
+2. Let `s` be `start` for a `Range` and `N - 1` for a `Head`. Return `BeyondHead` if `s > N`, or
+   `OutsideHorizon { lowest }` if `s` has been pruned.
+3. For a `Head`, return `frontier` at `s`, the payload at `s` and `tree_proof`.
+4. For a `Range`, return `frontier` at `s` and sequential payloads starting at `s` (empty if
+   `max_bytes == 0`), stopping at `N`, `1,024` payloads, `max_bytes`, or a total encoded response
+   size of 16 MiB. Attach `extension` (from `s + payloads.len()` to `N`) and `tree_proof`.
 
 ### Requester
 
 A response is accepted only if:
-1. It decodes within the limits and every payload is at most 102,400 B.
-2. When `start == Some(s)`, `frontier.leaf_count == s`. If the requester knows the local frontier at
-   `s` (the channel cursor or recorded interval `end`), `frontier` must match it.
-3. Total payload bytes are `<= max_bytes` (and `0` when `max_bytes == 0`).
-4. Appending `payloads` to `frontier`, applying `extension`, and walking `tree_proof` with `stream`
-   yields `under`.
-5. For head requests (`start == None`), `extension.leaf_count == frontier.leaf_count + 1`. This
-   stops a stale leaf from being used as the stream head.
-6. If `payloads` stops before `extension.leaf_count` with fewer than 1,024 items, then
+1. It decodes within the limits as the requested variant, and every payload is at most 102,400 B.
+2. For a `Range`, `frontier.leaf_count == start`. If the requester knows the local frontier at
+   `start` (the channel cursor or recorded interval `end`), `frontier` must match it.
+3. For a `Range`, total payload bytes are `<= max_bytes`, with no payloads when `max_bytes == 0`.
+4. Appending the payloads to `frontier`, applying `extension` for a `Range`, and walking
+   `tree_proof` with `stream` yields `under`.
+5. If a `Range` stops before `extension.leaf_count` with fewer than 1,024 payloads, then
    `min(max_bytes, 15 MiB) - payload_bytes < 102,400`. This makes sure servers fill their responses,
    while leaving 1 MiB for proofs.
 
@@ -477,7 +481,7 @@ authenticity under `under`.
 1. **Fetch:** At the parent block, read `consumed_streams()`. For every active source that has a
    settlement ring at the JAM anchor, fetch under its newest ring root:
    - inbound channels, starting from `cursor`, with `max_bytes >= 512 KiB`, and
-   - outbound channel registers, as head requests (`start: None`) with `max_bytes = 102,400`.
+   - outbound channel registers, as `Head` requests.
 2. **Select `TargetRoot`:** Wait for in-flight fetches for up to a configurable window (**250 ms**
    by default). Then, for each source, pick a `TargetRoot` from the **newest 48 roots** in its
    settlement ring at the anchor. Prefer the root with verified responses for the most streams, and
@@ -488,7 +492,8 @@ authenticity under `under`.
 4. **Build Lifts:** Read the built block's `consumption_record()`. For each stream it touched, build
    a `RequiresLift` from the interval's `end` to `TargetRoot`. Do this by rebasing the fetch
    response's `MmrExtensionProof` over any tail leaves that weren't consumed, using
-   `MmrExtensionProof::rebase`. Never submit a candidate unless every lift is there.
+   `MmrExtensionProof::rebase`. A `Head` read uses the identity proof. Never submit a candidate
+   unless every lift is there.
 5. **Unaccumulated Parents:** Collators can build on a parent block that JAM hasn't accumulated yet,
    and they don't need the parent's lifts to do it. They must not drop blocks when a channel fetch
    fails check 2. Otherwise, a source that rewrites its history could fork B every time the author
@@ -496,7 +501,7 @@ authenticity under `under`.
 6. **Resubmissions:** When resubmitting an unaccumulated block in a new work package, keep the block
    and pick a `TargetRoot` at the new anchor. Keep any existing lifts that already end at that
    `TargetRoot`. For any lift that's missing or doesn't match, send zero-payload lift requests
-   (`{ start: Some(end.leaf_count), max_bytes: 0, under: TargetRoot }`) before the normal fetches.
+   (`Range { start: end.leaf_count, max_bytes: 0, .. }`) before the normal fetches.
    If lifts are still missing, or the block's anchor or lookup anchor can't be proved anymore, drop
    the block and everything built on it.
 
@@ -569,8 +574,8 @@ authenticity under `under`.
 - Each incoming request is charged to the remote address of the peer's oldest open connection. An
   IPv4 address counts as a single `/48` with one `/64` inside it.
 - Each `/64` can have at most 64 requests held at once and 32 MiB of total `max_bytes`. For this
-  count, each request's `max_bytes` is capped at 16 MiB. Anything over the limit is dropped right
-  away.
+  count, each request's `max_bytes` is capped at 16 MiB and a `Head` counts as 102,400 B. Anything
+  over the limit is dropped right away.
 - When the server holds more than 4,096 requests in total, or the total counted `max_bytes` goes
   over 320 MiB, it drops the newest request from the busiest `/64` in the busiest `/48`, measured by
   counted `max_bytes`.
