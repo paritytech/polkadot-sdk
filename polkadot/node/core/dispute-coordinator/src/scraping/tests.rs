@@ -28,7 +28,7 @@ use polkadot_node_subsystem::{
 		AllMessages, ChainApiMessage, DisputeCoordinatorMessage, RuntimeApiMessage,
 		RuntimeApiRequest,
 	},
-	ActivatedLeaf, ActiveLeavesUpdate, SpawnGlue,
+	ActivatedLeaf, ActiveLeavesUpdate, RuntimeApiError, SpawnGlue,
 };
 use polkadot_node_subsystem_test_helpers::{
 	make_subsystem_context, mock::new_leaf, TestSubsystemContext, TestSubsystemContextHandle,
@@ -37,7 +37,7 @@ use polkadot_node_subsystem_test_helpers::{
 use polkadot_node_subsystem_util::{reexports::SubsystemContext, TimeoutExt};
 use polkadot_primitives::{
 	BlakeTwo256, BlockNumber, CandidateEvent, CandidateReceiptV2 as CandidateReceipt, CoreIndex,
-	GroupIndex, Hash, HashT, HeadData, Id as ParaId,
+	GroupIndex, Hash, HashT, HeadData, Id as ParaId, ScrapedOnChainVotes, SessionIndex,
 };
 use polkadot_primitives_test_helpers::{
 	dummy_collator, dummy_collator_signature, dummy_hash, CandidateDescriptor,
@@ -50,6 +50,8 @@ use super::ChainScraper;
 type VirtualOverseer = TestSubsystemContextHandle<DisputeCoordinatorMessage>;
 
 const OVERSEER_RECEIVE_TIMEOUT: Duration = Duration::from_secs(2);
+
+const SESSION: SessionIndex = 1;
 
 async fn overseer_recv(virtual_overseer: &mut VirtualOverseer) -> AllMessages {
 	virtual_overseer
@@ -241,7 +243,12 @@ async fn assert_chain_vote_request(virtual_overseer: &mut VirtualOverseer, _chai
 			_hash,
 			RuntimeApiRequest::FetchOnChainVotes(tx),
 		)) => {
-			tx.send(Ok(None)).unwrap();
+			let votes = ScrapedOnChainVotes {
+				session: SESSION,
+				backing_validators_per_candidate: Vec::new(),
+				disputes: Vec::new(),
+			};
+			tx.send(Ok(Some(votes))).unwrap();
 		}
 	);
 }
@@ -337,6 +344,48 @@ fn scraper_provides_included_state_when_initialized() {
 
 		assert!(scraper.is_candidate_included(&candidate_2.hash()));
 		assert!(scraper.is_candidate_backed(&candidate_2.hash()));
+
+		// If fetching the votes fails, the block is scraped with the next leaf.
+		let candidate_3 = make_candidate_receipt(get_block_number_hash(3));
+		let failing_update = ActiveLeavesUpdate::start_work(next_leaf(&mut chain));
+		let overseer_fut = async {
+			assert_finalized_block_number_request(&mut virtual_overseer, finalized_block_number)
+				.await;
+			assert_block_ancestors_request(&mut virtual_overseer, &chain).await;
+			assert_candidate_events_request(
+				&mut virtual_overseer,
+				&chain,
+				get_backed_and_included_candidate_events,
+			)
+			.await;
+			assert_matches!(
+				overseer_recv(&mut virtual_overseer).await,
+				AllMessages::RuntimeApi(RuntimeApiMessage::Request(
+					_,
+					RuntimeApiRequest::FetchOnChainVotes(tx),
+				)) => {
+					tx.send(Err(RuntimeApiError::NotSupported { runtime_api_name: "" })).unwrap();
+				}
+			);
+		};
+		let (result, _) =
+			join(scraper.process_active_leaves_update(ctx.sender(), &failing_update), overseer_fut)
+				.await;
+		assert!(result.is_err());
+		assert!(!scraper.is_candidate_included(&candidate_3.hash()));
+
+		let next_update = next_leaf(&mut chain);
+		let overseer_fut = overseer_process_active_leaves_update(
+			&mut virtual_overseer,
+			&chain,
+			finalized_block_number,
+			2,
+			get_backed_and_included_candidate_events,
+		);
+		join(process_active_leaves_update(ctx.sender(), &mut scraper, next_update), overseer_fut)
+			.await;
+		assert!(scraper.is_candidate_included(&candidate_3.hash()));
+		assert_eq!(scraper.candidate_session(&candidate_3.hash()), Some(SESSION));
 	});
 }
 
@@ -471,6 +520,7 @@ fn scraper_prunes_finalized_candidates() {
 			.await;
 
 		let candidate = make_candidate_receipt(get_block_number_hash(TEST_TARGET_BLOCK_NUMBER));
+		assert_eq!(scraper.candidate_session(&candidate.hash()), Some(SESSION));
 
 		// After `DISPUTE_CANDIDATE_LIFETIME_AFTER_FINALIZATION` blocks the candidate should be
 		// removed
@@ -480,6 +530,7 @@ fn scraper_prunes_finalized_candidates() {
 
 		assert!(!scraper.is_candidate_backed(&candidate.hash()));
 		assert!(!scraper.is_candidate_included(&candidate.hash()));
+		assert_eq!(scraper.candidate_session(&candidate.hash()), None);
 	});
 }
 
@@ -529,6 +580,7 @@ fn scraper_handles_backed_but_not_included_candidate() {
 		let candidate = make_candidate_receipt(get_block_number_hash(TEST_TARGET_BLOCK_NUMBER));
 		assert!(!scraper.is_candidate_included(&candidate.hash()));
 		assert!(scraper.is_candidate_backed(&candidate.hash()));
+		assert_eq!(scraper.candidate_session(&candidate.hash()), Some(SESSION));
 
 		// Bump the finalized block outside `BACKED_CANDIDATE_LIFETIME_AFTER_FINALIZATION`.
 		// The candidate should be removed.
@@ -542,6 +594,7 @@ fn scraper_handles_backed_but_not_included_candidate() {
 
 		assert!(!scraper.is_candidate_included(&candidate.hash()));
 		assert!(!scraper.is_candidate_backed(&candidate.hash()));
+		assert_eq!(scraper.candidate_session(&candidate.hash()), None);
 	});
 }
 
@@ -692,7 +745,7 @@ fn inclusions_insertion() {
 	let block_number = 0;
 	let block_hash = get_block_number_hash(block_number);
 
-	inclusions.insert(candidate_hash, block_number, block_hash);
+	inclusions.insert(candidate_hash, block_number, block_hash, SESSION);
 
 	// Check inclusions_inner
 	assert!(inclusions.inclusions_inner.len() == 1, "Expected inclusions_inner to have length 1");
@@ -745,7 +798,7 @@ fn inclusions_get() {
 		block_numbers.iter().map(|&num| get_block_number_hash(num)).collect();
 
 	for (&block_number, &block_hash) in block_numbers.iter().zip(&block_hashes) {
-		inclusions.insert(candidate_hash, block_number, block_hash);
+		inclusions.insert(candidate_hash, block_number, block_hash, SESSION);
 	}
 
 	// Call the get method for that candidate
@@ -779,10 +832,10 @@ fn inclusions_duplicate_insertion_same_height_and_block() {
 	let block_hash = get_block_number_hash(block_number);
 
 	// Insert the candidate once
-	inclusions.insert(candidate1, block_number, block_hash);
+	inclusions.insert(candidate1, block_number, block_hash, SESSION);
 
 	// Insert the same candidate again at the same height and block
-	inclusions.insert(candidate1, block_number, block_hash);
+	inclusions.insert(candidate1, block_number, block_hash, SESSION);
 
 	// Check inclusions_inner
 	assert!(
@@ -831,8 +884,8 @@ fn test_duplicate_insertion_same_height_different_blocks() {
 	let block_number = 0;
 	let block_hash1 = BlakeTwo256::hash(&"b1".encode());
 	let block_hash2 = BlakeTwo256::hash(&"b2".encode()); // Different block hash for the same height
-	inclusions.insert(candidate1, block_number, block_hash1);
-	inclusions.insert(candidate1, block_number, block_hash2);
+	inclusions.insert(candidate1, block_number, block_hash1, SESSION);
+	inclusions.insert(candidate1, block_number, block_hash2, SESSION);
 
 	// Check inclusions_inner
 	assert!(
@@ -920,7 +973,7 @@ fn inclusions_removal_one_candidate_one_height_one_branch() {
 
 	// B	0
 	// C1	0
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -945,8 +998,8 @@ fn inclusions_removal_one_candidate_one_height_multi_branch() {
 
 	// B	0
 	// C1	0&1
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 1));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 1), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -972,14 +1025,16 @@ fn inclusions_removal_one_candidate_multi_height_one_branch() {
 
 	// B	0	1	2	3	4
 	// C1		0		0
-	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0));
-	inclusions.insert(candidate1, 3, get_relay_block_hash(3, 0));
+	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0), 1);
+	// The first session is kept.
+	inclusions.insert(candidate1, 3, get_relay_block_hash(3, 0), 2);
 
 	// No prune case
 	inclusions.remove_up_to_height(&1);
 	assert!(inclusions.contains(&candidate1), "Expected candidate1 to remain");
 	assert!(inclusions.inclusions_inner.len() == 1);
 	assert!(inclusions.candidates_by_block_number.len() == 2);
+	assert_eq!(inclusions.session(&candidate1), Some(1));
 
 	// Prune case up to height 2
 	inclusions.remove_up_to_height(&2);
@@ -992,6 +1047,7 @@ fn inclusions_removal_one_candidate_multi_height_one_branch() {
 	assert!(inclusions.contains(&candidate1), "Expected candidate1 to remain");
 	assert!(inclusions.inclusions_inner.len() == 1);
 	assert!(inclusions.candidates_by_block_number.len() == 1);
+	assert_eq!(inclusions.session(&candidate1), Some(1));
 
 	// Prune case up to height 20 (overshot)
 	inclusions.remove_up_to_height(&20);
@@ -1000,6 +1056,7 @@ fn inclusions_removal_one_candidate_multi_height_one_branch() {
 		inclusions.candidates_by_block_number.is_empty(),
 		"Expected candidates_by_block_number to be empty"
 	);
+	assert!(inclusions.sessions.is_empty(), "Expected sessions to be empty");
 }
 
 #[test]
@@ -1014,9 +1071,9 @@ fn inclusions_removal_multi_candidate_one_height_one_branch() {
 	// C1	0
 	// C2	0
 	// C3	0
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 0));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 0), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -1047,10 +1104,10 @@ fn inclusions_removal_multi_candidate_multi_height_one_branch() {
 	// C1	0		0
 	// C2	0
 	// C3			0
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 0));
-	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate3, 2, get_relay_block_hash(2, 0));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 0), SESSION);
+	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate3, 2, get_relay_block_hash(2, 0), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -1093,10 +1150,10 @@ fn inclusions_removal_one_candidate_multi_height_multi_branch() {
 
 	// B	0	1	2
 	// C1	0	0&1	1
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0));
-	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 1));
-	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 1));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0), SESSION);
+	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 1), SESSION);
+	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 1), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -1137,10 +1194,10 @@ fn inclusions_removal_multi_candidate_one_height_multi_branch() {
 	// C1	0
 	// C2	0&1
 	// C3	1
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 1));
-	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 1));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate2, 0, get_relay_block_hash(0, 1), SESSION);
+	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 1), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -1173,16 +1230,16 @@ fn inclusions_removal_multi_candidate_multi_height_multi_branch() {
 	// C2		1	1
 	// C3	0	1
 	// C4		0&1
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 1));
-	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0));
-	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 0));
-	inclusions.insert(candidate2, 1, get_relay_block_hash(1, 1));
-	inclusions.insert(candidate2, 2, get_relay_block_hash(2, 1));
-	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate3, 1, get_relay_block_hash(1, 1));
-	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 0));
-	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 1));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 1), SESSION);
+	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0), SESSION);
+	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 0), SESSION);
+	inclusions.insert(candidate2, 1, get_relay_block_hash(1, 1), SESSION);
+	inclusions.insert(candidate2, 2, get_relay_block_hash(2, 1), SESSION);
+	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate3, 1, get_relay_block_hash(1, 1), SESSION);
+	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 0), SESSION);
+	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 1), SESSION);
 
 	// No prune case
 	inclusions.remove_up_to_height(&0);
@@ -1234,16 +1291,16 @@ fn inclusions_removal_multi_candidate_multi_height_multi_branch_multi_height_pru
 	// C2		1	1
 	// C3	0	1
 	// C4		0&1
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 1));
-	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0));
-	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 0));
-	inclusions.insert(candidate2, 1, get_relay_block_hash(1, 1));
-	inclusions.insert(candidate2, 2, get_relay_block_hash(2, 1));
-	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 0));
-	inclusions.insert(candidate3, 1, get_relay_block_hash(1, 1));
-	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 0));
-	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 1));
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate1, 0, get_relay_block_hash(0, 1), SESSION);
+	inclusions.insert(candidate1, 1, get_relay_block_hash(1, 0), SESSION);
+	inclusions.insert(candidate1, 2, get_relay_block_hash(2, 0), SESSION);
+	inclusions.insert(candidate2, 1, get_relay_block_hash(1, 1), SESSION);
+	inclusions.insert(candidate2, 2, get_relay_block_hash(2, 1), SESSION);
+	inclusions.insert(candidate3, 0, get_relay_block_hash(0, 0), SESSION);
+	inclusions.insert(candidate3, 1, get_relay_block_hash(1, 1), SESSION);
+	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 0), SESSION);
+	inclusions.insert(candidate4, 1, get_relay_block_hash(1, 1), SESSION);
 
 	// Prune case up to height 2
 	inclusions.remove_up_to_height(&2);

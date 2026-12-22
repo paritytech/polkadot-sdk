@@ -61,11 +61,12 @@ use polkadot_primitives::{
 	CandidateReceiptV2 as CandidateReceipt, Hash, NodeFeatures, SessionIndex, SessionInfo,
 	MAX_COALESCE_APPROVALS,
 };
+use polkadot_primitives_test_helpers::dummy_candidate_receipt;
 
 use self::mock::{
-	make_candidate_receipt, make_dispute_message, ALICE_INDEX, FERDIE_DISCOVERY_KEY, FERDIE_INDEX,
-	MOCK_AUTHORITY_DISCOVERY, MOCK_NEXT_SESSION_INDEX, MOCK_NEXT_SESSION_INFO, MOCK_SESSION_INDEX,
-	MOCK_SESSION_INFO,
+	make_candidate_receipt, make_dispute_message, make_dispute_message_in_session, ALICE_INDEX,
+	FERDIE_DISCOVERY_KEY, FERDIE_INDEX, MOCK_AUTHORITY_DISCOVERY, MOCK_NEXT_SESSION_INDEX,
+	MOCK_NEXT_SESSION_INFO, MOCK_SESSION_INDEX, MOCK_SESSION_INFO,
 };
 use crate::{
 	receiver::BATCH_COLLECTING_INTERVAL,
@@ -205,11 +206,20 @@ fn received_request_triggers_import() {
 		let relay_parent = Hash::random();
 		let candidate = make_candidate_receipt(relay_parent);
 		let message = make_dispute_message(candidate.clone(), ALICE_INDEX, FERDIE_INDEX);
+		let peer = MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Alice);
+
+		// A session not matching the descriptor gets rejected without an import:
+		let mut wrong_session: DisputeRequest = message.clone().into();
+		wrong_session.0.session_index = MOCK_NEXT_SESSION_INDEX;
+		let rx_response = send_network_dispute_request(req_tx, peer, wrong_session).await;
+		let resp = rx_response.await.unwrap();
+		assert!(resp.result.is_err());
+		assert_eq!(resp.reputation_changes.len(), 1);
 
 		nested_network_dispute_request(
 			&mut handle,
 			req_tx,
-			MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Alice),
+			peer,
 			message.clone().into(),
 			ImportStatementsResult::ValidImport,
 			true,
@@ -341,6 +351,40 @@ fn batching_works() {
 				}
 			);
 		}
+
+		// Votes for the same candidate in another session don't end up in the same batch:
+		let candidate: CandidateReceipt = dummy_candidate_receipt(relay_parent).into();
+		let first = make_dispute_message(candidate.clone(), ALICE_INDEX, FERDIE_INDEX);
+		let batched = make_dispute_message(candidate.clone(), CHARLIE_INDEX, FERDIE_INDEX);
+		let other_session = make_dispute_message_in_session(
+			candidate,
+			MOCK_NEXT_SESSION_INDEX,
+			BOB_INDEX,
+			FERDIE_INDEX,
+		);
+		nested_network_dispute_request(
+			&mut handle,
+			req_tx,
+			MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Alice),
+			first.into(),
+			ImportStatementsResult::ValidImport,
+			false,
+			move |_handle, _req_tx, _message| ready(()),
+		)
+		.await;
+		let peer = MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Charlie);
+		let _rx_response = send_network_dispute_request(req_tx, peer, batched.into()).await;
+		// Imported right away, with only its own two votes:
+		nested_network_dispute_request(
+			&mut handle,
+			req_tx,
+			MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Bob),
+			other_session.into(),
+			ImportStatementsResult::ValidImport,
+			true,
+			move |_handle, _req_tx, _message| ready(()),
+		)
+		.await;
 
 		gum::trace!(target: LOG_TARGET, "Concluding.");
 		conclude(&mut handle).await;
@@ -667,7 +711,7 @@ async fn nested_network_dispute_request<'a, F, O>(
 			}
 		) => {
 			let candidate_hash = candidate_receipt.hash();
-			assert_eq!(session, MOCK_SESSION_INDEX);
+			assert_eq!(session, message.0.session_index);
 			assert_eq!(candidate_hash, message.0.candidate_receipt.hash());
 			assert_eq!(statements.len(), 2);
 			pending_confirmation

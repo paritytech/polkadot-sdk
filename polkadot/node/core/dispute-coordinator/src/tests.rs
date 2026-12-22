@@ -3794,6 +3794,38 @@ fn participation_for_included_candidates() {
 				)
 				.await;
 
+			// Statements under a session other than the on-chain one are rejected.
+			let other_session = session - 1;
+			let (valid_vote, invalid_vote) = generate_opposing_votes_pair(
+				&test_state,
+				ValidatorIndex(1),
+				ValidatorIndex(2),
+				candidate_hash,
+				other_session,
+				VoteType::Explicit,
+			)
+			.await;
+
+			let (pending_confirmation, confirmation_rx) = oneshot::channel();
+			virtual_overseer
+				.send(FromOrchestra::Communication {
+					msg: DisputeCoordinatorMessage::ImportStatements {
+						candidate_receipt: candidate_receipt.clone(),
+						session: other_session,
+						statements: vec![
+							(valid_vote, ValidatorIndex(1)),
+							(invalid_vote, ValidatorIndex(2)),
+						],
+						pending_confirmation: Some(pending_confirmation),
+					},
+				})
+				.await;
+
+			assert_matches!(
+				confirmation_rx.timeout(OVERSEER_RECEIVE_TIMEOUT).await,
+				Some(Ok(ImportStatementsResult::InvalidImport))
+			);
+
 			// generate two votes
 			let (valid_vote, invalid_vote) = generate_opposing_votes_pair(
 				&test_state,
