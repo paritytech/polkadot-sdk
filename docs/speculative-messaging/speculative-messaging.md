@@ -233,7 +233,7 @@ accepts.
   first applied register can be `Open`, `Closing` or `Closed`.
 - `sent` is the number of leaves A has appended to a lane. A applies a register if it decodes and,
   unless it is `Closed`, `up_to` does not decrease and `up_to <= sent`. A applies `Open` only as
-  its first register or after an `Open` with a size no larger. A ignores any other register.
+  its first register or after an `Open` with a size no larger. Any other register is inadmissible.
 - A sends `Data` only while it has not appended `Close` on the lane, the latest applied register
   is `Open`, `sent - up_to < MaxInFlight`, and the encoded leaf fits the applied size.
 - A appends `Close` once, on `close()` or on applying `Closing`. `MaxInFlight` does not hold it
@@ -345,7 +345,7 @@ struct LossyRead {
   stays within `MaxTouchedStreams` and 32 sources, and every item meets these conditions:
   - It is listed in `consumed_streams()` and is non-empty
   - It stays within `MaxInboundMessagesPerItem` and `MaxQueueFootprint`
-  - Its channel leaves follow the receiver B transition table
+  - Its channel leaves follow the receiver B transition table, or its register is admissible
   - Register reads start at or above the stream's cursor
 - Admission checks read only the messaging pallet's storage and queue ready pages. Earlier inherents
   must not modify these so block building and block import reach identical admission decisions.
