@@ -206,7 +206,7 @@ where
 	/// Returns an iterator over all hashes in the leaf set
 	/// ordered by their block number descending.
 	pub fn hashes(&self) -> Vec<H> {
-		self.storage.iter().flat_map(|(_, hashes)| hashes.iter()).cloned().collect()
+		self.storage.values().flat_map(|hashes| hashes.iter()).cloned().collect()
 	}
 
 	/// Number of known leaves.
