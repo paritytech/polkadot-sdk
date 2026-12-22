@@ -1,24 +1,10 @@
-title: 'feat: Remove pallet::getter usage from pallet-session historical'
+title: Remove pallet::getter usage from pallet-session historical
 doc:
 - audience: Runtime Dev
-  description: "# Description\n\nRemoves the `#[pallet::getter(fn historical_root)]`\
-    \ attribute from the `HistoricalSessions` storage item in `pallet-session`'s `historical`\
-    \ module and replaces it with an explicit public function on `Pallet<T>`.\n\n\
-    Advances #223\n\n## Integration\n\nNo action needed. `historical_root()` keeps\
-    \ its name, generic parameter and return type, so existing callers such as `pallet_session::historical::Pallet::<T>::historical_root(index)`\
-    \ compile unchanged. Storage is not touched.\n\n## Review Notes\n\nThe new function\
-    \ mirrors the signature the getter macro generated, including the `KArg: EncodeLike<SessionIndex>`\
-    \ generic on the map key, so calls with explicit type arguments keep working:\n\
-    \n```rust\npub fn historical_root<KArg: EncodeLike<SessionIndex>>(\n\tsession:\
-    \ KArg,\n) -> Option<(T::Hash, ValidatorCount)> {\n\tHistoricalSessions::<T>::get(session)\n\
-    }\n```\n\nThe existing tests in `historical/mod.rs` already call `Historical::historical_root(..)`\
-    \ and pass unchanged (`cargo test -p pallet-session --features historical`).\n\
-    \n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\
-    \ \"Description\" and its two subsections above.\n* [ ] My PR follows the [labeling\
-    \ requirements](\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n\
-    ) of this project (at minimum one label for `T` required)\n* [x] I have made corresponding\
-    \ changes to the documentation (if applicable)\n* [x] I have added tests that\
-    \ prove my fix is effective or that my feature works (if applicable)"
+  description: |-
+    Replaces the `#[pallet::getter]` attribute of `HistoricalSessions` in `pallet-session`'s
+    `historical` module with an explicit public `historical_root()` function on `Pallet<T>`.
+    The signature is unchanged, so no changes are needed downstream.
 crates:
 - name: pallet-session
   bump: minor
