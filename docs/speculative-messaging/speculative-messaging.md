@@ -143,8 +143,8 @@ exists in the source parachain's settlement ring at accumulation time.
 
 ```rust
 enum ChannelMessage {
-    Data(Vec<u8>), // index 0
-    Close,         // index 1
+    Data(Vec<u8>),
+    Close,
 }
 
 struct Register {
@@ -153,9 +153,9 @@ struct Register {
 }
 
 enum RegisterStatus {
-    Open { max_message_size: u32 }, // index 0
-    Closing,                        // index 1
-    Closed,                         // index 2
+    Open { max_message_size: u32 },
+    Closing,
+    Closed,
 }
 ```
 
