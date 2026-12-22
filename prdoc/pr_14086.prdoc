@@ -3,8 +3,8 @@ doc:
 - audience: Node Operator
   description: |
     Before opening or accepting a lane, configure every collator on both chains, including
-    backups, to run with `--enable-spec-msg`. Without it, an Aura V3 collator cannot attach
-    the proofs needed to resubmit a block that consumed messages or ACKs.
+    backups, to run with `--enable-spec-msg`. Blocks built without it carry no messages or
+    ACKs.
 
     The flag enables nodes to archive and serve this parachain's outgoing messages.
     Collators also fetch messages and ACKs from other parachains. Give peer chains
@@ -33,7 +33,6 @@ doc:
     verified messages only in the first block of each bundle. It prefers the newest included
     sender root at the relay parent. If that root cannot prove any ready item for the sender,
     the collator uses the newest eligible cached root that can.
-    After a restart the collator replays unfinalized consumption records.
     Each submission checks the lifts against the relay window for that attempt.
 crates:
 - name: cumulus-client-consensus-aura

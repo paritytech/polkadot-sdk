@@ -18,8 +18,8 @@
 //! The receiver's ties to the own chain and the relay chain.
 //!
 //! - [`run_receiver`]: per relay best block, pass each source's newest included root to
-//!   [`Receiver::on_root`] until it settles, one round per source at a time; note own blocks; prune
-//!   on finality. The loop never waits on the network.
+//!   [`Receiver::on_root`] until it settles, one round per source at a time; prune on finality. The
+//!   loop never waits on the network.
 //! - [`provider`]: the collator's [`SpecMsgProvider`].
 //!
 //! Idle without `SpecMsgApi` or `ParachainHost` v17.
@@ -36,20 +36,21 @@ use cumulus_primitives_spec_messaging::{ConsumptionRecord, StreamsRoot};
 use cumulus_primitives_spec_messaging_protocol::{MessagingInherentData, SpecMsgApi};
 use cumulus_relay_chain_interface::{PHash, RelayChainInterface};
 use futures::{select, stream::FuturesUnordered, Stream, StreamExt};
+use futures_timer::Delay;
 use sc_client_api::BlockchainEvents;
 use sp_api::{ApiExt, ProvideRuntimeApi};
-use sp_blockchain::{Backend as _, HeaderBackend};
-use sp_runtime::{
-	traits::{Block as BlockT, Header as HeaderT},
-	SaturatedConversion,
-};
+use sp_blockchain::HeaderBackend;
+use sp_runtime::traits::{Block as BlockT, Header as HeaderT};
 use std::{
 	collections::{BTreeMap, HashSet},
-	fmt::Debug,
-	hash::Hash as StdHash,
 	marker::PhantomData,
 	sync::Arc,
+	time::Duration,
 };
+
+/// How long a submission waits for lifts missing from the pool. The collator submits one collation
+/// at a time, so a slow peer must not hold up the next block.
+const LIFT_FETCH_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The consumption view at `at`, or `None` if its runtime has no `SpecMsgApi`. `Err` if the
 /// runtime cannot be asked.
@@ -130,24 +131,15 @@ where
 	}
 }
 
-/// An imported block's consumption.
-pub(crate) struct Imported<H> {
-	pub(crate) hash: H,
-	pub(crate) number: u64,
-	pub(crate) record: ConsumptionRecord,
-}
-
 /// Keep `receiver` fed from `client` and `relay` until a notification stream ends.
-pub async fn run_receiver<Block, C, B, T>(
+pub async fn run_receiver<Block, C, T>(
 	client: Arc<C>,
-	backend: Arc<B>,
 	relay: Arc<dyn RelayChainInterface>,
-	receiver: Arc<Receiver<Block::Hash, T>>,
+	receiver: Arc<Receiver<T>>,
 ) where
 	Block: BlockT,
 	C: ProvideRuntimeApi<Block> + BlockchainEvents<Block> + HeaderBackend<Block> + Send + Sync,
 	C::Api: SpecMsgApi<Block>,
-	B: sc_client_api::Backend<Block>,
 	T: Transport + ?Sized,
 {
 	let heads = match relay.new_best_notification_stream().await {
@@ -157,124 +149,35 @@ pub async fn run_receiver<Block, C, B, T>(
 			return;
 		},
 	};
-	let imports = client.every_import_notification_stream().filter_map({
-		let client = client.clone();
-		move |import| {
-			let imported = match consumption_record(&*client, import.hash) {
-				Ok(record) => Some(Imported {
-					hash: import.hash,
-					number: (*import.header.number()).saturated_into(),
-					record,
-				}),
-				Err(e) => {
-					log::warn!(
-						target: LOG_TARGET,
-						"consumption_record at {:?} failed: {e}",
-						import.hash,
-					);
-					None
-				},
-			};
-			futures::future::ready(imported)
-		}
-	});
 	let finality = client.finality_notification_stream().map({
 		let client = client.clone();
-		move |finalized| {
-			let view = chain_view(&*client, finalized.hash).ok().flatten().unwrap_or_default();
-			((*finalized.header.number()).saturated_into(), view)
-		}
+		move |finalized| chain_view(&*client, finalized.hash).ok().flatten().unwrap_or_default()
 	});
-	// After a restart, the blocks already imported above finality hold consumption a
-	// resubmission must lift again; resubmission can pick any fork, so every leaf is replayed.
-	let info = client.info();
-	let finalized = info.finalized_number.saturated_into();
-	receiver.on_finalized(
-		finalized,
-		&chain_view(&*client, info.finalized_hash).ok().flatten().unwrap_or_default(),
-	);
-	let leaves = backend.blockchain().leaves().unwrap_or_else(|e| {
-		log::warn!(target: LOG_TARGET, "Leaves unknown, replaying the best chain only: {e}");
-		vec![info.best_hash]
-	});
-	let replay = unfinalized_imports(
-		leaves,
-		finalized,
-		|hash| {
-			let header = client.header(hash).ok().flatten()?;
-			Some((*header.parent_hash(), (*header.number()).saturated_into()))
-		},
-		|hash| consumption_record(&*client, hash),
-	);
-	let imports = futures::stream::iter(replay).chain(imports);
 	let chains = ClientChains { client, relay, _block: PhantomData };
-	drive(&chains, &receiver, heads, imports, finality).await
+	drive(&chains, &receiver, heads, finality).await
 }
 
-/// The blocks from each of `leaves` down to the finalized number `finalized`, parents first.
-/// `header` gives a block's parent and number; a block whose header is unknown ends that walk,
-/// and one whose record fails is skipped, as a live import is.
-fn unfinalized_imports<H: Copy + Eq + StdHash + Debug>(
-	leaves: impl IntoIterator<Item = H>,
-	finalized: u64,
-	mut header: impl FnMut(H) -> Option<(H, u64)>,
-	mut record: impl FnMut(H) -> Result<ConsumptionRecord, String>,
-) -> Vec<Imported<H>> {
-	let mut seen = HashSet::new();
-	let mut imports = Vec::new();
-	for leaf in leaves {
-		let mut hash = leaf;
-		while seen.insert(hash) {
-			let Some((parent, number)) = header(hash) else {
-				log::warn!(target: LOG_TARGET, "Header of unfinalized {hash:?} unknown: replay stops");
-				break;
-			};
-			if number <= finalized {
-				break;
-			}
-			match record(hash) {
-				Ok(record) => imports.push(Imported { hash, number, record }),
-				Err(e) => {
-					log::warn!(target: LOG_TARGET, "consumption_record at {hash:?} failed: {e}")
-				},
-			}
-			hash = parent;
-		}
-	}
-	imports.sort_by_key(|block| block.number);
-	imports
-}
-
-/// The receiver loop over `heads` (relay best blocks), `imports` and `finality` (the finalized
-/// block's number and view), until one of them ends.
+/// The receiver loop over `heads` (relay best blocks) and `finality` (the finalized block's
+/// view), until one of them ends.
 ///
 /// Nothing in it waits on the network. Each source's round runs beside the loop, one at a time
 /// per source; a source still busy when a newer relay block arrives gets one more round, on the
 /// newest, once done. A source whose peers stall thus delays only its own rounds, never another
-/// source's, an import or finality.
-pub(crate) async fn drive<H, T, S>(
+/// source's or finality.
+pub(crate) async fn drive<T, S>(
 	chains: &S,
-	receiver: &Receiver<H, T>,
+	receiver: &Receiver<T>,
 	heads: impl Stream<Item = PHash> + Unpin,
-	imports: impl Stream<Item = Imported<H>> + Unpin,
-	finality: impl Stream<Item = (u64, ChainView)> + Unpin,
+	finality: impl Stream<Item = ChainView> + Unpin,
 ) where
-	H: Copy + Eq + StdHash + Debug,
 	T: Transport + ?Sized,
 	S: Chains + ?Sized,
 {
-	let (mut heads, mut imports, mut finality) = (heads.fuse(), imports.fuse(), finality.fuse());
+	let (mut heads, mut finality) = (heads.fuse(), finality.fuse());
 	let mut newest = None;
 	let mut running = HashSet::new();
 	let mut rounds = FuturesUnordered::new();
-	// Closed channels can still have sealed blocks whose dependencies need recovery.
-	let watched = || {
-		let mut view = chains.view().unwrap_or_default();
-		for source in receiver.live_sources() {
-			view.sources.entry(source).or_default();
-		}
-		view
-	};
+	let watched = || chains.view().unwrap_or_default();
 	let round = |source: ParaId, head: PHash, wants: SourceWants| async move {
 		match chains.root(head, source).await {
 			Ok(Some(root)) => receiver.on_root(source, root, &wants).await,
@@ -294,13 +197,9 @@ pub(crate) async fn drive<H, T, S>(
 					}
 				}
 			},
-			import = imports.next() => {
-				let Some(Imported { hash, number, record }) = import else { return };
-				receiver.note_block(hash, number, record);
-			},
 			finalized = finality.next() => {
-				let Some((number, view)) = finalized else { return };
-				receiver.on_finalized(number, &view);
+				let Some(view) = finalized else { return };
+				receiver.on_finalized(&view);
 			},
 			(source, ran_on) = rounds.select_next_some() => {
 				running.remove(&source);
@@ -330,9 +229,9 @@ async fn included_roots(
 	.collect()
 }
 
-async fn authoring_data<H: Copy + Eq + StdHash + Debug, T: Transport + ?Sized>(
+async fn authoring_data<T: Transport + ?Sized>(
 	chains: &impl Chains,
-	receiver: &Receiver<H, T>,
+	receiver: &Receiver<T>,
 	at: PHash,
 	view: &ChainView,
 ) -> MessagingInherentData {
@@ -361,14 +260,14 @@ where
 
 struct Provider<Block: BlockT, C, T: ?Sized> {
 	chains: ClientChains<Block, C>,
-	receiver: Arc<Receiver<Block::Hash, T>>,
+	receiver: Arc<Receiver<T>>,
 }
 
 /// The Aura provider for inherent data and collation lifts.
 pub fn provider<Block, C, T>(
 	client: Arc<C>,
 	relay: Arc<dyn RelayChainInterface>,
-	receiver: Arc<Receiver<Block::Hash, T>>,
+	receiver: Arc<Receiver<T>>,
 ) -> Arc<dyn SpecMsgProvider<Block>>
 where
 	Block: BlockT,
@@ -413,7 +312,7 @@ where
 async fn assemble_submission<Block: BlockT, T: Transport + ?Sized>(
 	blocks: &[Block],
 	at: PHash,
-	receiver: &Receiver<Block::Hash, T>,
+	receiver: &Receiver<T>,
 	chains: &impl Chains,
 	record_at: impl Fn(Block::Hash) -> Result<ConsumptionRecord, String>,
 ) -> Result<SpecMsgInputs, String> {
@@ -424,20 +323,18 @@ async fn assemble_submission<Block: BlockT, T: Transport + ?Sized>(
 	let sources: std::collections::BTreeSet<_> =
 		records.iter().flat_map(|record| record.entries.keys().copied()).collect();
 	let roots = included_roots(chains, at, sources).await;
-	match receiver
-		.assemble(&records, &roots, |source| chains.recent_provides(at, source))
-		.await
-	{
-		Ok(lifts) => Ok(SpecMsgInputs { records, lifts }),
+	let window = |source| chains.recent_provides(at, source);
+	let lifts = match receiver.assemble(&records, &roots, window).await {
+		Ok(lifts) => lifts,
 		Err(error) => {
-			// Import or startup replay may have missed these records. Watch their sources again.
-			for (block, record) in blocks.iter().zip(records) {
-				let header = block.header();
-				receiver.note_block(header.hash(), (*header.number()).saturated_into(), record);
-			}
-			Err(error)
+			log::debug!(target: LOG_TARGET, "Fetching missing lifts at {at:?}: {error}");
+			let fetched = receiver
+				.fetch_missing_lifts(&records, &roots, Delay::new(LIFT_FETCH_TIMEOUT))
+				.await;
+			receiver.assemble_with_fetched(&records, &roots, window, &fetched).await?
 		},
-	}
+	};
+	Ok(SpecMsgInputs { records, lifts })
 }
 
 #[cfg(test)]
@@ -474,41 +371,6 @@ mod tests {
 
 	fn head(n: u8) -> PHash {
 		PHash::repeat_byte(n)
-	}
-
-	#[test]
-	fn startup_replays_every_unfinalized_fork_parents_first() {
-		// Finalized #1; best chain 2-3-4 and a fork 23 on 2. Hash is `number` on the best chain.
-		let parent = |hash: u64| match hash {
-			23 => 2,
-			hash => hash - 1,
-		};
-		let number = |hash: u64| if hash == 23 { 3 } else { hash };
-		let header = |hash: u64| Some((parent(hash), number(hash)));
-		let imports =
-			unfinalized_imports([4u64, 23], 1, header, |_| Ok(ConsumptionRecord::default()));
-		let hashes: Vec<_> = imports.iter().map(|block| block.hash).collect();
-		assert_eq!(hashes, vec![2, 3, 23, 4]);
-		assert!(imports.iter().all(|block| block.number > 1));
-
-		// A failed record skips its block only; an unknown header ends that walk.
-		let skipped = unfinalized_imports([4u64], 1, header, |hash| {
-			if hash == 3 {
-				Err("record failed".into())
-			} else {
-				Ok(ConsumptionRecord::default())
-			}
-		});
-		assert_eq!(skipped.iter().map(|block| block.hash).collect::<Vec<_>>(), vec![2, 4]);
-		let cut = unfinalized_imports(
-			[4u64],
-			1,
-			|hash| (hash != 3).then(|| header(hash)).flatten(),
-			|_| Ok(ConsumptionRecord::default()),
-		);
-		assert_eq!(cut.iter().map(|block| block.hash).collect::<Vec<_>>(), vec![4]);
-		assert!(unfinalized_imports([1u64], 1, header, |_| panic!("finalized is not replayed"))
-			.is_empty());
 	}
 
 	/// A source chain's collator.
@@ -620,10 +482,10 @@ mod tests {
 		pool: LocalPool,
 		peers: Arc<Peers>,
 		chains: Arc<TestChains>,
-		receiver: Arc<Receiver<u64, Peers>>,
+		receiver: Arc<Receiver<Peers>>,
 		heads: mpsc::UnboundedSender<PHash>,
-		imports: mpsc::UnboundedSender<Imported<u64>>,
-		finality: mpsc::UnboundedSender<(u64, ChainView)>,
+		/// Held so the loop keeps running: it ends with the finality stream.
+		_finality: mpsc::UnboundedSender<ChainView>,
 	}
 
 	impl Harness {
@@ -654,17 +516,15 @@ mod tests {
 			let peers = Arc::new(Peers(sources.iter().map(|id| (*id, Source::new())).collect()));
 			let receiver = Arc::new(Receiver::new(US.into(), budget, peers.clone()));
 			let (heads, heads_rx) = mpsc::unbounded();
-			let (imports, imports_rx) = mpsc::unbounded();
 			let (finality, finality_rx) = mpsc::unbounded();
 			let pool = LocalPool::new();
 			let (driven_chains, driven_receiver) = (chains.clone(), receiver.clone());
 			pool.spawner()
 				.spawn_local(async move {
-					drive(&*driven_chains, &*driven_receiver, heads_rx, imports_rx, finality_rx)
-						.await
+					drive(&*driven_chains, &*driven_receiver, heads_rx, finality_rx).await
 				})
 				.unwrap();
-			Self { pool, peers, chains, receiver, heads, imports, finality }
+			Self { pool, peers, chains, receiver, heads, _finality: finality }
 		}
 
 		fn source(&self, id: ParaId) -> &Source {
@@ -684,33 +544,10 @@ mod tests {
 			self.heads.unbounded_send(head(n)).unwrap();
 			self.pool.run_until_stalled();
 		}
-
-		fn import(&mut self, hash: u64, record: ConsumptionRecord) {
-			self.imports.unbounded_send(Imported { hash, number: hash, record }).unwrap();
-			self.pool.run_until_stalled();
-		}
-	}
-
-	fn recovery_record(h: &Harness) -> ConsumptionRecord {
-		let roots = futures::executor::block_on(included_roots(&*h.chains, head(1), [live()]));
-		let data = h.receiver.inherent_data(&h.chains.view, &roots);
-		let payloads = &data.channels[&InChannelId { sender: live(), domain: 0, num: 0 }];
-		assert_eq!(payloads.len(), 4);
-		let mut end = MmrFrontier::new();
-		for payload in payloads {
-			end.try_append(cumulus_primitives_spec_messaging::leaf_hash(payload))
-				.expect("four test leaves fit in a frontier; qed");
-		}
-		ConsumptionRecord {
-			entries: BTreeMap::from([(
-				live(),
-				vec![(channel(US), Interval { start: MmrFrontier::new().root(), end })],
-			)]),
-		}
 	}
 
 	#[test]
-	fn authoring_and_resubmission_use_the_root_at_their_relay_parent() {
+	fn authoring_and_assembly_use_the_root_at_their_relay_parent() {
 		use cumulus_primitives_spec_messaging::build_requires;
 		use futures::executor::block_on;
 		let mut h = Harness::new();
@@ -766,7 +603,6 @@ mod tests {
 		assert_eq!(offer(&roots_at(right_parent)).channels[&id].len(), 6);
 
 		let next = h.source(live()).author(vec![(channel(US), payloads(3, 1))]);
-		h.import(1, records[0].clone());
 		h.chains.roots.lock().insert((later, live()), next);
 		h.source(live()).hold.store(true, Ordering::SeqCst);
 		h.heads.unbounded_send(later).unwrap();
@@ -802,13 +638,6 @@ mod tests {
 			"a failed window read cannot authorize a cached root"
 		);
 		chains.failing.store(false, Ordering::SeqCst);
-		h.source(live()).hold.store(false, Ordering::SeqCst);
-		h.source(live()).release();
-		h.pool.run_until_stalled();
-		let lifts = assemble_at(later).expect("the completed round bound the sealed block");
-		assert_eq!(build_requires(&records, &lifts).unwrap().unwrap().get(live()), Some(&next));
-
-		assert_eq!(chains.window_reads.lock().len(), 4, "the rebound newest root needs no window");
 
 		let offboarding = head(4);
 		assert!(offer(&roots_at(offboarding)).is_empty());
@@ -907,76 +736,7 @@ mod tests {
 	}
 
 	#[test]
-	fn recovery_refreshes_a_source_after_its_last_channel_closes() {
-		let mut h = Harness::new();
-		h.source(live()).author(vec![(channel(US), payloads(1, 2))]);
-		let included = h.source(live()).author(vec![(channel(US), payloads(2, 2))]);
-		h.relay_block(1, &[(live(), included)]);
-		let record = recovery_record(&h);
-		h.import(1, record.clone());
-		assert!(h
-			.receiver
-			.assemble_newest(&[record.clone()], &BTreeMap::from([(live(), included)]))
-			.is_ok());
-		let mut view = h.chains.view.clone();
-		view.sources.remove(&live());
-		*h.chains.view_override.lock() = Some(view);
-		let replacement = h.source(live()).author(vec![(channel(US), payloads(3, 1))]);
-		h.source(live()).hold.store(true, Ordering::SeqCst);
-		h.relay_block(2, &[(live(), replacement)]);
-		assert!(!h.source(live()).held.lock().is_empty(), "the recovery binding is in flight");
-		let newest = h.source(live()).author(vec![(channel(US), payloads(4, 1))]);
-		h.relay_block(3, &[(live(), newest)]);
-		h.source(live()).hold.store(false, Ordering::SeqCst);
-		h.source(live()).release();
-		h.pool.run_until_stalled();
-		let lifts = h
-			.receiver
-			.assemble_newest(&[record.clone()], &BTreeMap::from([(live(), newest)]))
-			.expect("recovery lifts exist; qed");
-		let requires = cumulus_primitives_spec_messaging::build_requires(&[record], &lifts)
-			.expect("recovery lifts verify; qed")
-			.expect("the record consumes messages; qed");
-		assert_eq!(
-			requires.get(live()),
-			Some(&newest),
-			"recovery must follow the new included root after the source leaves the watch set"
-		);
-	}
-
-	#[test]
-	fn restart_fetches_a_replayed_source_no_longer_watched() {
-		let mut original = Harness::new();
-		let root = original.source(live()).author(vec![(channel(US), payloads(1, 4))]);
-		original.relay_block(1, &[(live(), root)]);
-		let record = recovery_record(&original);
-		let mut restarted = Harness::new();
-		let served = restarted.source(live()).author(vec![(channel(US), payloads(1, 4))]);
-		assert_eq!(root, served);
-		let mut view = restarted.chains.view.clone();
-		view.sources.remove(&live());
-		*restarted.chains.view_override.lock() = Some(view);
-		restarted.import(1, record.clone());
-		restarted.relay_block(2, &[(live(), root)]);
-		let replacement = restarted.source(live()).author(vec![(channel(US), payloads(2, 1))]);
-		restarted.relay_block(3, &[(live(), replacement)]);
-		let lifts = restarted
-			.receiver
-			.assemble_newest(&[record.clone()], &BTreeMap::from([(live(), replacement)]))
-			.expect("replayed record assembles");
-		let requires = cumulus_primitives_spec_messaging::build_requires(&[record], &lifts)
-			.unwrap()
-			.unwrap();
-		assert_eq!(requires.get(live()), Some(&replacement));
-		restarted.relay_block(4, &[]);
-		assert!(restarted.receiver.live_sources().contains(&live()));
-		restarted.finality.unbounded_send((1, ChainView::default())).unwrap();
-		restarted.pool.run_until_stalled();
-		assert!(!restarted.receiver.live_sources().contains(&live()));
-	}
-
-	#[test]
-	fn replayed_ack_recovers_after_relay_root_eviction() -> Result<(), crate::ArchiveError> {
+	fn a_sealed_block_fetches_the_lifts_its_cache_lost() -> Result<(), crate::ArchiveError> {
 		use crate::tests::{ack, messages};
 		use codec::Encode;
 		use cumulus_primitives_spec_messaging::{build_requires, leaf_hash};
@@ -1022,26 +782,29 @@ mod tests {
 			extrinsics: Vec::new(),
 		}];
 		let hash = sealed[0].header.hash();
-		let record_at = |at| {
-			assert_eq!(at, hash);
-			Ok(record.clone())
-		};
-		let submit = |receiver: &Receiver<PHash, Peers>, n: u8| {
+		let submit = |receiver: &Receiver<Peers>, n: u8, record: &ConsumptionRecord| {
 			let at = head(n);
 			let window = &roots[usize::from(n.saturating_sub(WINDOW))..usize::from(n)];
 			h.chains.roots.lock().insert((at, para), roots[usize::from(n - 1)]);
 			h.chains.windows.lock().insert((at, para), window.to_vec());
-			let inputs =
-				block_on(assemble_submission(&sealed, at, receiver, &*h.chains, &record_at))?;
+			let inputs = block_on(assemble_submission(&sealed, at, receiver, &*h.chains, |at| {
+				assert_eq!(at, hash);
+				Ok(record.clone())
+			}))?;
 			assert_eq!(inputs.records, [record.clone()]);
 			let requires = build_requires(&inputs.records, &inputs.lifts)
 				.expect("the submitted lifts verify; qed")
 				.expect("the block reads a register; qed");
 			Ok::<_, String>(*requires.get(para).expect("the register source is required; qed"))
 		};
-		assert_eq!(submit(&warm, 1), Ok(first));
-		assert_eq!(submit(&warm, WINDOW), Ok(first));
-		assert!(submit(&warm, WINDOW + 1).is_err());
+		assert_eq!(submit(&warm, 1, &record), Ok(first));
+		assert_eq!(submit(&warm, WINDOW, &record), Ok(first));
+		source.hold.store(true, Ordering::SeqCst);
+		assert!(
+			submit(&warm, WINDOW + 1, &record).is_err(),
+			"an unanswered request skips the attempt"
+		);
+		source.hold.store(false, Ordering::SeqCst);
 		assert_eq!(h.chains.window_reads.lock().last(), Some(&(head(WINDOW + 1), para)));
 		drop(warm);
 
@@ -1058,78 +821,25 @@ mod tests {
 		)?;
 		let newest = roots[usize::from(retry - 1)];
 		let cold = fresh();
-		let replay = unfinalized_imports(
-			[hash],
-			0,
-			|at| (at == hash).then_some((sealed[0].header.parent_hash, 1)),
-			&record_at,
-		);
-		for item in replay {
-			cold.note_block(item.hash, item.number, item.record);
-		}
-		assert!(cold.is_live(&hash));
 		source.log.lock().clear();
-		block_on(cold.on_root(para, newest, &SourceWants::default()));
+		assert_eq!(submit(&cold, retry, &record), Ok(newest));
 		assert_eq!(source.log.lock().as_slice(), &[messages(stream, 1, newest, 0)]);
-		assert_eq!(submit(&cold, retry), Ok(newest));
+		assert_eq!(submit(&cold, retry, &record), Ok(newest));
+		assert_eq!(source.log.lock().len(), 2, "each submission fetches its own missing lift");
+
+		// A cached channel and a refetched ACK must prove the same source root.
+		let id = InChannelId { sender: para, domain: 0, num: 0 };
+		let mut wants = SourceWants::default();
+		wants.channels.insert(id, MmrFrontier::new());
+		block_on(cold.on_root(para, newest, &wants));
+		let channel_read =
+			Interval { start: MmrFrontier::new().root(), end: frontier_at(&payloads(4, 1), 1) };
+		let mut mixed = record;
+		mixed.entries.entry(para).or_default().insert(0, (channel(US), channel_read));
+		source.log.lock().clear();
+		assert_eq!(submit(&cold, retry, &mixed), Ok(newest));
+		assert_eq!(source.log.lock().as_slice(), &[messages(stream, 1, newest, 0)]);
 		Ok(())
-	}
-
-	#[test]
-	fn resubmission_recovers_a_source_missed_during_replay() {
-		use sp_runtime::{generic::Block, testing::Header, OpaqueExtrinsic};
-
-		let mut h = Harness::new();
-		let root = h.source(live()).author(vec![(channel(US), payloads(1, 4))]);
-		h.relay_block(1, &[(live(), root)]);
-		let record = recovery_record(&h);
-		let sealed = [Block::<Header, OpaqueExtrinsic> {
-			header: Header::new_from_number(1),
-			extrinsics: Vec::new(),
-		}];
-		let hash = sealed[0].header.hash();
-		let fail_once = AtomicBool::new(true);
-		let record_at = |at| {
-			assert_eq!(at, hash);
-			if fail_once.swap(false, Ordering::SeqCst) {
-				return Err("record unavailable".into());
-			}
-			Ok(record.clone())
-		};
-		let replay = unfinalized_imports(
-			[hash],
-			0,
-			|at| (at == hash).then_some((sealed[0].header.parent_hash, 1)),
-			&record_at,
-		);
-		assert!(replay.is_empty());
-
-		let receiver = Receiver::new(US.into(), Budget::default(), h.peers.clone());
-		*h.chains.view_override.lock() = Some(ChainView::default());
-		h.chains.roots.lock().insert((head(2), live()), root);
-		h.source(live()).log.lock().clear();
-		futures::executor::block_on(async {
-			let submit = |at| assemble_submission(&sealed, at, &receiver, &*h.chains, &record_at);
-			assert!(submit(head(1)).await.is_err());
-			assert!(h.source(live()).log.lock().is_empty());
-			assert!(receiver.live_sources().contains(&live()));
-
-			let run = drive(
-				&*h.chains,
-				&receiver,
-				futures::stream::iter([head(2)]).chain(futures::stream::pending()),
-				futures::stream::pending(),
-				futures::stream::pending(),
-			);
-			futures::pin_mut!(run);
-			assert!(futures::poll!(run.as_mut()).is_pending());
-			let inputs = submit(head(2)).await.unwrap();
-			let requires =
-				cumulus_primitives_spec_messaging::build_requires(&inputs.records, &inputs.lifts)
-					.unwrap()
-					.unwrap();
-			assert_eq!(requires.get(live()), Some(&root));
-		});
 	}
 
 	#[test]
@@ -1147,13 +857,6 @@ mod tests {
 		h.relay_block(2, &[(stalled(), stalled_root), (live(), live2)]);
 		assert!(h.receiver.is_settled(&live(), &live2, h.wants(live())), "fetched at once");
 		assert_eq!(h.source(stalled()).log.lock().len(), 1, "one round per source at a time");
-
-		// Imports and finality are handled meanwhile as well.
-		h.import(1, ConsumptionRecord::default());
-		assert!(h.receiver.is_live(&1));
-		h.finality.unbounded_send((1, h.chains.view.clone())).unwrap();
-		h.pool.run_until_stalled();
-		assert!(!h.receiver.is_live(&1));
 	}
 
 	#[test]

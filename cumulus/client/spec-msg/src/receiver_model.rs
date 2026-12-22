@@ -228,7 +228,7 @@ struct Included {
 struct World {
 	rng: Rng,
 	peers: Arc<Peers>,
-	receiver: Receiver<u64, Peers>,
+	receiver: Receiver<Peers>,
 	/// The source's current fork.
 	blocks: Vec<SourceBlock>,
 	/// Every root the source ever committed, on any fork.
@@ -470,7 +470,7 @@ impl World {
 		if let Some(block) = self.unfinalized.drain(..last).last() {
 			self.finalized = block.chain;
 		}
-		self.receiver.on_finalized(self.finalized.number, &self.finalized.view());
+		self.receiver.on_finalized(&self.finalized.view());
 	}
 
 	/// Build, maybe cut, and note one block. It extends the open bundle, of up to four blocks, or
@@ -500,7 +500,7 @@ impl World {
 		chain.number = parent.number + 1;
 		chain.hash = self.next_hash;
 		self.next_hash += 1;
-		// A relay block and a finality notification may arrive before the import is noted.
+		// A relay block and a finality notification may arrive before the bundle is assembled.
 		if self.offboard_next {
 			self.offboard_next = false;
 			self.receiver.forget(&source());
@@ -510,9 +510,8 @@ impl World {
 			} else {
 				self.include();
 			}
-			self.receiver.on_finalized(self.finalized.number, &self.finalized.view());
+			self.receiver.on_finalized(&self.finalized.view());
 		}
-		self.receiver.note_block(chain.hash, chain.number, record.clone());
 		if !record.entries.is_empty() {
 			self.last_online_round = None;
 		}
@@ -664,7 +663,7 @@ impl World {
 }
 
 #[test]
-fn a_candidate_rebuild_recovers_after_failed_rounds_evict_its_root() {
+fn a_cached_binding_lifts_until_failed_rounds_evict_its_root() {
 	let mut world = World::new(SEEDS[0]);
 	for _ in 0..3 {
 		world.source_block();
@@ -696,13 +695,6 @@ fn a_candidate_rebuild_recovers_after_failed_rounds_evict_its_root() {
 	world.source_block();
 	world.include();
 	assert!(world.assemble(&records).is_err(), "the original binding has been evicted");
-	assert!(world.on_included_fork(&world.bundle[0].chain));
-
-	*world.peers.down.write() = false;
-	world.round();
-	let lifts = world.assemble(&records).expect("the live endpoint was rebound");
-	let requires = build_requires(&records, &lifts).unwrap().unwrap();
-	assert_eq!(requires.get(source()), Some(&world.blocks[world.included - 1].root));
 }
 
 #[test]

@@ -58,7 +58,7 @@ impl Default for SpecMsgConfig {
 }
 
 /// The receiver a collator feeds its inherent and collations from.
-pub(crate) type SpecMsgReceiver = Arc<Receiver<Hash, dyn Transport>>;
+pub(crate) type SpecMsgReceiver = Arc<Receiver<dyn Transport>>;
 
 /// Register the fetch protocol in the network configuration. Returns its name and the inbound
 /// requests for [`start`].
@@ -138,7 +138,7 @@ where
 	spawner.spawn(
 		"spec-msg-receiver",
 		Some("spec-msg"),
-		run_receiver::<Block, _, _, _>(client, backend, relay_chain_interface, receiver.clone()),
+		run_receiver::<Block, _, _>(client, relay_chain_interface, receiver.clone()),
 	);
 	Some(receiver)
 }
