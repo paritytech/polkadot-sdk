@@ -15,6 +15,7 @@ doc:
 crates:
 - name: cumulus-pallet-parachain-system
   bump: major
+  validate: false
 - name: cumulus-pallet-parachain-system-proc-macro
   bump: minor
 - name: cumulus-primitives-spec-messaging
