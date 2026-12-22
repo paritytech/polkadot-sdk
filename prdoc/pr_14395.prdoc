@@ -4,11 +4,14 @@ doc:
   description: |-
     Removes `Config::ConsumptionRecordSource` from `cumulus_pallet_parachain_system`. Runtimes that set it to `()` must delete that line.
     The source is now an optional `ConsumptionRecordSource` key of `register_validate_block!`, accepted only with the new `experimental-spec-msg` feature. It defaults to `()`.
-    The feature is unstable and may change without deprecation.
+    With the key, the macro also implements `RegisteredConsumptionSource` for the runtime, so a pallet that consumes messages can make a missing source a compile error.
+    The feature is unstable and may change without deprecation. `ProvideConsumptionRecord` and `RegisteredConsumptionSource` are documented as experimental, so they are outside the stable API.
 crates:
 - name: cumulus-pallet-parachain-system
   bump: major
 - name: cumulus-pallet-parachain-system-proc-macro
+  bump: minor
+- name: cumulus-primitives-spec-messaging
   bump: minor
 - name: cumulus-pallet-aura-ext
   bump: patch

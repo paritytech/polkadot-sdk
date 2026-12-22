@@ -116,12 +116,20 @@ pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::To
 		Err(e) => return e.into_compile_error().into(),
 	};
 
+	// Emitted in `std` builds too: a pallet's bound on it is checked there as well.
+	let registration = consumption_record_source.as_ref().map(|source| {
+		quote::quote! {
+			impl #crate_::RegisteredConsumptionSource for #runtime {
+				type Source = #source;
+			}
+		}
+	});
 	let consumption_record_source = match consumption_record_source {
 		Some(source) => quote::quote!(#source),
 		None => quote::quote!(()),
 	};
 
-	if cfg!(not(feature = "std")) {
+	let validate_block = if cfg!(not(feature = "std")) {
 		quote::quote! {
 			#[doc(hidden)]
 			mod parachain_validate_block {
@@ -160,6 +168,29 @@ pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::To
 		}
 	} else {
 		quote::quote!()
+	};
+
+	quote::quote!(#registration #validate_block).into()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_consumption_source_is_optional_and_feature_gated() {
+		let ordinary = "Runtime = Runtime, BlockExecutor = Executive";
+		let input = syn::parse_str::<Input>(ordinary).expect("valid registration");
+		assert!(input.consumption_record_source.is_none());
+
+		let consuming = format!("{ordinary}, ConsumptionRecordSource = SpecMessaging");
+		let parsed = syn::parse_str::<Input>(&consuming);
+		if cfg!(feature = "experimental-spec-msg") {
+			assert!(parsed.expect("valid opt-in").consumption_record_source.is_some());
+			let duplicate = format!("{consuming}, ConsumptionRecordSource = ()");
+			assert!(syn::parse_str::<Input>(&duplicate).is_err());
+		} else {
+			assert!(parsed.is_err());
+		}
 	}
-	.into()
 }

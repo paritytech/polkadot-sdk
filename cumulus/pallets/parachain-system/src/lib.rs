@@ -87,9 +87,7 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 /// Register the `validate_block` function that is used by parachains to validate blocks on a
 /// validator.
 ///
-/// Does *nothing* when `std` feature is enabled.
-///
-/// Expects as parameters the runtime and a block executor.
+/// Takes a runtime and a block executor. Only `no_std` builds export `validate_block`.
 ///
 /// # Example
 ///
@@ -105,16 +103,20 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 /// # fn main() {}
 /// ```
 ///
-/// With the `experimental-spec-msg` feature, `ConsumptionRecordSource = <type>` sets the
-/// source of the speculative-messaging consumption records that `validate_block` turns into
-/// `Requires`. It defaults to `()`, which records nothing and rejects V3 PoVs. The feature is
-/// unstable and may change without deprecation.
+/// With `experimental-spec-msg`, pass `ConsumptionRecordSource = <type>` to select the records
+/// that `validate_block` turns into `Requires`. This also implements
+/// `RegisteredConsumptionSource` for the runtime in both `std` and `no_std` builds. Omitting
+/// the argument generates no such implementation and uses `()` for validation, which records
+/// nothing and rejects V3 PoVs. The feature is experimental and may change without
+/// deprecation.
 ///
 /// Before emitting either signal, deploy validators that decode `Provides` and `Requires` and
 /// a relay runtime that checks `Requires`. Before emitting SPMS digests, upgrade collators to
 /// append `Provides`. Before enabling consumption, upgrade parachain nodes to recover V3 PoVs
 /// and collators to include the required lifts in them.
 pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
+#[cfg(feature = "experimental-spec-msg")]
+pub use cumulus_primitives_spec_messaging::RegisteredConsumptionSource;
 pub use relay_state_snapshot::{MessagingStateSnapshot, RelayChainStateProof};
 pub use unincluded_segment::{Ancestor, UsedBandwidth};
 pub use weights::WeightInfo;

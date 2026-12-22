@@ -55,8 +55,8 @@ pub use streams_root::{
 	TreeError, TreeRootEntry,
 };
 
-/// How `parachain-system` reads a block's consumption record without depending on the messaging
-/// pallet. `()` records nothing and rejects V3 PoVs.
+/// Experimental: how `parachain-system` reads a block's consumption record without depending on
+/// the messaging pallet. `()` records nothing and rejects V3 PoVs.
 pub trait ProvideConsumptionRecord {
 	/// Whether the parachain accepts V3 PoVs carrying speculative-messaging lifts.
 	/// If a candidate records consumption, its collator must supply matching lifts in a V3 PoV.
@@ -75,6 +75,21 @@ impl ProvideConsumptionRecord for () {
 	fn consumption_record() -> ConsumptionRecord {
 		ConsumptionRecord::default()
 	}
+}
+
+/// Experimental: the source a runtime passes to `register_validate_block!`, which implements this
+/// trait for it.
+///
+/// A pallet that consumes messages requires it, so a runtime that omits the source fails to
+/// compile instead of validating consumption without `Requires`.
+#[diagnostic::on_unimplemented(
+	message = "`{Self}` passes no `ConsumptionRecordSource` to `register_validate_block!`",
+	note = "set `ConsumptionRecordSource` in `register_validate_block!` and enable the \
+	`experimental-spec-msg` feature of `cumulus-pallet-parachain-system`"
+)]
+pub trait RegisteredConsumptionSource {
+	/// The source `validate_block` reads.
+	type Source: ProvideConsumptionRecord;
 }
 
 /// The hash function for all of speculative messaging: leaves, MMR merges, stream and
