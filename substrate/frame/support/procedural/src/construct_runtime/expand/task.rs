@@ -141,10 +141,10 @@ pub fn expand_outer_task(
 			}
 
 			fn iter() -> Self::Enumeration {
-				let mut all_tasks = Vec::new();
+				let mut all_tasks = #scrate::__private::Vec::new();
 				#(
 					#cfg_attrs
-					all_tasks.extend(<#task_types>::iter().map(RuntimeTask::from).collect::<Vec<_>>());
+					all_tasks.extend(<#task_types>::iter().map(RuntimeTask::from).collect::<#scrate::__private::Vec<_>>());
 				)*
 				all_tasks.into_iter()
 			}
