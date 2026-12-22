@@ -1,0 +1,9 @@
+title: 'parachain-system: mark Config::ConsumptionRecordSource as experimental'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `Config::ConsumptionRecordSource` is experimental and may change without deprecation.
+    Runtimes that do not use speculative messaging still set it to `()`.
+crates:
+- name: cumulus-pallet-parachain-system
+  bump: patch
