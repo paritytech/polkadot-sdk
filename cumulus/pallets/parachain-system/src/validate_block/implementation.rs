@@ -183,12 +183,8 @@ where
 	verify_blocks_form_chain::<B>(&blocks, &parent_header);
 
 	// Executing each block below checks its header digest against the one the runtime deposits.
-	let provides = if cfg!(feature = "experimental-spec-msg") {
-		bundle_provides(blocks.iter().map(|block| block.header().digest()))
-			.unwrap_or_else(|error| panic!("{error}"))
-	} else {
-		None
-	};
+	let provides = bundle_provides(blocks.iter().map(|block| block.header().digest()))
+		.unwrap_or_else(|error| panic!("{error}"));
 
 	let mut processed_downward_messages = 0;
 	let mut upward_messages = BoundedVec::default();

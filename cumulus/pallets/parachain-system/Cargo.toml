@@ -155,7 +155,7 @@ try-runtime = [
 transaction-index = []
 
 # Unstable speculative-messaging support: the `ConsumptionRecordSource` key of
-# `register_validate_block!` and the `Provides` signal from SPMS header digests.
+# `register_validate_block!`.
 experimental-spec-msg = [
 	"cumulus-pallet-parachain-system-proc-macro/experimental-spec-msg",
 ]
