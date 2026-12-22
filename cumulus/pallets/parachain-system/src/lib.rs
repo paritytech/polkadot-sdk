@@ -104,10 +104,8 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 /// ```
 ///
 /// With `experimental-spec-msg`, pass `ConsumptionRecordSource = <type>` to select the records
-/// that `validate_block` turns into `Requires`. This also implements
-/// `RegisteredConsumptionSource` for the runtime in both `std` and `no_std` builds. Omitting
-/// the argument generates no such implementation and uses `()` for validation, which records
-/// nothing and rejects V3 PoVs. The feature is experimental and may change without
+/// that `validate_block` turns into `Requires`. The source defaults to `()`, which records
+/// nothing and rejects V3 PoVs. This argument is experimental and may change without
 /// deprecation.
 ///
 /// Before emitting either signal, deploy validators that decode `Provides` and `Requires` and
@@ -115,8 +113,6 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 /// append `Provides`. Before enabling consumption, upgrade parachain nodes to recover V3 PoVs
 /// and collators to include the required lifts in them.
 pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
-#[cfg(feature = "experimental-spec-msg")]
-pub use cumulus_primitives_spec_messaging::RegisteredConsumptionSource;
 pub use relay_state_snapshot::{MessagingStateSnapshot, RelayChainStateProof};
 pub use unincluded_segment::{Ancestor, UsedBandwidth};
 pub use weights::WeightInfo;

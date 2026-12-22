@@ -116,20 +116,12 @@ pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::To
 		Err(e) => return e.into_compile_error().into(),
 	};
 
-	// Emitted in `std` builds too: a pallet's bound on it is checked there as well.
-	let registration = consumption_record_source.as_ref().map(|source| {
-		quote::quote! {
-			impl #crate_::RegisteredConsumptionSource for #runtime {
-				type Source = #source;
-			}
-		}
-	});
 	let consumption_record_source = match consumption_record_source {
 		Some(source) => quote::quote!(#source),
 		None => quote::quote!(()),
 	};
 
-	let validate_block = if cfg!(not(feature = "std")) {
+	if cfg!(not(feature = "std")) {
 		quote::quote! {
 			#[doc(hidden)]
 			mod parachain_validate_block {
@@ -168,9 +160,8 @@ pub fn register_validate_block(input: proc_macro::TokenStream) -> proc_macro::To
 		}
 	} else {
 		quote::quote!()
-	};
-
-	quote::quote!(#registration #validate_block).into()
+	}
+	.into()
 }
 
 #[cfg(test)]
