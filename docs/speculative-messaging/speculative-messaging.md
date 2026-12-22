@@ -248,9 +248,9 @@ accepts.
 - Each `Data` leaf holds one SCALE-encoded `VersionedXcm<()>`. A encodes it with its
   `SafeXcmVersion` until XCM version discovery, over a return route from B to A, finds B's
   supported version.
-- B executes the queued XCM in order with origin `(1, Parachain(A))`. B does not parse the XCM
-  when admitting the inherent, so malformed XCM is consumed and handled at execution.
-- XCM order holds across all of A's domain 0 lanes, because B consumes them in `num` order into
+- B queues the XCM in order and executes it with origin `(1, Parachain(A))`. B does not parse the
+  XCM when admitting the inherent, so malformed XCM is consumed and handled at execution.
+- Queue order holds across all of A's domain 0 lanes, because B consumes them in `num` order into
   one queue. A forced close loses only the unconsumed tail.
 - To move to a new lane, A's governance calls `open()` on it and B's governance accepts it, in
   either order. B consumes the new lane once the old one is Closed.
