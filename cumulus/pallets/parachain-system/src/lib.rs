@@ -42,7 +42,6 @@ use cumulus_primitives_core::{
 use cumulus_primitives_parachain_inherent::{
 	v0, HashedMessage, MessageQueueChain, ParachainInherentData,
 };
-use cumulus_primitives_spec_messaging::ProvideConsumptionRecord;
 use frame_support::{
 	dispatch::{DispatchClass, DispatchResult},
 	ensure,
@@ -90,7 +89,7 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 ///
 /// Does *nothing* when `std` feature is enabled.
 ///
-/// Expects as parameters the runtime, a block executor and an inherent checker.
+/// Expects as parameters the runtime and a block executor.
 ///
 /// # Example
 ///
@@ -100,12 +99,36 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 ///
 ///     cumulus_pallet_parachain_system::register_validate_block! {
 ///         Runtime = Runtime,
-///         BlockExecutor = Executive,
+///         BlockExecutor = BlockExecutor,
 ///     }
 ///
 /// # fn main() {}
 /// ```
+///
+/// This macro uses `()` as the consumption source and rejects V3 PoVs. A runtime that consumes
+/// speculative messages must use `register_validate_block_with_spec_msg!` instead.
 pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
+
+/// Experimental registration of `validate_block` for runtimes that consume speculative
+/// messages.
+///
+/// Enable `experimental-spec-msg` and pass the source of the records used to build `Requires`.
+/// This macro may change without deprecation.
+///
+/// ```ignore
+/// cumulus_pallet_parachain_system::register_validate_block_with_spec_msg! {
+///     Runtime = Runtime,
+///     BlockExecutor = cumulus_pallet_aura_ext::BlockExecutor::<Runtime, Executive>,
+///     ConsumptionRecordSource = SpecMessaging,
+/// }
+/// ```
+///
+/// Before emitting either signal, deploy validators that decode `Provides` and `Requires` and
+/// a relay runtime that checks `Requires`. Before emitting SPMS digests, upgrade collators to
+/// append `Provides`. Before enabling consumption, upgrade parachain nodes to recover V3 PoVs
+/// and collators to include the required lifts in them.
+#[cfg(feature = "experimental-spec-msg")]
+pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block_with_spec_msg;
 pub use relay_state_snapshot::{MessagingStateSnapshot, RelayChainStateProof};
 pub use unincluded_segment::{Ancestor, UsedBandwidth};
 pub use weights::WeightInfo;
@@ -330,15 +353,6 @@ pub mod pallet {
 		///
 		/// The `RelayParentOffset` config continues to define the header chain length.
 		type SchedulingSignatureVerifier: cumulus_primitives_core::VerifySchedulingSignature;
-
-		/// Source of the speculative-messaging consumption records `validate_block` turns into
-		/// `Requires`. `()` if the chain does not participate.
-		///
-		/// Before emitting either signal, deploy validators that decode `Provides` and `Requires`
-		/// and a relay runtime that checks `Requires`. Before emitting SPMS digests, upgrade
-		/// collators to append `Provides`. Before enabling consumption, upgrade parachain nodes to
-		/// recover V3 PoVs and collators to include the required lifts in them.
-		type ConsumptionRecordSource: ProvideConsumptionRecord;
 	}
 
 	#[pallet::hooks]

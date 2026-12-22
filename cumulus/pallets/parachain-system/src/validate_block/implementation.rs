@@ -77,7 +77,12 @@ environmental::environmental!(recorder: trait ProofSizeProvider);
 /// ensuring that the final storage root matches the storage root in the header of the block. In the
 /// end we return back the [`ValidationResult`] with all the required information for the validator.
 #[doc(hidden)]
-pub fn validate_block<B: BlockT, E: ExecuteBlock<B>, PSC: crate::Config>(
+pub fn validate_block<
+	B: BlockT,
+	E: ExecuteBlock<B>,
+	PSC: crate::Config,
+	CRS: ProvideConsumptionRecord,
+>(
 	MemoryOptimizedValidationParams {
 		block_data,
 		parent_head: parachain_head,
@@ -171,7 +176,7 @@ where
 
 	let (blocks, proof, lifts) = block_data.into_inner();
 	assert!(
-		lifts.is_none() || PSC::ConsumptionRecordSource::ENABLED,
+		lifts.is_none() || CRS::ENABLED,
 		"ParachainBlockData::V3 requires speculative messaging to be enabled"
 	);
 
@@ -333,8 +338,7 @@ where
 					);
 				hrmp_watermark = crate::HrmpWatermark::<PSC>::get();
 
-				consumption_records
-					.push(<PSC as crate::Config>::ConsumptionRecordSource::consumption_record());
+				consumption_records.push(CRS::consumption_record());
 
 				if block_index + 1 == num_blocks {
 					head_data = Some(
