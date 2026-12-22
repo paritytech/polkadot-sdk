@@ -113,14 +113,26 @@ pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
 /// messages.
 ///
 /// Enable `experimental-spec-msg` and pass the source of the records used to build `Requires`.
-/// This macro may change without deprecation.
+/// This macro implements `RegisteredConsumptionSource` for the runtime. It may change without
+/// deprecation.
 ///
-/// ```ignore
+/// ```
+/// # use cumulus_primitives_spec_messaging::{ConsumptionRecord, ProvideConsumptionRecord};
+/// # struct Runtime;
+/// # struct BlockExecutor;
+/// # struct SpecMessaging;
+/// # impl ProvideConsumptionRecord for SpecMessaging {
+/// #     const ENABLED: bool = true;
+/// #     fn consumption_record() -> ConsumptionRecord { Default::default() }
+/// # }
 /// cumulus_pallet_parachain_system::register_validate_block_with_spec_msg! {
 ///     Runtime = Runtime,
-///     BlockExecutor = cumulus_pallet_aura_ext::BlockExecutor::<Runtime, Executive>,
+///     BlockExecutor = BlockExecutor,
 ///     ConsumptionRecordSource = SpecMessaging,
 /// }
+/// # use cumulus_pallet_parachain_system::RegisteredConsumptionSource;
+/// # fn registered<T: RegisteredConsumptionSource<Source = SpecMessaging>>() {}
+/// # fn main() { registered::<Runtime>() }
 /// ```
 ///
 /// Before emitting either signal, deploy validators that decode `Provides` and `Requires` and
@@ -129,6 +141,8 @@ pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block;
 /// and collators to include the required lifts in them.
 #[cfg(feature = "experimental-spec-msg")]
 pub use cumulus_pallet_parachain_system_proc_macro::register_validate_block_with_spec_msg;
+#[cfg(feature = "experimental-spec-msg")]
+pub use cumulus_primitives_spec_messaging::RegisteredConsumptionSource;
 pub use relay_state_snapshot::{MessagingStateSnapshot, RelayChainStateProof};
 pub use unincluded_segment::{Ancestor, UsedBandwidth};
 pub use weights::WeightInfo;

@@ -134,7 +134,21 @@ fn register<const WITH_SPEC_MSG: bool>(input: proc_macro::TokenStream) -> proc_m
 		Err(e) => return e.into_compile_error().into(),
 	};
 
-	if cfg!(not(feature = "std")) {
+	// `std` builds need the registration too: pallets require it in their `Config`.
+	let (registration, consumption_record_source) = if WITH_SPEC_MSG {
+		(
+			quote::quote! {
+				impl #crate_::RegisteredConsumptionSource for #runtime {
+					type Source = #consumption_record_source;
+				}
+			},
+			quote::quote!(<#runtime as #crate_::RegisteredConsumptionSource>::Source),
+		)
+	} else {
+		(quote::quote!(), quote::quote!(#consumption_record_source))
+	};
+
+	let validate_block = if cfg!(not(feature = "std")) {
 		quote::quote! {
 			#[doc(hidden)]
 			mod parachain_validate_block {
@@ -173,8 +187,9 @@ fn register<const WITH_SPEC_MSG: bool>(input: proc_macro::TokenStream) -> proc_m
 		}
 	} else {
 		quote::quote!()
-	}
-	.into()
+	};
+
+	quote::quote!(#registration #validate_block).into()
 }
 
 #[cfg(test)]

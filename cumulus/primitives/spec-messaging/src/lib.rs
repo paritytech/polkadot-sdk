@@ -77,6 +77,21 @@ impl ProvideConsumptionRecord for () {
 	}
 }
 
+/// Experimental: the consumption source that `validate_block` reads for this runtime.
+///
+/// `register_validate_block_with_spec_msg!` implements it. A pallet that consumes messages must
+/// require it in its `Config` with `Source = Pallet<Self>`, so that a runtime cannot consume
+/// without emitting `Requires`.
+#[diagnostic::on_unimplemented(
+	message = "`{Self}` has no registered consumption source",
+	note = "enable `experimental-spec-msg` on `cumulus-pallet-parachain-system` and use \
+	`register_validate_block_with_spec_msg!` instead of `register_validate_block!`"
+)]
+pub trait RegisteredConsumptionSource {
+	/// The source of the records used to build `Requires`.
+	type Source: ProvideConsumptionRecord;
+}
+
 /// The hash function for all of speculative messaging: leaves, MMR merges, stream and
 /// commitment-tree roots. A protocol constant. Changing it is a consensus break, so nothing here
 /// is generic over it.

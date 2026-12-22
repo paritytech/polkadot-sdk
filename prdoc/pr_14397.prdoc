@@ -7,8 +7,10 @@ doc:
 
     To consume speculative messages, enable `experimental-spec-msg` on
     `cumulus-pallet-parachain-system` and use `register_validate_block_with_spec_msg!`
-    with an explicit `ConsumptionRecordSource`. The new macro and the `ProvideConsumptionRecord`
-    trait are experimental and may change without deprecation. Both macros still derive
+    with an explicit `ConsumptionRecordSource`. The macro implements
+    `RegisteredConsumptionSource` for the runtime, which a consuming pallet can require in its
+    `Config`. The new macro and the `ProvideConsumptionRecord` and `RegisteredConsumptionSource`
+    traits are experimental and may change without deprecation. Both macros still derive
     `Provides` from SPMS digests.
 crates:
 - name: cumulus-pallet-parachain-system
@@ -16,7 +18,7 @@ crates:
 - name: cumulus-pallet-parachain-system-proc-macro
   bump: minor
 - name: cumulus-primitives-spec-messaging
-  bump: patch
+  bump: minor
 - name: cumulus-pallet-aura-ext
   bump: patch
 - name: cumulus-pallet-xcmp-queue
