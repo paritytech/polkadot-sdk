@@ -60,7 +60,7 @@ Unless noted otherwise, integers use SCALE little-endian encoding.
 | `0x03` | Bagging step | `0x03 ‖ acc ‖ peak` | Folds MMR peaks into a single root. |
 | `0x04` | `MmrRoot` | `0x04 ‖ leaf_count (u64) ‖ bag(peaks)` | Includes `leaf_count` because peak hashes do not encode height and could otherwise collide across different counts. |
 | `0x05` | Trie leaf | `0x05 ‖ stream_key ‖ MmrRoot` | Binds a stream's `MmrRoot` to its 8-byte key. |
-| `0x06` | Trie inner node | `0x06 ‖ split_bit (u8) ‖ left ‖ right` | Binds the split bit so siblings cannot be shifted to a different trie depth. |
+| `0x06` | Trie inner node | `0x06 ‖ split_bit (u8) ‖ left ‖ right` | `split_bit` is the key bit that selects left or right. Hashing it stops one root from committing two `MmrRoot`s for the same stream. |
 
 Peak bagging `bag(peaks)`
 - No peaks: 32 zero bytes (`[0u8; 32]`).
@@ -96,7 +96,9 @@ chains. A chain cannot open a channel to itself.
   frontier from an untrusted source is only valid if `leaf_count <= 2^48` and
   `peaks.len() == popcount(leaf_count)`.
 - `StreamsRoot` is a binary Patricia trie mapping every active 8-byte stream key to its `MmrRoot`.
-  This includes every stream the chain has ever written to.
+  This includes every stream the chain has ever written to. An inner node splits its keys at
+  `split_bit`, the first bit where they differ. Bit 0 is the most significant. Keys with a 0 at
+  `split_bit` go left and the others go right.
 - `StreamProof` is a path from a leaf up to the root made of `(split_bit, sibling)` pairs. Verifiers
   must reject any proof where the `split_bit` values are not strictly decreasing.
 - A block that writes to at least one stream puts exactly one
