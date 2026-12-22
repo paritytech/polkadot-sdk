@@ -89,7 +89,7 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 ///
 /// Does *nothing* when `std` feature is enabled.
 ///
-/// Expects as parameters the runtime, a block executor and an inherent checker.
+/// Expects as parameters the runtime and a block executor.
 ///
 /// # Example
 ///
@@ -99,7 +99,7 @@ pub use consensus_hook::{ConsensusHook, ExpectParentIncluded};
 ///
 ///     cumulus_pallet_parachain_system::register_validate_block! {
 ///         Runtime = Runtime,
-///         BlockExecutor = Executive,
+///         BlockExecutor = BlockExecutor,
 ///     }
 ///
 /// # fn main() {}
