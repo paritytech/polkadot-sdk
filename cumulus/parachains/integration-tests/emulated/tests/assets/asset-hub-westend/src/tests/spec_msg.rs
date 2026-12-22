@@ -37,7 +37,7 @@ fn xcm_channel_open(to: u32) -> bool {
 	.is_some_and(|state| state.want_open && state.register.is_some())
 }
 
-/// Wait for the opening register before diverting new XCM from HRMP.
+/// Wait until the lane can send.
 fn open_xcm_channel_a_to_b(num: u16) {
 	let root = || penpal_runtime::RuntimeOrigin::root();
 	PenpalB::execute_with(|| {

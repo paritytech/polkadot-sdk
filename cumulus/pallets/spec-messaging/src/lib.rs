@@ -448,6 +448,9 @@ pub mod pallet {
 
 		/// Open a fresh outbound lane to `recipient`, closing our previous lane in `domain` if
 		/// still open from our side.
+		///
+		/// Open the lane only after the receiver accepts it. New XCM leaves HRMP at once, but fails
+		/// until we apply the receiver's first register.
 		#[pallet::call_index(1)]
 		#[pallet::weight(
 			T::WeightInfo::open_channel().saturating_add(commit_weight::<T>(1, 0))
@@ -478,7 +481,7 @@ pub mod pallet {
 		/// Accept a fresh inbound lane from `sender` with an encoded-leaf limit of
 		/// `max_message_size`.
 		///
-		/// Accept the lane number the sender opened. A lane it never opens stays the oldest and
+		/// Accept the lane number the sender will open. A lane it never opens stays the oldest and
 		/// blocks its later lanes until `force_close_inbound`.
 		#[pallet::call_index(2)]
 		#[pallet::weight(
