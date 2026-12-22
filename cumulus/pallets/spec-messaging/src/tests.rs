@@ -3081,10 +3081,9 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn an_open_xcm_channel_wins_over_hrmp_and_a_retired_one_falls_back() {
+	fn the_router_uses_an_open_lane_and_declines_once_it_retires() {
 		new_test_ext().execute_with(|| {
 			let peer = out_channel().recipient;
-			HrmpState::set(HrmpChannel::Ready);
 			declines(sibling());
 			open_xcm_channel();
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));

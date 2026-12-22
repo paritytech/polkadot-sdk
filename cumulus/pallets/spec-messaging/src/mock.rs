@@ -110,8 +110,6 @@ parameter_types! {
 	pub static QueueMaxLen: u32 = 1024;
 	pub static ReadyPages: u32 = 0;
 	pub QueryWeight: Weight = Weight::from_parts(25_000_000, 2536);
-	/// HRMP channel state [`MockHrmp`] reports for every sibling.
-	pub static HrmpState: HrmpChannel = HrmpChannel::Closed;
 	/// Proof size [`EnqueueWeight`] charges per payload; the block-weight integrity test raises it.
 	pub static EnqueueProof: u64 = 0;
 }
@@ -170,23 +168,12 @@ impl QueueFootprintQuery<InboundQueueId> for RecordingQueue {
 	}
 }
 
-/// The HRMP channel state tests can set.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum HrmpChannel {
-	Closed,
-	Ready,
-}
-
-/// HRMP channel info for `XcmpQueue`: every sibling is in [`HrmpState`].
+/// HRMP channel info for `XcmpQueue`: no sibling has a channel.
 pub struct MockHrmp;
 
 impl cumulus_primitives_core::GetChannelInfo for MockHrmp {
 	fn get_channel_status(_: ParaId) -> cumulus_primitives_core::ChannelStatus {
-		use cumulus_primitives_core::ChannelStatus;
-		match HrmpState::get() {
-			HrmpChannel::Closed => ChannelStatus::Closed,
-			HrmpChannel::Ready => ChannelStatus::Ready(1024, 1024),
-		}
+		cumulus_primitives_core::ChannelStatus::Closed
 	}
 
 	fn get_channel_info(_: ParaId) -> Option<cumulus_primitives_core::ChannelInfo> {

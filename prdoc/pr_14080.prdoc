@@ -23,7 +23,9 @@ doc:
     Only `SpecMsgRouter` sends XCM on the single-use lanes in domain 0.
     Opening a higher lane closes the predecessor. The receiver can accept the new lane early and
     starts consuming it once every earlier lane is closed and the shared queue has room.
-    Accept only a lane number the sender opened, and force-close any lower lane it never used:
+    The receiver accepts a lane first, then the sender opens it. Opening moves new XCM off HRMP at
+    once, and that XCM fails until the sender applies the receiver's first register.
+    Accept only the lane number the sender will open, and force-close any lower lane it never used:
     the oldest lane blocks every later one.
     The receiver chooses each lane's message size on acceptance and can raise it in place; lowering
     it needs a new lane.
@@ -46,8 +48,8 @@ doc:
     The delivery fee is the base fee plus the byte fee. It rises by 5% for each message in flight
     past half of `MaxInFlight` and falls as ACKs arrive. Only sends from hooks, such as XCM the
     message queue forwards, can use the last quarter of `MaxInFlight`.
-    Opening the lane moves new XCM off HRMP, which can stay open. To close HRMP, first drain both
-    the sender and relay HRMP queues.
+    HRMP can stay open. To close it, first drain both the sender and relay HRMP queues. On Asset
+    Hub Westend, keep HRMP to Bridge Hub open: bridge exports still use `XcmpQueue` directly.
 
     Handle `AggregateMessageOrigin::SpecMsg(InboundQueueId)` in exhaustive matches on Cumulus and
     bridge-hub queue origins. All inbound lanes from a sender in one domain share a queue and
@@ -58,8 +60,8 @@ doc:
     Accepting a lane creates state without a deposit. Open or accept a lane only after the relay
     runtime checks the receiver's `Requires` against the sender's `Provides`.
 
-    For sibling XCM benchmarks, use the pallet as the `ToParachainDeliveryHelper` setup type,
-    the router's `Price` as `PriceForDelivery`, and a destination with HRMP closed.
+    For sibling XCM benchmarks, use the pallet as the `ToParachainDeliveryHelper` setup type
+    and the router's `Price` as `PriceForDelivery`.
     Emulated chains can inspect block writes after pallet finalization through
     `AdditionalInherentCode::on_finalize_block`.
 
