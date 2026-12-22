@@ -507,9 +507,9 @@ penalizing the peer, even if check 5 also fails.
 6. **Resubmissions:** When resubmitting an unaccumulated block in a new work package, keep the block
    and pick a `TargetRoot` at the new anchor. Keep any existing lifts that already end at that
    `TargetRoot`. For any lift that's missing or doesn't match, send zero-payload lift requests
-   (`Range { start: end.leaf_count, max_bytes: 0, .. }`) before the normal fetches.
-   If lifts are still missing, or the block's anchor or lookup anchor can't be proved anymore, drop
-   the block and everything built on it.
+   (`Range { start: end.leaf_count, max_bytes: 0, .. }`). If lifts are still missing, or the
+   block's anchor or lookup anchor can't be proved anymore, drop the block and everything built on
+   it.
 
 
 ### Failure Matrix
