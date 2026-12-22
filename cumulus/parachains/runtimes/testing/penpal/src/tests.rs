@@ -208,7 +208,8 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 	use xcm_runtime_apis::fees::Error;
 
 	let max_in_flight: u32 = <Runtime as Config>::MaxInFlight::get();
-	for sent in [1, max_in_flight] {
+	let signed_window = max_in_flight - max_in_flight / 4;
+	for sent in [1, signed_window] {
 		new_test_ext().execute_with(|| {
 			open_spec_msg_channel();
 			let (_, fee) = send_xcm::<XcmRouter>(sibling(), xcm()).expect("open lane has credit");
@@ -216,7 +217,7 @@ fn delivery_fee_quotes_at_finalized_blocks_respect_lane_credit() {
 				assert_ok!(send_xcm::<XcmRouter>(sibling(), xcm()));
 			}
 			let quote = finalized_delivery_fee();
-			if sent == max_in_flight {
+			if sent == signed_window {
 				assert_eq!(quote, Err(Error::Unroutable));
 			} else {
 				assert_eq!(quote, Ok(fee.into()));
@@ -575,7 +576,10 @@ fn a_send_flood_stops_at_the_in_flight_window_in_order() {
 	new_test_ext().execute_with(|| {
 		open_spec_msg_channel();
 		frame_system::Pallet::<Runtime>::note_finished_initialize();
-		let window: u32 = <Runtime as cumulus_pallet_spec_messaging::Config>::MaxInFlight::get();
+		let max_in_flight: u32 =
+			<Runtime as cumulus_pallet_spec_messaging::Config>::MaxInFlight::get();
+		// Hooks keep the last quarter.
+		let window = max_in_flight - max_in_flight / 4;
 		let topic = |n: u8| Xcm::<()>(vec![ClearOrigin, SetTopic([n; 32])]);
 		let mut sent = Vec::new();
 		for n in 0..200u8 {

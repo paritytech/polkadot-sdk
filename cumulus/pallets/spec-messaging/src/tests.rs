@@ -2542,6 +2542,8 @@ mod xcm_layer {
 		},
 		VersionedLocation, VersionedXcm,
 	};
+	use polkadot_runtime_parachains::FeeTracker;
+	use sp_runtime::FixedU128;
 	use xcm_builder::InspectMessageQueues;
 
 	fn sibling() -> Location {
@@ -2559,6 +2561,11 @@ mod xcm_layer {
 	/// The outbound XCM channel to the peer, open with credit.
 	fn open_xcm_channel() {
 		opened(SpecMessaging::outbound_xcm_lane(out_channel().recipient), 1024);
+	}
+
+	/// What sends outside hooks may use of the window.
+	fn signed_window() -> u32 {
+		MaxInFlight::get() - MaxInFlight::get() / 4
 	}
 
 	/// The newest lane has state but cannot send, so the router refuses.
@@ -2986,7 +2993,7 @@ mod xcm_layer {
 			for dry_run in [false, true] {
 				new_test_ext().execute_with(|| {
 					open_xcm_channel();
-					for _ in remaining..MaxInFlight::get() {
+					for _ in remaining..signed_window() {
 						assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 					}
 					let n = System::block_number();
@@ -3020,7 +3027,7 @@ mod xcm_layer {
 	fn a_runtime_api_call_can_send_on_a_finished_block() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
-			for _ in 2..MaxInFlight::get() {
+			for _ in 2..signed_window() {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
 			SpecMessaging::on_finalize(System::block_number());
@@ -3098,19 +3105,50 @@ mod xcm_layer {
 	}
 
 	#[test]
-	fn the_delivery_fee_stays_at_the_base_while_the_window_fills() {
+	fn the_delivery_fee_rises_past_half_the_window_and_falls_with_acks() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();
-			let price = || {
-				let (mut d, mut m) = (Some(sibling()), Some(xcm()));
-				Router::validate(&mut d, &mut m).unwrap().1
-			};
+			let price = || Router::validate(&mut Some(sibling()), &mut Some(xcm())).unwrap().1;
+			let factor = || SpecMessaging::get_fee_factor(out_channel().recipient);
 			let base = price();
-			assert!(!base.is_none());
-			for _ in 1..MaxInFlight::get() {
+			for _ in 0..MaxInFlight::get() / 2 {
+				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+				assert_eq!((factor(), price()), (FixedU128::from_u32(1), base.clone()));
+			}
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_eq!(factor(), FixedU128::from_rational(105, 100));
+			assert_ne!(price(), base);
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_eq!(factor(), FixedU128::from_rational(11025, 10000));
+
+			OutChannels::<Test>::mutate(xcm_out(), |state| {
+				let applied = state.as_mut().unwrap().register.as_mut().unwrap();
+				applied.register.up_to = MessagePosition(2);
+			});
+			assert_eq!((factor(), price()), (FixedU128::from_u32(1), base));
+		});
+	}
+
+	#[test]
+	fn only_hooks_can_use_the_last_quarter_of_the_window() {
+		new_test_ext().execute_with(|| {
+			let full = Err(SendError::Transport("spec-msg XCM channel has no capacity"));
+			open_xcm_channel();
+			System::note_finished_initialize();
+			for _ in 1..signed_window() {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
-			assert_eq!(price(), base);
+			let (late, _) = Router::validate(&mut Some(sibling()), &mut Some(xcm())).unwrap();
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_eq!(send_xcm::<Router>(sibling(), xcm()), full);
+			assert!(Router::deliver(late).is_err());
+
+			// `on_idle`, where the message queue forwards XCM.
+			System::note_finished_extrinsics();
+			for _ in signed_window()..MaxInFlight::get() {
+				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			}
+			assert_eq!(send_xcm::<Router>(sibling(), xcm()), full);
 		});
 	}
 

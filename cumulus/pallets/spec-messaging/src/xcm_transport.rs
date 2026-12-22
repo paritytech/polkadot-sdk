@@ -35,7 +35,7 @@ use frame_system::Phase;
 use polkadot_parachain_primitives::primitives::Id as ParaId;
 use polkadot_runtime_common::xcm_sender::PriceForMessageDelivery;
 use polkadot_runtime_parachains::FeeTracker;
-use sp_runtime::{traits::Convert, FixedU128};
+use sp_runtime::{traits::Convert, FixedU128, SaturatedConversion, Saturating};
 use xcm::{latest::prelude::*, VersionedLocation, VersionedXcm, WrapVersion, MAX_XCM_DECODE_DEPTH};
 use xcm_builder::InspectMessageQueues;
 
@@ -106,7 +106,7 @@ impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crat
 ///   can execute out of order.
 /// - An open channel without capacity is a hard [`SendError::Transport`]: falling through would
 ///   lose the XCM in `XcmpQueue`.
-/// - `Price` is usually `ExponentialPrice` over [`Pallet`], which charges the base and byte fees.
+/// - `Price` is usually `ExponentialPrice` over [`Pallet`], which charges more as the lane fills.
 /// - Each delivery charges its weight to the block. A send during an extrinsic returns
 ///   [`SendError::Transport`] if it would exceed the normal-class or total block weight limit. A
 ///   hook's send, such as XCM the message queue executes, goes to the mandatory class with no room
@@ -231,12 +231,17 @@ pub fn delivery_weight<T: Config>(channel: OutChannelId, len: u32) -> Weight {
 	Pallet::<T>::send_weight(channel, len).saturating_add(T::WeightInfo::outbound_xcm_lane())
 }
 
-/// The price stays at the base and byte fees: `MaxInFlight` credit bounds a channel instead.
+/// All users share a lane's window, so each message in flight past half of it raises the price.
+/// ACKs lower it again.
 impl<T: Config> FeeTracker for Pallet<T> {
 	type Id = ParaId;
 
-	fn get_fee_factor(_: ParaId) -> FixedU128 {
-		Self::MIN_FEE_FACTOR
+	fn get_fee_factor(peer: ParaId) -> FixedU128 {
+		let lane = Self::outbound_xcm_lane(peer);
+		let Some(state) = OutChannels::<T>::get(lane) else { return Self::MIN_FEE_FACTOR };
+		let excess =
+			Self::in_flight(lane, &state).saturating_sub(u64::from(T::MaxInFlight::get() / 2));
+		Self::EXPONENTIAL_FEE_BASE.saturating_pow(excess.saturated_into::<u32>() as usize)
 	}
 
 	fn set_fee_factor(_: ParaId, _: FixedU128) {}
