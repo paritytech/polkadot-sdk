@@ -331,6 +331,8 @@ pub mod pallet {
 		/// The `RelayParentOffset` config continues to define the header chain length.
 		type SchedulingSignatureVerifier: cumulus_primitives_core::VerifySchedulingSignature;
 
+		/// This associated type is experimental and may change without deprecation.
+		///
 		/// Source of the speculative-messaging consumption records `validate_block` turns into
 		/// `Requires`. `()` if the chain does not participate.
 		///
