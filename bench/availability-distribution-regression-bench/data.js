@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797892348688,
+  "lastUpdate": 1797907702370,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "322c8756f9396e496606ec40bfb6dfeda8bdd985",
-          "message": "Beefy: Make the equivocation time slot more generic (#12542)\n\nThis PR:\n\n- Adjusts the offence time slot into a more generic slot\n- Adds the equivocation type to the offence slot for Beefy\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-06T20:14:17Z",
-          "tree_id": "e95a761d0d2a35b976240a3d3312b420ddccd7f1",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/322c8756f9396e496606ec40bfb6dfeda8bdd985"
-        },
-        "date": 1783378784250,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.14927403301333336,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.02383792078666667,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007640520279999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.00994360159999998,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "availability-distribution",
             "value": 0.007693797553333334,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "info@novami.cz",
+            "name": "Michal Novák",
+            "username": "novami"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "8f80940c00cef2c3b91de9e75228434ce3bc24e9",
+          "message": "frame-benchmarking: document the pov_mode benchmark attribute (#14087)\n\n# Description\n\nFixes #8620\n\nThe `#[benchmark]` attribute of `frame_benchmarking::v2` accepts\n`pov_mode`, but the macro docs only described `extra` and `skip_meta`.\nThis adds a `pov_mode` section: the syntax with per-key overrides, the\nthree modes (`MaxEncodedLen`, `Measured`, `Ignored`), what a key refers\nto, and the `--default-pov-mode` fallback.\n\n## Integration\n\nNo code changes, docs only.\n\n## Review Notes\n\nThe description follows the parser in `frame-support-procedural`\n(`benchmark.rs`) and the handling of keys in `frame-benchmarking-cli`\n(`parse_pov_modes`: a pallet name alone covers all of its storage items,\n`Pallet::Item` a single one). The remark that `Measured` can be off for\nthe real chain state comes from the discussion in the issue.",
+          "timestamp": "2026-12-22T01:11:47Z",
+          "tree_id": "174b7a2e78890fa6dda4c2035c0ac41226c36a7f",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/8f80940c00cef2c3b91de9e75228434ce3bc24e9"
+        },
+        "date": 1797907659095,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.1483579320133334,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007831877633333335,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.02413743274666667,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010029887959999973,
             "unit": "seconds"
           }
         ]
