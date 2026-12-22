@@ -1,0 +1,37 @@
+title: 'parachain-system: put the spec-msg consumption source behind `experimental-spec-msg`'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Removes `Config::ConsumptionRecordSource` from `cumulus_pallet_parachain_system`. Runtimes that set it to `()` must delete that line.
+    The source is now an optional `ConsumptionRecordSource` key of `register_validate_block!`, accepted only with the new `experimental-spec-msg` feature. It defaults to `()`.
+    Without the feature, `validate_block` also ignores SPMS header digests and never emits `Provides`.
+    The feature is unstable and may change without deprecation.
+crates:
+- name: cumulus-pallet-parachain-system
+  bump: major
+- name: cumulus-pallet-parachain-system-proc-macro
+  bump: minor
+- name: cumulus-pallet-aura-ext
+  bump: patch
+- name: cumulus-pallet-xcmp-queue
+  bump: patch
+- name: asset-hub-rococo-runtime
+  bump: patch
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: bridge-hub-rococo-runtime
+  bump: patch
+- name: bridge-hub-westend-runtime
+  bump: patch
+- name: collectives-westend-runtime
+  bump: patch
+- name: coretime-westend-runtime
+  bump: patch
+- name: glutton-westend-runtime
+  bump: patch
+- name: people-westend-runtime
+  bump: patch
+- name: penpal-runtime
+  bump: patch
+- name: yet-another-parachain-runtime
+  bump: patch
