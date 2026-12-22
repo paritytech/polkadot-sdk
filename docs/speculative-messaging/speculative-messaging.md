@@ -337,8 +337,9 @@ struct LossyRead {
 }
 ```
 
-- This is a Mandatory inherent and must be included at most once per block. It is omitted if there
-  is nothing to consume. Every `BTreeMap` must decode with strictly increasing keys.
+- The inherent's dispatch class is Mandatory. A block that consumes messages or registers carries it
+  exactly once, and any other block omits it. Every `BTreeMap` must decode with strictly increasing
+  keys.
 - An item is valid only if:
   - It is listed in `consumed_streams()` and is non-empty
   - It stays within `MaxTouchedStreams`, `MaxInboundMessagesPerItem`, `MaxQueueFootprint` and 32
