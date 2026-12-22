@@ -29,7 +29,7 @@ Throughout the document, A is the sending parachain and B is the receiving parac
 ┌─ Sender A ────────────────┐     ┌─ Parachain Service ───────┐     ┌─ Receiver B ──────────────┐
 │                           │     │                           │     │                           │
 │ Appends payloads to       │────▶│ Accumulates A's candidate │────▶│ Collator fetches messages │
-│ stream MMRs               │     │ and pushes StreamsRoot    │     │ from A's archive nodes    │
+│ stream MMRs               │     │ and pushes StreamsRoot    │     │ from A's serving nodes    │
 │                           │     │ into A's settlement ring  │     │                           │
 │ Emits StreamsRoot in      │     │                           │     │ Picks TargetRoot from A's │
 │ SPMS header digest        │     │                           │     │ ring and verifies fetches │
@@ -184,7 +184,7 @@ opened once and closed once, and a closed lane never reopens.
 - Once an end is done with a lane, it deletes its runtime state for it, except the MMR frontier of
   the stream it wrote. A is done once it has applied `Closed` or force-closed the lane. B is done
   once it has published `Closed`. The lane's stream keys stay in `StreamsRoot`, and a node that
-  seeds its archive after warp sync rebuilds `StreamsRoot` from every stream's frontier.
+  seeds its message store after warp sync rebuilds `StreamsRoot` from every stream's frontier.
 
 Channel management calls require a runtime-configured privileged origin:
 
@@ -291,9 +291,9 @@ struct Interval {
 - `outbound_messages()` returns every stream written during the block in key order, with payloads in
   position order.
 - `outbound_frontiers()` returns the frontier of every stream in the `StreamsRoot` trie after the
-  block's sends, in key order. A node without earlier state seeds its archive from it.
+  block's sends, in key order. A node without earlier state seeds its message store from it.
 - `outbound_up_to()` exposes the latest applied `up_to` for every outbound lane A is not done with,
-  so archive nodes can prune acknowledged payloads at finalized blocks while keeping the frontier
+  so serving nodes can prune acknowledged payloads at finalized blocks while keeping the frontier
   to serve proofs.
 
 ### Local Pallet Constants
@@ -461,18 +461,18 @@ If a request fails or times out, the requester queries another peer. Failing onl
 equality check ends the request without penalizing the peer, since check 4 already proves
 authenticity under `under`.
 
-### Node Archiving
+### Message Retention
 
-- Serving nodes archive `outbound_messages()` for every imported block across all forks, verifying
+- Serving nodes store `outbound_messages()` for every imported block across all forks, verifying
   the recomputed `StreamsRoot` against the block's `SPMS` digest. Nodes serve verified blocks
   immediately without waiting for JAM accumulation.
-- A node that lacks earlier state (e.g., after warp sync) seeds its archive from
+- A node that lacks earlier state (e.g., after warp sync) seeds its message store from
   `outbound_frontiers()` at its latest finalized block. It then fetches the retained leaves below
   those frontiers from peer servers on its own chain, verifies them against its own digests, and
   responds with `OutsideHorizon` for them until caught up.
-- Archive nodes must retain:
+- Serving nodes must retain:
   - All roots in their chain's settlement ring at the latest finalized JAM block, plus all
-    `StreamsRoot`s for archived blocks above finalized height (and trie nodes needed to serve
+    `StreamsRoot`s for stored blocks above finalized height (and trie nodes needed to serve
     `tree_proof`s for each).
   - Every channel leaf at or above `outbound_up_to()` at the latest finalized block, and every
     channel leaf written above that block.
@@ -539,7 +539,7 @@ authenticity under `under`.
   fails the settlement check and is rebuilt, which costs latency.
 - **Dead receivers:** If B stops consuming permanently, messages remain undelivered and A's lane
   eventually stalls at `MaxInFlight`. A ends the lane with `force_close()`.
-- **Lost archives:** If all sender archive nodes lose unconsumed payloads, those messages are
+- **Lost payloads:** If all of A's serving nodes lose unconsumed payloads, those messages are
   unrecoverable. B force-closes the lane and both chains move to a new lane. The unconsumed tail is
   lost.
 - **Forced head resets:** `ParachainSetHead` preserves the settlement ring. If B accumulates
