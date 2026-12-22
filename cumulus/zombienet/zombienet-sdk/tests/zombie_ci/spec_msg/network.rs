@@ -251,7 +251,9 @@ pub(super) async fn spawn_network(
 	}
 	let config = network
 		.with_global_settings(|settings| {
-			let settings = settings.with_tear_down_on_failure(mode != NetworkMode::Restarts);
+			// The monitor takes a node a test restarts for a crashed one.
+			let restarts = matches!(mode, NetworkMode::Restarts | NetworkMode::Withhold { .. });
+			let settings = settings.with_tear_down_on_failure(!restarts);
 			match std::env::var("ZOMBIENET_SDK_BASE_DIR") {
 				Ok(val) => settings.with_base_dir(val),
 				_ => settings,

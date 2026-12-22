@@ -491,6 +491,113 @@ async fn spec_msg_resubmits_a_sealed_head_under_an_older_root() -> anyhow::Resul
 	result.map_err(|_| anyhow!("older-root resubmission exceeded ten minutes"))?
 }
 
+/// A restarted receiver holds no lift for a sealed block below its best block, so it must request
+/// one to submit that block again. The validators withhold the receiver's candidates until at least
+/// two sealed blocks consumed, the receiver restarts, and the relay must include an earlier one.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires the malus binary and V3 scheduling on penpal"]
+async fn spec_msg_restarted_receiver_fetches_lifts_of_a_sealed_block() -> anyhow::Result<()> {
+	init_logger();
+	let control = tempfile::tempdir()?;
+	let gate = control.path().join("withhold");
+	let network =
+		spawn_network(NetworkMode::Withhold { para: RECEIVER, gate: gate.clone() }).await?;
+	let test = async {
+		let (relay, sender, receiver) = clients(&network).await?;
+		anyhow::ensure!(
+			receiver_version(&receiver).await? == CandidateDescriptorVersion::V3,
+			"only V3 submits a sealed block again"
+		);
+		open_spec_msg_channel(&sender, &receiver, SENDER, RECEIVER, 0).await?;
+		let offset =
+			call_at(&receiver, None, "RelayParentOffsetApi_relay_parent_offset", &[]).await?;
+
+		// One send per sender block, so several receiver blocks consume.
+		while inbound_count(&receiver).await? == 0 {
+			submit_sudo(&sender, send_xcm_to(RECEIVER), false).await?;
+		}
+		std::fs::write(&gate, [])?;
+		for _ in 0..3 {
+			submit_sudo(&sender, send_xcm_to(RECEIVER), false).await?;
+		}
+		// The unfinalized blocks that consumed something, but less than the best block.
+		let earlier = tokio::time::timeout(Duration::from_secs(180), async {
+			loop {
+				let finalized = receiver.blocks().at_latest().await?;
+				let floor = inbound_count_at(&receiver, finalized.hash()).await?;
+				let mut at = receiver.blocks().at(best_hash(&receiver).await?).await?;
+				let best = inbound_count_at(&receiver, at.hash()).await?;
+				let mut earlier = BTreeSet::new();
+				while at.number() > finalized.number() {
+					let count = inbound_count_at(&receiver, at.hash()).await?;
+					if count > floor && count < best {
+						earlier.insert(at.hash());
+					}
+					at = receiver.blocks().at(at.header().parent_hash).await?;
+				}
+				if !earlier.is_empty() {
+					return anyhow::Ok(earlier);
+				}
+				tokio::time::sleep(Duration::from_secs(1)).await;
+			}
+		})
+		.await
+		.map_err(|_| anyhow!("fewer than two sealed blocks consumed"))??;
+
+		let mut blocks = relay.blocks().subscribe_finalized().await?;
+		let collator = network.get_node(RECEIVER_COLLATOR)?;
+		collator.restart(None).await?;
+		let receiver: OnlineClient<PolkadotConfig> = collator.wait_client().await?;
+		let restarted = relay.blocks().at(best_hash(&relay).await?).await?.number();
+		log::info!("Restarted {RECEIVER_COLLATOR} at relay #{restarted}, sealed {earlier:?}");
+
+		let mut retry = None;
+		'included: loop {
+			let block = blocks
+				.next()
+				.await
+				.ok_or_else(|| anyhow!("relay finality ended before the retry"))??;
+			for read in backed_reads(&relay, &block, offset).await? {
+				let descriptor = &read.receipt.descriptor;
+				let scheduled = relay.blocks().at(descriptor.scheduling_parent()).await?.number();
+				if retry.is_none() &&
+					scheduled > restarted &&
+					earlier.contains(&descriptor.para_head())
+				{
+					retry = Some(descriptor.para_head());
+					std::fs::remove_file(&gate)?;
+					log::info!("Sealed {retry:?} backed again, scheduled at relay #{scheduled}");
+				}
+			}
+			for event in block.events().await?.iter() {
+				let event = event?;
+				if event.pallet_name() == "ParaInclusion" &&
+					event.variant_name() == "CandidateIncluded"
+				{
+					let receipt = CandidateReceiptV2::<H256>::decode(&mut event.field_bytes())?;
+					if retry == Some(receipt.descriptor.para_head()) {
+						log::info!("Retry included at finalized relay #{}", block.number());
+						break 'included;
+					}
+				}
+			}
+		}
+		anyhow::ensure!(
+			collator.logs().await?.contains("Fetching missing lifts"),
+			"the retry needed no fetch"
+		);
+		wait_for("the receiver to finalize the whole stream", || async {
+			let sent = sent_count_at(&sender, 0, sender.blocks().at_latest().await?.hash()).await?;
+			let finalized = receiver.blocks().at_latest().await?.hash();
+			Ok(inbound_count_at(&receiver, finalized).await? == sent)
+		})
+		.await
+	};
+	let result = tokio::time::timeout(Duration::from_secs(600), test).await;
+	network.destroy().await?;
+	result.map_err(|_| anyhow!("resubmission after a restart exceeded ten minutes"))?
+}
+
 /// Delivery through relay reorgs. The relay validators claim most slots as primary, so the relay
 /// chain forks at most heights and reorgs revert sender inclusions. The sender sends XCMs until
 /// the sender's chain reorged away a block a relay fork had included. Then the receiver
