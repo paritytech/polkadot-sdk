@@ -398,11 +398,10 @@ pub trait QueuePausedQuery<Origin> {
 #[impl_trait_for_tuples::impl_for_tuples(8)]
 impl<Origin> QueuePausedQuery<Origin> for Tuple {
 	fn is_paused(origin: &Origin) -> bool {
+		let mut result = false;
 		for_tuples!( #(
-			if Tuple::is_paused(origin) {
-				return true;
-			}
+			result = result || Tuple::is_paused(origin);
 		)* );
-		false
+		result
 	}
 }
