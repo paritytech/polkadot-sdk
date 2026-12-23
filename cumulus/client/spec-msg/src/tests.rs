@@ -477,16 +477,48 @@ fn backfill_resumes_from_the_last_verified_batch_after_restart() -> Result<(), A
 	Ok(())
 }
 
+/// A peer that kept `channel(1)` of [`seeded_and_full`] only from `from`.
+fn pruned(from: usize) -> (PeerId, TestPeer) {
+	let (mut peer, _, model, _) = seeded_and_full();
+	let sent = &model.0[&channel(1)];
+	peer.backfill(channel(1), &frontier_at(sent, from), &sent[from..]).unwrap();
+	honest(&Arc::new(peer))
+}
+
+#[test]
+fn a_bad_floor_does_not_stop_the_backfill() {
+	struct OneLies(PeerId, ArchiveTransport);
+
+	#[async_trait::async_trait]
+	impl Transport for OneLies {
+		fn peers(&self, source: ParaId) -> Vec<PeerId> {
+			[vec![self.0], self.1.peers(source)].concat()
+		}
+		async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
+			if peer == self.0 {
+				let lowest = MessagePosition(0);
+				return Ok(FetchResponse::Err(FetchError::OutsideHorizon { lowest }).encode());
+			}
+			self.1.request(peer, request).await
+		}
+	}
+
+	let (seeded, _, model, root) = seeded_and_full();
+	let seeded = RwLock::new(seeded);
+	let peers = OneLies(PeerId::random(), ArchiveTransport(vec![pruned(3)]));
+	let transport = Rotating::new(Arc::new(peers));
+	futures::executor::block_on(backfill(&seeded, &10, 2000.into(), &transport));
+	assert_eq!(
+		served(&seeded.read(), &messages(channel(1), 3, root, u32::MAX)),
+		Ok(model.0[&channel(1)][3..].to_vec())
+	);
+}
+
 #[test]
 fn a_round_backfills_from_the_lowest_leaf_its_peers_kept() {
 	let (seeded, full, model, root) = seeded_and_full();
 	let sent = &model.0[&channel(1)];
 	// Two peers that kept `channel(1)` from 3 and from 4 only.
-	let pruned = |from: usize| {
-		let (mut peer, ..) = seeded_and_full();
-		peer.backfill(channel(1), &frontier_at(sent, from), &sent[from..]).unwrap();
-		(PeerId::random(), TestPeer { archive: Arc::new(peer), tamper: false })
-	};
 	let transport = rotating(vec![pruned(4), pruned(3)]);
 	let seeded = RwLock::new(seeded);
 	seeded

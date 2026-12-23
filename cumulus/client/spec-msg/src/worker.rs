@@ -497,7 +497,8 @@ pub(crate) async fn backfill<H, S, T>(
 }
 
 /// `stream`'s leaves from `start` up to `end` under `under`, with the frontier before the first.
-/// If every peer has pruned below `start`, it starts from the lowest leaf one still holds.
+/// If every peer has pruned below `start`, it starts from the lowest leaf one still holds. A floor
+/// that would not advance the range is ignored, so a bad peer cannot hide another's.
 async fn fetch_range<T: Transport + ?Sized>(
 	transport: &T,
 	us: ParaId,
@@ -538,10 +539,8 @@ async fn fetch_range<T: Transport + ?Sized>(
 						FetchError::OutsideHorizon { lowest } => Some(lowest.0),
 						_ => None,
 					})
+					.filter(|lowest| (at + 1..end).contains(lowest))
 					.min()?;
-				if lowest <= at || lowest >= end {
-					return None;
-				}
 				at = lowest;
 			},
 			Err(_) => return None,
