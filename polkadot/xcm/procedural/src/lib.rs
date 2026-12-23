@@ -26,6 +26,9 @@ mod v4;
 mod v5;
 mod weight_info;
 
+/// Generates the `XcmWeightInfo` trait and `GetWeight` implementation for the `Instruction` enum.
+///
+/// Throws an error if attached to anything else.
 #[proc_macro_derive(XcmWeightInfoTrait)]
 pub fn derive_xcm_weight_info(item: TokenStream) -> TokenStream {
 	weight_info::derive(item)
