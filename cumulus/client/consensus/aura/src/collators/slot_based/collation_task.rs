@@ -191,15 +191,17 @@ where
 				let total = resubmitted + fresh;
 
 				// Parts that fail to build or whose session lookup fails are skipped — they do not
-				// abort the whole segment.
-				let mut collations = Vec::with_capacity(all_parts.len());
-				for parts in all_parts {
-					if let Some(collation) =
-						self.build_collation(parts, Some(scheduling_proof.clone())).await
-					{
-						collations.push(collation);
-					}
-				}
+				// abort the whole segment. Build them together: each may wait for missing
+				// speculative-messaging lifts, and a late segment may be refused.
+				let collations: Vec<_> = future::join_all(
+					all_parts
+						.into_iter()
+						.map(|parts| self.build_collation(parts, Some(scheduling_proof.clone()))),
+				)
+				.await
+				.into_iter()
+				.flatten()
+				.collect();
 
 				if collations.is_empty() {
 					tracing::debug!(

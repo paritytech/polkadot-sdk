@@ -1335,3 +1335,18 @@ fn a_backlog_is_consumed_without_waiting_while_the_source_hangs() {
 	chain.block(&receiver);
 	assert_eq!(chain.frontier.leaf_count(), 2, "the held backlog is consumed");
 }
+
+#[test]
+fn a_reply_that_arrived_counts_past_the_deadline() {
+	let sender = Sender::new();
+	let root = sender.author(vec![(channel(US), payloads(1, 3))]);
+	let warm = receiver(&sender, Budget::default());
+	let mut chain = Chain::default();
+	block_on(warm.on_root(source(), root, &chain.wants()));
+	let record = chain.block(&warm);
+
+	let roots = BTreeMap::from([(source(), root)]);
+	let cold = receiver(&sender, Budget::default());
+	let fetched = block_on(cold.fetch_missing_lifts(&[record], &roots, std::future::ready(())));
+	assert!(fetched[&source()].binding(&channel(US), 3, &root).is_some());
+}

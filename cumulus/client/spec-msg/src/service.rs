@@ -48,7 +48,7 @@ use std::{
 	time::Duration,
 };
 
-/// How long a submission waits for lifts missing from the pool. The collator submits one collation
+/// How long a submission waits for lifts missing from the pool. The collator submits one segment
 /// at a time, so a slow peer must not hold up the next block.
 const LIFT_FETCH_TIMEOUT: Duration = Duration::from_secs(1);
 
