@@ -13,7 +13,14 @@ doc:
     `InstaPoolContribution` instead. Unpooling cuts `end` to the current timeslice, so revenue
     for the timeslices that already passed stays claimable.
 
-    Runtimes must run `pallet_broker::migration::MigrateV5ToV6`.
+    Runtimes must run `pallet_broker::migration::MigrateV5ToV6`. It is a multi-block migration,
+    as the number of contributions is not bounded, so it goes into the `Migrations` of
+    `pallet-migrations` and not into the single-block migrations. The message queues should be
+    paused while it is ongoing, as a call dispatched over XCM would otherwise see contributions
+    which are not migrated yet.
+
+    `coretime-westend` now includes `pallet-migrations` and pauses its message queues while a
+    multi-block migration is ongoing.
 crates:
 - name: pallet-broker
   bump: major

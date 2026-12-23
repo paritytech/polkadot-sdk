@@ -451,19 +451,24 @@ fn migration_v5_reconstructs_sale_index_from_region_begin() {
 
 #[test]
 fn migration_v6_stores_claim_progress_and_end() {
-	use crate::migration::v6::{MigrateToV6Impl, OldContributionRecord};
-	use frame_support::{storage::unhashed, traits::UncheckedOnRuntimeUpgrade};
+	use crate::migration::v6::{old, MigrateV5ToV6};
+	use frame_support::{
+		migrations::SteppedMigration,
+		traits::{GetStorageVersion, StorageVersion},
+		weights::WeightMeter,
+	};
 
 	TestExt::new().execute_with(|| {
+		StorageVersion::new(5).put::<Broker>();
 		let fresh = RegionId { begin: 4, core: 0, mask: CoreMask::complete() };
 		// Before v6, a claim moved the contribution to a later `begin` and shortened it.
 		let claimed = RegionId { begin: 5, core: 1, mask: CoreMask::complete() };
 		for (region_id, length) in [(fresh, 3), (claimed, 2)] {
-			let key = InstaPoolContribution::<Test>::hashed_key_for(region_id);
-			unhashed::put(&key, &OldContributionRecord { length, payee: 2u64 });
+			let record = old::ContributionRecord { length, payee: 2u64 };
+			old::InstaPoolContribution::<Test>::insert(region_id, record);
 		}
 
-		let _ = <MigrateToV6Impl<Test> as UncheckedOnRuntimeUpgrade>::on_runtime_upgrade();
+		assert_eq!(MigrateV5ToV6::<Test>::step(None, &mut WeightMeter::new()), Ok(None));
 
 		assert_eq!(
 			InstaPoolContribution::<Test>::get(fresh),
@@ -473,6 +478,49 @@ fn migration_v6_stores_claim_progress_and_end() {
 			InstaPoolContribution::<Test>::get(claimed),
 			Some(ContributionRecord { claimed_until: 5, end: 7, payee: 2 })
 		);
+		assert_eq!(Broker::on_chain_storage_version(), 6);
+	});
+}
+
+#[test]
+fn migration_v6_stops_when_weight_runs_out() {
+	use crate::migration::v6::{old, MigrateV5ToV6};
+	use frame_support::{
+		migrations::{SteppedMigration, SteppedMigrationError},
+		traits::{GetStorageVersion, StorageVersion},
+		weights::{Weight, WeightMeter},
+	};
+
+	TestExt::new().execute_with(|| {
+		StorageVersion::new(5).put::<Broker>();
+		for core in 0..2 {
+			let region_id = RegionId { begin: 4, core, mask: CoreMask::complete() };
+			let record = old::ContributionRecord { length: 3, payee: 2u64 };
+			old::InstaPoolContribution::<Test>::insert(region_id, record);
+		}
+		let mut keys = old::InstaPoolContribution::<Test>::iter_keys();
+		let (first, second) = (keys.next().unwrap(), keys.next().unwrap());
+		let migrated = Some(ContributionRecord { claimed_until: 4, end: 7, payee: 2 });
+
+		let required = <() as WeightInfo>::migration_v6_step();
+		assert_eq!(
+			MigrateV5ToV6::<Test>::step(None, &mut WeightMeter::with_limit(Weight::zero())),
+			Err(SteppedMigrationError::InsufficientWeight { required })
+		);
+
+		// Each step has the weight for one contribution.
+		let step =
+			|cursor| MigrateV5ToV6::<Test>::step(cursor, &mut WeightMeter::with_limit(required));
+		assert_eq!(step(None), Ok(Some(first)));
+		assert_eq!(InstaPoolContribution::<Test>::get(first), migrated);
+		assert_eq!(InstaPoolContribution::<Test>::get(second), None);
+
+		assert_eq!(step(Some(first)), Ok(Some(second)));
+		assert_eq!(InstaPoolContribution::<Test>::get(second), migrated);
+		assert_eq!(Broker::on_chain_storage_version(), 5);
+
+		assert_eq!(step(Some(second)), Ok(None));
+		assert_eq!(Broker::on_chain_storage_version(), 6);
 	});
 }
 
@@ -1550,7 +1598,7 @@ fn instapool_contributions_cannot_be_duplicated_through_repooling_after_begin() 
 			Some(ContributionRecord { claimed_until: 6, end: 7, payee: 2 })
 		);
 
-		advance_to(14);
+		advance_to(12);
 		assert_eq!(InstaPoolHistory::<Test>::get(6).unwrap().private_contributions, 80);
 	});
 }
@@ -1607,7 +1655,7 @@ fn assigning_provisionally_pooled_region_after_begin_unpools_it() {
 			Some(ContributionRecord { claimed_until: 4, end: 6, payee: 2 })
 		);
 
-		advance_to(14);
+		advance_to(12);
 		assert_eq!(InstaPoolHistory::<Test>::get(6).unwrap().private_contributions, 0);
 		assert_ok!(Broker::do_claim_revenue(region_id, 2));
 		assert_eq!(balance(2), 10);
@@ -1635,7 +1683,7 @@ fn interlacing_provisionally_pooled_region_after_begin_unpools_it() {
 			Some(ContributionRecord { claimed_until: 4, end: 6, payee: 2 })
 		);
 
-		advance_to(14);
+		advance_to(12);
 		assert_eq!(InstaPoolHistory::<Test>::get(6).unwrap().private_contributions, 0);
 		assert_ok!(Broker::do_claim_revenue(region_id, 2));
 		assert_eq!(balance(2), 10);
@@ -1671,8 +1719,9 @@ fn partitioning_provisionally_pooled_region_after_begin_unpools_it() {
 			Some(ContributionRecord { claimed_until: 14, end: 16, payee: 2 })
 		);
 
-		advance_to(30);
+		advance_to(28);
 		assert_eq!(InstaPoolHistory::<Test>::get(14).unwrap().private_contributions, 80);
+		advance_to(30);
 		assert_eq!(InstaPoolHistory::<Test>::get(16).unwrap().private_contributions, 0);
 		assert_ok!(Broker::do_claim_revenue(region_id, 3));
 		assert_eq!(balance(2), 10);

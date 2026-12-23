@@ -1379,6 +1379,30 @@ mod benches {
 		Ok(())
 	}
 
+	#[benchmark]
+	fn migration_v6_step() {
+		use crate::migration::v6::{old, MigrateV5ToV6};
+		use frame_support::{
+			migrations::SteppedMigration, traits::StorageVersion, weights::WeightMeter,
+		};
+
+		StorageVersion::new(5).put::<Broker<T>>();
+		let region_id = RegionId { begin: 4, core: 0, mask: CoreMask::complete() };
+		let payee: T::AccountId = whitelisted_caller();
+		let record = old::ContributionRecord { length: 3, payee: payee.clone() };
+		old::InstaPoolContribution::<T>::insert(region_id, record);
+
+		#[block]
+		{
+			MigrateV5ToV6::<T>::step(None, &mut WeightMeter::new()).unwrap();
+		}
+
+		assert_eq!(
+			InstaPoolContribution::<T>::get(region_id),
+			Some(ContributionRecord { claimed_until: 4, end: 7, payee })
+		);
+	}
+
 	// Implements a test for each benchmark. Execute with:
 	// `cargo test -p pallet-broker --features runtime-benchmarks`.
 	impl_benchmark_test_suite!(Pallet, crate::mock::new_test_ext(), crate::mock::Test);
