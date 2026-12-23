@@ -801,15 +801,32 @@ fn a_round_stops_at_either_channel_buffer_limit() {
 fn a_backlogged_channel_does_not_take_every_block() {
 	let sender = Sender::new();
 	let root = sender.author(vec![(lane(0), payloads(1, 5)), (lane(1), payloads(2, 5))]);
-	let receiver = receiver(&sender, Budget { max_payloads: 3, ..Budget::default() });
+	let receiver = receiver(&sender, Budget { max_streams: 1, ..Budget::default() });
 	let wants = lanes(2, false);
 	block_on(receiver.on_root(source(), root, &wants));
 	let view = view_of(wants);
 
-	// Both channels hold more than a block's budget; each block starts at the next one.
+	// A block takes one of the two channels; each block starts at the next one.
 	let first = |data: MessagingInherentData| *data.channels.keys().next().unwrap();
 	assert_eq!(first(offer(&receiver, &view)), in_id(0));
 	assert_eq!(first(offer(&receiver, &view)), in_id(1));
+}
+
+#[test]
+fn a_backlogged_channel_does_not_shorten_the_offer_of_another() {
+	let sender = Sender::new();
+	let leaves = vec![vec![7; 10]; 5];
+	let root = sender.author(vec![(lane(0), leaves.clone()), (lane(1), leaves)]);
+	for budget in [
+		Budget { max_payloads: 3, ..Budget::default() },
+		Budget { max_bytes: 30, ..Budget::default() },
+	] {
+		let receiver = receiver(&sender, budget);
+		let wants = lanes(2, false);
+		block_on(receiver.on_root(source(), root, &wants));
+		let data = offer(&receiver, &view_of(wants));
+		assert_eq!(data.channels.values().map(Vec::len).collect::<Vec<_>>(), [3, 3]);
+	}
 }
 
 #[test]
