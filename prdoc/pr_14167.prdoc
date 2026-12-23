@@ -8,13 +8,16 @@ doc:
     Penpal and Asset Hub Westend route sibling XCM over single-use lanes, even while an HRMP
     channel is open. XCM falls through to HRMP only while no lane exists. Lanes from one sender in
     the same domain share an execution queue.
+    The receiver accepts a lane first, then the sender opens it. Opening moves new XCM off HRMP at
+    once, and that XCM fails until the sender applies the receiver's first register.
 
     Run the pallet last in `PreInherents` and set it as `ConsumptionRecordSource` for PVF
     verification. Only the first block of a bundle consumes messages. Implement `SpecMsgApi`
     from `cumulus-primitives-spec-messaging-protocol` for collators.
 
-    The delivery fee is the base fee plus the byte fee. `MaxInFlight` credit, not a fee factor,
-    bounds a congested channel.
+    The delivery fee is the base fee plus the byte fee. It rises by 5% for each message in flight
+    past half of `MaxInFlight` and falls as ACKs arrive. Only sends from hooks, such as XCM the
+    message queue forwards, can use the last quarter of `MaxInFlight`.
 
     Run try-runtime before changing `DataHandler` or reducing queue capacity. Open and closing
     lanes must still accept their advertised message sizes.

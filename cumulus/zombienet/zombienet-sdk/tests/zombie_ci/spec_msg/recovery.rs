@@ -193,8 +193,8 @@ const LARGE_COUNT: usize = 56;
 /// Penpal's `MaxQueueFootprint`.
 const MAX_QUEUE_PAGES: u128 = 48;
 
-/// Penpal's `MaxInFlight`.
-const MAX_IN_FLIGHT: u64 = 128;
+/// Penpal's `MaxInFlight`, less the quarter kept for sends from hooks.
+const MAX_IN_FLIGHT: u64 = 96;
 
 /// Fill the remaining credit while the receiver is paused, then resume and check credit recovery.
 pub(super) async fn backpressure_and_follow(
