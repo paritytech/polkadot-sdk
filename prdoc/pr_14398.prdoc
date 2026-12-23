@@ -11,3 +11,5 @@ crates:
   bump: patch
 - name: polkadot-dispute-distribution
   bump: patch
+- name: polkadot
+  bump: none
