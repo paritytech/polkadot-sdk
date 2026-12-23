@@ -1,0 +1,37 @@
+title: 'sp-io: optional runtime-side chunk allocator'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Adds `sp-chunk-allocator` and an opt-in `sp-io` feature, `chunk-allocator`, that replaces the
+    runtime's global allocator. Fine-grained allocation runs inside the runtime (dlmalloc, which
+    splits and coalesces free memory) on 8 MiB chunks obtained from the host allocator, instead of
+    calling the host allocator for every allocation.
+
+    The host allocator (`FreeingBumpHeapAllocator`) never splits or merges blocks, so memory freed
+    in one power-of-two size class can only be reused for that class. A runtime call whose
+    allocation sizes shift over time can run out of heap although most of it is free. With the
+    feature, the host sees only chunk-sized blocks and buffers allocated by host functions.
+
+    - Chunks that become empty are returned to the host.
+    - Requests too big for a chunk go straight to the host allocator.
+    - Buffers allocated by host functions are recognised by address and returned to the host.
+    - The allocator keeps at most 120 MiB of host memory. Past that, allocations fall back to the
+      host allocator, so the whole heap stays usable.
+
+    The feature is off by default. Enabling it changes runtime behaviour and needs a runtime
+    upgrade. Chains that change the heap size (`:heappages` or the node's default heap pages) should
+    review the budget.
+- audience: Runtime Dev
+  description: |-
+    `frame-executive` now drops the extrinsic passed to `apply_extrinsic`, `execute_block` and
+    `validate_transaction` once it has been encoded, before it is decoded again with the depth limit.
+    Only one decoded copy of the extrinsic is alive while it is checked and dispatched.
+crates:
+- name: frame-executive
+  bump: patch
+- name: sp-chunk-allocator
+  bump: major
+- name: sp-io
+  bump: minor
+- name: polkadot-sdk
+  bump: minor
