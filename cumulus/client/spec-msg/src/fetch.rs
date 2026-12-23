@@ -19,6 +19,7 @@
 //! Some refusals are expected, so no peer is penalized.
 
 use crate::{
+	pool::Binding,
 	protocol::{MAX_DECODE_DEPTH, MAX_PAYLOAD_BYTES, TIMEOUT},
 	LOG_TARGET,
 };
@@ -30,7 +31,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
 	MAX_SPECULATIVE_MESSAGE_LEN,
 };
-use futures::{select, Future, FutureExt};
+use futures::{select, stream::FuturesUnordered, Future, FutureExt, StreamExt};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
@@ -160,7 +161,17 @@ pub async fn fetch<T: Transport + ?Sized>(
 	request: &MessagesRequest,
 	stored: Option<&MmrFrontier>,
 ) -> Result<MessagesResponse, RequestError> {
-	let peers = transport.peers(source);
+	fetch_from(transport, source, transport.peers(source), request, stored).await
+}
+
+/// [`fetch()`] from `peers` only.
+async fn fetch_from<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	peers: Vec<PeerId>,
+	request: &MessagesRequest,
+	stored: Option<&MmrFrontier>,
+) -> Result<MessagesResponse, RequestError> {
 	if peers.is_empty() {
 		return Err(RequestError::NoPeers);
 	}
@@ -260,6 +271,30 @@ pub(crate) async fn fetch_range<T: Transport + ?Sized>(
 		MessagesResponse::Range(range) => Ok(range),
 		MessagesResponse::Head(_) => unreachable!("fetch verifies the response variant; qed"),
 	}
+}
+
+/// The lift of `stream` at `end` to `under`, from the first of `source`'s peers to prove it. The
+/// replies carry no payloads, so ask all peers at once: a hung one then costs no time.
+pub(crate) async fn fetch_lift<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	stream: StreamId,
+	under: StreamsRoot,
+	end: &MmrFrontier,
+) -> Option<Binding> {
+	let start = MessagePosition(end.leaf_count());
+	let request = MessagesRequest::Range { stream, under, start, max_bytes: 0 };
+	let mut replies: FuturesUnordered<_> = transport
+		.peers(source)
+		.into_iter()
+		.map(|peer| fetch_from(transport, source, vec![peer], &request, Some(end)))
+		.collect();
+	while let Some(reply) = replies.next().await {
+		if let Ok(MessagesResponse::Range(range)) = reply {
+			return Some(range.lift);
+		}
+	}
+	None
 }
 
 #[cfg(test)]
