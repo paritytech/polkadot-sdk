@@ -80,10 +80,11 @@ use frame_support::{
 	traits::{
 		fungibles::{Balanced, Create, Credit, Inspect, Mutate},
 		tokens::{
-			AssetId, Balance,
+			AssetId, Balance, DepositConsequence,
 			Fortitude::Polite,
 			Precision::Exact,
 			Preservation::{Expendable, Preserve},
+			Provenance::Extant,
 		},
 		AccountTouch, Incrementable, OnUnbalanced,
 	},
@@ -1185,10 +1186,13 @@ pub mod pallet {
 			keep_alive: bool,
 		) -> Result<(), DispatchError> {
 			let (asset_in, amount_in) = path.first().ok_or(Error::<T>::InvalidPath)?;
+			// Keep `sender` alive throughout, in case it is also `send_to`.
+			frame_system::Pallet::<T>::inc_sufficients(sender);
 			let credit_in = Self::withdraw(asset_in.clone(), sender, *amount_in, keep_alive)?;
 
 			let credit_out = Self::credit_swap(credit_in, path).map_err(|(_, e)| e)?;
 			T::Assets::resolve(send_to, credit_out).map_err(|_| Error::<T>::BelowMinimum)?;
+			frame_system::Pallet::<T>::dec_sufficients(sender);
 
 			Ok(())
 		}
@@ -1293,6 +1297,17 @@ pub mod pallet {
 			// Partial restrictions like locks are ignored, since anyone can add them.
 			let blocked = balance > minimum && spendable.is_zero();
 			ensure!(!blocked, Error::<T>::PoolUnavailable);
+			Ok(())
+		}
+
+		/// Ensures `pool_account` can take in `amount` of `asset`, e.g. that it isn't blocked.
+		pub(crate) fn ensure_pool_can_receive(
+			pool_account: &T::AccountId,
+			asset: T::AssetKind,
+			amount: T::Balance,
+		) -> Result<(), Error<T>> {
+			let can_deposit = T::Assets::can_deposit(asset, pool_account, amount, Extant);
+			ensure!(can_deposit == DepositConsequence::Success, Error::<T>::PoolUnavailable);
 			Ok(())
 		}
 
@@ -1589,6 +1604,9 @@ pub mod pallet {
 				return None;
 			}
 
+			// The pool has to receive what the user pays in, otherwise the swap fails.
+			Self::ensure_pool_can_receive(&pool_account, asset1, amount).ok()?;
+
 			Some(amount_out)
 		}
 
@@ -1625,12 +1643,17 @@ pub mod pallet {
 				return None;
 			}
 
-			if include_fee {
+			let amount_in = if include_fee {
 				let fee = Self::pool_fee_for(&asset1, &asset2).ok()?;
-				Self::get_amount_in(fee, &amount, &balance1, &balance2).ok()
+				Self::get_amount_in(fee, &amount, &balance1, &balance2).ok()?
 			} else {
-				Self::quote(&amount, &balance2, &balance1).ok()
-			}
+				Self::quote(&amount, &balance2, &balance1).ok()?
+			};
+
+			// The pool has to receive what the user pays in, otherwise the swap fails.
+			Self::ensure_pool_can_receive(&pool_account, asset1, amount_in).ok()?;
+
+			Some(amount_in)
 		}
 	}
 }

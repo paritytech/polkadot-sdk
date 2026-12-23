@@ -54,6 +54,12 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	) -> DispatchResult {
 		ensure!(!Item::<T, I>::contains_key(collection, item), Error::<T, I>::AlreadyExists);
 
+		// The closure must run and mutate data before the collection details are loaded below.
+		with_details_and_config(
+			&Collection::<T, I>::get(&collection).ok_or(Error::<T, I>::UnknownCollection)?,
+			&Self::get_collection_config(&collection)?,
+		)?;
+
 		Collection::<T, I>::try_mutate(
 			&collection,
 			|maybe_collection_details| -> DispatchResult {
@@ -61,7 +67,6 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 					maybe_collection_details.as_mut().ok_or(Error::<T, I>::UnknownCollection)?;
 
 				let collection_config = Self::get_collection_config(&collection)?;
-				with_details_and_config(collection_details, &collection_config)?;
 
 				if let Some(max_supply) = collection_config.max_supply {
 					ensure!(collection_details.items < max_supply, Error::<T, I>::MaxSupplyReached);
@@ -69,7 +74,6 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 
 				collection_details.items.saturating_inc();
 
-				let collection_config = Self::get_collection_config(&collection)?;
 				let deposit_amount = match collection_config
 					.is_setting_enabled(CollectionSetting::DepositRequired)
 				{

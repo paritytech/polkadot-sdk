@@ -447,8 +447,8 @@ mod test {
 		evm::*,
 		test_utils::*,
 		tests::{
-			Address, ExtBuilder, RuntimeCall, RuntimeOrigin, SignedExtra, Test, TestSigner,
-			UncheckedExtrinsic,
+			Address, ExtBuilder, ExtrinsicByteWeight, RuntimeCall, RuntimeOrigin, SignedExtra,
+			Test, TestSigner, UncheckedExtrinsic,
 		},
 	};
 	use frame_support::traits::fungible::Mutate;
@@ -827,13 +827,46 @@ mod test {
 				Pallet::<Test>::eth_pre_dispatch_weight(signed_transaction.signed_payload())
 					.unwrap();
 			let info = <Test as Config>::FeeInfo::dispatch_info(&call);
-			let expected = frame_system::calculate_consumed_extrinsic_weight::<CallOf<Test>>(
+			let expected = frame_system::extrinsic_pre_dispatch_weight::<Test>(
 				&<Test as frame_system::Config>::BlockWeights::get(),
 				&info,
 				encoded_len as usize,
 			);
 
 			assert_eq!(reported, expected);
+		});
+	}
+
+	/// The fee of an eth transaction covers the decode weight, and the gas estimate covers that
+	/// fee.
+	#[test]
+	fn eth_fee_and_pre_dispatch_weight_include_the_decode_weight() {
+		ExtrinsicByteWeight::set(Weight::from_parts(1_000, 1));
+		let builder = UncheckedExtrinsicBuilder::call_with(H160::from([1u8; 20]));
+		let (encoded_len, call, _, _, _, signed_transaction) = builder.check().unwrap();
+
+		ExtBuilder::default().build().execute_with(|| {
+			let decode =
+				frame_system::Pallet::<Test>::decode_extrinsic_weight(encoded_len as usize);
+			assert!(decode.all_gt(Weight::zero()));
+
+			let base_extrinsic = <Test as frame_system::Config>::BlockWeights::get()
+				.get(frame_support::dispatch::DispatchClass::Normal)
+				.base_extrinsic;
+			assert_eq!(
+				<Test as Config>::FeeInfo::fixed_fee(encoded_len),
+				<Test as Config>::FeeInfo::weight_to_fee(&(base_extrinsic + decode)) +
+					<Test as Config>::FeeInfo::length_to_fee(encoded_len),
+			);
+
+			let info = <Test as Config>::FeeInfo::dispatch_info(&call);
+			let without_decode =
+				info.total_weight() + base_extrinsic + Weight::from_parts(0, encoded_len.into());
+			assert_eq!(
+				Pallet::<Test>::eth_pre_dispatch_weight(signed_transaction.signed_payload())
+					.unwrap(),
+				without_decode + decode,
+			);
 		});
 	}
 
@@ -866,10 +899,65 @@ mod test {
 			RuntimeCall::Contracts(crate::Call::eth_substrate_call {
 				call: inner_call, ..
 			}) => {
-				assert_eq!(*inner_call, remark);
+				assert_eq!(*inner_call, remark.into());
 			},
 			_ => panic!("Expected the RuntimeCall::Contracts variant, got: {:?}", call),
 		}
+	}
+
+	#[test]
+	fn check_runtime_pallets_addr_rejects_invalid_calls() {
+		use frame_support::MAX_EXTRINSIC_DEPTH;
+		use sp_runtime::generic::DEFAULT_MAX_CALL_SIZE;
+
+		let check = |data: Vec<u8>| {
+			UncheckedExtrinsicBuilder::call_with(RUNTIME_PALLETS_ADDR)
+				.data(data)
+				.mutate_estimate_and_check(Box::new(|tx| {
+					tx.gas = Some(1_000_000_000_000u64.into())
+				}))
+				.map(|_| ())
+		};
+		let dry_run = |data: Vec<u8>| {
+			ExtBuilder::default().build().execute_with(|| {
+				let tx = GenericTransaction {
+					from: Some(Account::default().address()),
+					chain_id: Some(<Test as Config>::ChainId::get().into()),
+					to: Some(RUNTIME_PALLETS_ADDR),
+					input: Bytes(data).into(),
+					..Default::default()
+				};
+				Pallet::<Test>::dry_run_eth_transact(tx, None, true, None).is_err()
+			})
+		};
+
+		// Trailing bytes after a valid call.
+		let remark: RuntimeCall = frame_system::Call::<Test>::remark { remark: vec![] }.into();
+		let mut data = remark.encode();
+		data.push(0);
+		assert_eq!(check(data.clone()), Err(InvalidTransaction::Call.into()));
+		assert!(dry_run(data));
+
+		// Nested deeper than `MAX_EXTRINSIC_DEPTH`.
+		let mut call: RuntimeCall = frame_system::Call::<Test>::remark { remark: vec![] }.into();
+		for _ in 0..=MAX_EXTRINSIC_DEPTH {
+			call = pallet_utility::Call::<Test>::as_derivative {
+				index: 0,
+				call: Box::new(call.into()),
+			}
+			.into();
+		}
+		let data = call.encode();
+		assert_eq!(check(data.clone()), Err(InvalidTransaction::Call.into()));
+		assert!(dry_run(data));
+
+		// A batch that decodes to more than `DEFAULT_MAX_CALL_SIZE` bytes.
+		let len = DEFAULT_MAX_CALL_SIZE / core::mem::size_of::<RuntimeCall>() + 1;
+		let batch: RuntimeCall =
+			pallet_utility::Call::<Test>::batch { calls: vec![remark.into(); len] }.into();
+		let data = batch.encode();
+		assert_eq!(check(data.clone()), Err(InvalidTransaction::Call.into()));
+		assert!(dry_run(data));
 	}
 
 	/// The raw bytes seen in this test is of a deployment transaction from [eip-2470] which publish
