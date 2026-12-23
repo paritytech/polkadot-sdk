@@ -63,14 +63,14 @@ pub const MAX_BUFFERED_BYTES: u64 = 8 * 1024 * 1024;
 pub struct Budget {
 	/// Streams touched per block: channel items and register reads.
 	pub max_streams: u32,
-	/// Payloads per block.
+	/// Payloads per channel item. The runtime admits a few per item, so a limit shared by the
+	/// channels would let one backlog crowd out the rest.
 	pub max_payloads: u32,
-	/// Payload bytes per block.
+	/// Payload bytes per channel item.
 	pub max_bytes: u64,
 }
 
 impl Default for Budget {
-	/// Sized against the benchmarked per-payload and enqueue weights.
 	fn default() -> Self {
 		Self { max_streams: 16, max_payloads: 256, max_bytes: 256 * 1024 }
 	}
@@ -362,8 +362,6 @@ where
 			.collect();
 		let reserved = ready.len().min(max_streams / 2);
 		let mut slots = max_streams - reserved;
-		let mut payloads_left = max_payloads as usize;
-		let mut bytes_left = max_bytes;
 
 		let channels: Vec<_> = view.sources.values().flat_map(|w| &w.channels).collect();
 		for &(id, stored) in rotated(&channels, rotation) {
@@ -372,8 +370,8 @@ where
 			}
 			let (src, stream) = id.sender_data_stream(self.us);
 			let Some((pool, root)) = source(src) else { continue };
-			if let Some((count, bytes)) =
-				ready_prefix(pool, stream, stored, root, payloads_left, bytes_left)
+			if let Some(count) =
+				ready_prefix(pool, stream, stored, root, max_payloads as usize, max_bytes)
 			{
 				let payloads = pool
 					.contiguous_from(&stream, stored.leaf_count())
@@ -381,8 +379,6 @@ where
 					.cloned()
 					.collect();
 				slots -= 1;
-				payloads_left -= count;
-				bytes_left -= bytes;
 				data.channels.insert(*id, payloads);
 			}
 		}
@@ -715,7 +711,7 @@ fn ready_prefix(
 	root: &StreamsRoot,
 	max_payloads: usize,
 	max_bytes: u64,
-) -> Option<(usize, u64)> {
+) -> Option<usize> {
 	let start = stored.leaf_count();
 	let mut bindings = pool.bindings_above(&stream, start, root).peekable();
 	bindings.peek()?;
@@ -735,7 +731,7 @@ fn ready_prefix(
 		bytes += len;
 	}
 	let count = (end.leaf_count() - start) as usize;
-	(count > 0 && lifts_to(pool, &stream, &end, root)).then_some((count, bytes))
+	(count > 0 && lifts_to(pool, &stream, &end, root)).then_some(count)
 }
 
 /// The lift of one stream's reads ending at `end` to `root`, from the pool's material. Only a
