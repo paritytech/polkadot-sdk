@@ -388,11 +388,15 @@ pub struct Cli<Config: CliConfig> {
 
 	/// A node to fetch speculative messages from, as `<PARA_ID>=<MULTIADDR>`: a collator of a
 	/// source chain, or with this chain's own id, a peer to backfill the archive from. The address
-	/// must end in `/p2p/<PEER_ID>`. Repeat it for more peers; peers of one chain are tried in
-	/// turn, starting from a different one each round.
-	///
-	/// Only relevant when `--enable-spec-msg` is used.
-	#[arg(long, value_name = "PARA_ID=MULTIADDR", value_parser = parse_spec_msg_peer)]
+	/// must end in `/p2p/<PEER_ID>`. Repeat it for more peers. Background fetches try a chain's
+	/// peers in turn, starting from a different one each round. Proofs missing when a block is
+	/// submitted are requested from all of them at once.
+	#[arg(
+		long,
+		value_name = "PARA_ID=MULTIADDR",
+		requires = "enable_spec_msg",
+		value_parser = parse_spec_msg_peer,
+	)]
 	pub spec_msg_peer: Vec<(u32, sc_network::config::MultiaddrWithPeerId)>,
 
 	#[arg(skip)]
@@ -799,6 +803,10 @@ mod tests {
 		assert_eq!(peers.len(), 2);
 		assert_eq!(addresses(2000), vec![a.to_string(), c.to_string()]);
 		assert_eq!(addresses(2001), vec![b.to_string()]);
+
+		let alone = ["polkadot-omni-node", "--spec-msg-peer", &format!("2000={a}")];
+		let command = Cli::<TestCliConfig>::command().version("0.0.0");
+		assert!(command.try_get_matches_from(alone).is_err());
 	}
 
 	#[test]
