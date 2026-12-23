@@ -1,0 +1,13 @@
+title: 'validate_block: trie cache improvements'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Improves how the trie cache used by `validate_block` allocates memory. The node cache and the
+    hashed value cache now spread their entries over several smaller hash tables. The caches grow 
+    in smaller steps, and growing them no longer moves all entries into one new table at once.
+
+    Lookups and inserts behave as before.
+
+crates:
+- name: cumulus-pallet-parachain-system
+  bump: patch

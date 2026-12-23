@@ -36,7 +36,7 @@
 //!
 //! [`MaxCollators`] optionally caps how many validators are returned. Governance can start with a
 //! low cap and raise it in steps, or lower it again, to roll out validator collators gradually.
-//! Under a cap the pallet draws the validators at random at the first forced rotation after a set
+//! The pallet draws the validators at random at the first forced rotation after a set
 //! arrives or the cap changes, and returns them until the next draw. The draw shuffles the whole
 //! set with a seed made of the genesis hash, the era and the relay chain epoch randomness cached in
 //! [`EpochRandomness`], then keeps the first validators with registered keys up to the cap. Every
@@ -45,10 +45,11 @@
 //! randomness cached at the time of the draw. The seed includes the genesis hash, so each chain
 //! draws independently from the same set. A drawn validator that removes its keys is dropped at
 //! the next rotation and its place stays empty, and a validator that registers keys after the draw
-//! waits, until the next set or cap change. Without a cap, key changes take effect at the next
-//! rotation. Each set, so each era, gets a new draw, which is enacted at the second forced rotation
-//! with no notice, so a validator with keys must already run a synced collator node to collate
-//! when drawn.
+//! waits, until the next set or cap change. Each set, so each era, gets a new draw, which is
+//! enacted at the second forced rotation with no notice, so a validator with keys must already
+//! run a synced collator node to collate when drawn.
+//!
+//! Until governance sets it, the cap is [`Config::DefaultMaxCollators`].
 //!
 //! The pallet implements [`cumulus_pallet_parachain_system::OnSystemEvent`]. The runtime must
 //! include it in the `OnSystemEvent` of `cumulus-pallet-parachain-system`, alone or in a tuple
@@ -76,16 +77,30 @@
 //! The returned validators author blocks like any collator, so a `pallet-collator-selection` event
 //! handler pays them from its pot and records them in `LastAuthoredBlock`.
 //!
-//! The pallet is also a `pallet_authorship::EventHandler` and counts the blocks each author
-//! produces in [`AuthoredBlocks`]. At a report-time, it removes the counts of the authors outside
-//! the stored set, and hands the counts of the others to [`Config::BlockReporter`] in one call. The
-//! reporter delivers them to the chain that runs `pallet-staking-async` + `points-convertor`, where
-//! they become era points. A report has at most one entry per validator of the stored set, and the
-//! pallet's `integrity_test` checks that [`Config::MaxValidators`] entries fit the reporter's
+//! The pallet is also a `pallet_authorship::EventHandler` and counts in [`AuthoredBlocks`] the
+//! blocks of each author that is in [`DrawnCollators`] when the block is authored. Blocks of other
+//! authors, such as invulnerables, candidates and validators that are not drawn, are not counted.
+//! Each block is checked against [`DrawnCollators`] as stored when the block is authored, so a
+//! later draw does not change which counts are reported. The runtime must initialize
+//! pallet-authorship before pallet-session, so the author of a block that draws again is checked
+//! against the previous draw.
+//!
+//! [`DrawnCollators`] is written when pallet-session queues the list, one rotation before it is
+//! enacted. So the block between the two forced rotations of a new draw is checked against the new
+//! draw, although the previous session validators author it. A drawn validator that removes its
+//! keys leaves [`DrawnCollators`] at the next rotation, and the blocks it authors in the session
+//! until its removal is enacted are not counted.
+//!
+//! At report time, the pallet removes the counts of the authors outside the stored set, which are
+//! drawn validators that are not in the latest set, and hands the counts of the others to
+//! [`Config::BlockReporter`] in one call. The reporter delivers them to the chain that runs
+//! `pallet-staking-async` + `points-convertor`, where they become era points. A report has at most
+//! one entry per validator of the stored set, and the pallet's `integrity_test` checks that
+//! [`Config::MaxValidators`] entries fit the reporter's
 //! [`ReportAuthoredBlocks::max_message_size`], so a full report is never too large to send and is
 //! not split. If the reporter rejects it, the counts of ONLY the _currently stored validators_ are
 //! kept for the next report, so [`AuthoredBlocks`] never holds more than the stored set plus the
-//! authors since the last report. Without a stored set every count is dropped.
+//! drawn authors since the last report. Without a stored set every count is dropped.
 //!
 //! A report runs in every block whose number is a multiple of [`ReportPeriod`], and once per
 //! stored set shortly before the expected end of its era. The pallet records the arrival time of
@@ -99,11 +114,13 @@
 //! or later than expected, a set that never arrives, and the time before the first set arrives. If
 //! both reports fall in the same block, the pallet reports once.
 //!
-//! A runtime must configure `pallet-collator-selection`'s `KickThreshold` to exceed a full Aura
-//! round of the merged list, [`Config::MaxValidators`] plus the invulnerables and candidates, times
-//! the blocks the chain produces per Aura slot. Otherwise bonded candidates are kicked as stale
-//! between their slots. [`Config::MaxValidators`] rather than the cap is the bound, since the cap
-//! can be raised or removed without a runtime upgrade.
+//! A runtime must configure `pallet-collator-selection`'s `KickThreshold` to exceed two Aura
+//! rounds of the merged list, [`Config::MaxValidators`] plus the invulnerables and candidates,
+//! times the blocks the chain produces per Aura slot. A change of the list length at a session
+//! boundary can delay a collator's next turn by up to one more round. Otherwise bonded candidates
+//! are kicked as stale between their slots. [`Config::MaxValidators`] rather than the cap is the
+//! bound, since the cap can be raised or removed without a runtime upgrade.
+//! `parachains_common::impls::KickThreshold` derives such a value.
 //!
 //! ## TODO
 //!
@@ -131,6 +148,7 @@ mod tests;
 
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmarking;
+pub mod migrations;
 #[cfg(any(test, feature = "runtime-benchmarks"))]
 mod relay_proof;
 pub mod weights;
@@ -223,8 +241,34 @@ pub mod pallet {
 	pub struct EraCollators<AccountId, MaxValidators: Get<u32>> {
 		/// The era of the set the collators were taken from.
 		pub era: EraIndex,
-		/// The collators, in drawn order under a cap and in account order without one.
+		/// The collators, in drawn order.
 		pub collators: BoundedVec<AccountId, MaxValidators>,
+	}
+
+	/// How many validators of the stored set are drawn as collators.
+	#[frame_support::stored]
+	#[derive(Copy)]
+	pub enum CollatorDraw {
+		/// Every validator with registered keys.
+		#[codec(index = 0)]
+		All,
+		/// Up to this many validators with registered keys.
+		#[codec(index = 1)]
+		UpTo(u32),
+		/// No validator.
+		#[codec(index = 2)]
+		None,
+	}
+
+	impl CollatorDraw {
+		/// The largest number of validators drawn.
+		pub fn limit(self) -> u32 {
+			match self {
+				Self::None => 0,
+				Self::UpTo(max) => max,
+				Self::All => u32::MAX,
+			}
+		}
 	}
 
 	/// Progress of the two rotations that bring a received set into force.
@@ -242,6 +286,7 @@ pub mod pallet {
 	}
 
 	#[pallet::pallet]
+	#[pallet::storage_version(crate::migrations::STORAGE_VERSION)]
 	pub struct Pallet<T>(_);
 
 	/// Configuration trait of this pallet.
@@ -263,12 +308,11 @@ pub mod pallet {
 
 		/// Maximum number of entries of [`AuthoredBlocks`] that one report reads.
 		///
-		/// Authors are counted between two reports: the validators of the stored set, and the
-		/// other collators of the chain, such as invulnerables and candidates. A sensible value is
-		/// [`Config::MaxValidators`], plus the maximum number of other collators the chain may
-		/// have, plus a small buffer for the authors that leave the collators before the next
-		/// report. Entries beyond it wait for the next report. The `integrity_test` checks that a
-		/// report of this many entries fits a block.
+		/// Only drawn validators are counted between two reports, see [`DrawnCollators`]. A
+		/// sensible value is [`Config::MaxValidators`], plus a small buffer for the validators of
+		/// an earlier draw that are counted before the next report. Entries beyond it wait for the
+		/// next report. The `integrity_test` checks that a report of this many entries fits a
+		/// block.
 		#[pallet::constant]
 		type MaxEntriesPerReport: Get<u32>;
 
@@ -277,6 +321,14 @@ pub mod pallet {
 
 		/// Hands the block counts of one report to the chain that credits them.
 		type BlockReporter: ReportAuthoredBlocks<Self::AccountId>;
+
+		/// Value of [`MaxCollators`] until governance sets it.
+		///
+		/// A runtime upgrade that changes it keeps the collators drawn under the previous value
+		/// until the next draw, unless the upgrade sets [`PendingRotation`] to
+		/// [`RotationState::AwaitingQueue`].
+		#[pallet::constant]
+		type DefaultMaxCollators: Get<CollatorDraw>;
 
 		/// Number of blocks between two reports until governance sets [`ReportPeriod`].
 		#[pallet::constant]
@@ -314,8 +366,9 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type ExternalSetReceivedAt<T: Config> = StorageValue<_, u64, OptionQuery>;
 
-	/// Maximum number of validators returned as collators, `None` returns every validator with
-	/// registered keys. Only validators with keys count against the cap.
+	/// How many validators are returned as collators, see [`CollatorDraw`]. Only validators with
+	/// keys count against the cap. It is [`Config::DefaultMaxCollators`] until
+	/// [`Pallet::set_max_collators`] stores a value.
 	///
 	/// The cap applies before the union with the other session manager. A validator that the
 	/// other session manager also returns takes a place under the cap without adding a collator.
@@ -325,19 +378,19 @@ pub mod pallet {
 	/// the cap so that the merged list, invulnerables and candidates included, keeps a
 	/// session-change header within that limit.
 	///
-	/// Under a cap the validators are drawn at random, see [`DrawnCollators`].
+	/// The validators are drawn at random, see [`DrawnCollators`].
 	///
 	/// A change with a stored set forces two rotations. The first draws [`DrawnCollators`] again
 	/// from the stored set, so the drawn validators can change. The change is in force two blocks
 	/// later. Removing the cap returns every validator of the stored set with registered keys.
 	#[pallet::storage]
-	pub type MaxCollators<T: Config> = StorageValue<_, u32, OptionQuery>;
+	pub type MaxCollators<T: Config> =
+		StorageValue<_, CollatorDraw, ValueQuery, <T as Config>::DefaultMaxCollators>;
 
 	/// The collators last returned to pallet-session, taken from [`ExternalValidatorSet`].
 	///
 	/// Written at every session rotation, and holds only validators that had registered keys at
-	/// that rotation. Without [`MaxCollators`] it is every validator of the set with keys, in
-	/// account order. Under a cap it is the draw made at the first rotation after a set arrives or
+	/// that rotation. It is the draw made at the first rotation after a set arrives or
 	/// the cap changes, and each later rotation returns it again without the validators that have
 	/// removed their keys since. `None` when the last rotation returned no list, as before the
 	/// first set arrives.
@@ -350,6 +403,8 @@ pub mod pallet {
 	/// previous set or cap: it can be of an older era, missing before the first draw, and not a
 	/// subset of [`ExternalValidatorSet`]. Otherwise it belongs to the era of
 	/// [`ExternalValidatorSet`] and is a subset of it, of at most [`MaxCollators`] validators.
+	///
+	/// Only the blocks of authors in it are counted in [`AuthoredBlocks`].
 	#[pallet::storage]
 	pub type DrawnCollators<T: Config> =
 		StorageValue<_, EraCollators<T::AccountId, T::MaxValidators>, OptionQuery>;
@@ -369,7 +424,7 @@ pub mod pallet {
 	pub type ReportPeriod<T: Config> =
 		StorageValue<_, BlockNumberFor<T>, ValueQuery, T::DefaultReportPeriod>;
 
-	/// Blocks authored since the last report, per author.
+	/// Blocks authored since the last report, per drawn author.
 	#[pallet::storage]
 	pub type AuthoredBlocks<T: Config> =
 		CountedStorageMap<_, Twox64Concat, T::AccountId, u32, ValueQuery>;
@@ -390,7 +445,7 @@ pub mod pallet {
 		/// A validator set was stored for an era.
 		ValidatorSetReceived { era: EraIndex, count: u32 },
 		/// The maximum number of validator collators was changed.
-		MaxCollatorsSet { max: Option<u32> },
+		MaxCollatorsSet { max: CollatorDraw },
 		/// No external set is stored, so no validators were returned for the session, with or
 		/// without a cap. This happens in the sessions after this pallet is added to a runtime and
 		/// before the first set arrives, so it is not an `UnexpectedKind`.
@@ -398,16 +453,17 @@ pub mod pallet {
 		/// `drawn_len` of the `external_len` validators of the set of `era`, all with registered
 		/// keys, were returned for a session and recorded in [`DrawnCollators`]. `new_external` is
 		/// `true` at the first rotation after a set arrives or the cap changes, and `false` at the
-		/// later ones, which under a cap return the previous draw again.
+		/// later ones, which return the previous draw again.
 		CollatorsDrawn { era: EraIndex, external_len: u32, drawn_len: u32, new_external: bool },
 		/// The number of blocks between two reports was changed.
 		ReportPeriodSet { period: BlockNumberFor<T> },
-		/// The block counts of `authors` authors were removed. The `reported` of them in the
-		/// stored set were handed to the reporter and the others were dropped.
+		/// The block counts of `authors` drawn authors were removed. The `reported` of them in the
+		/// stored set were handed to the reporter, and the others, which are not in the stored
+		/// set, were dropped.
 		BlocksReported { authors: u32, reported: u32 },
 		/// The reporter rejected the block counts. The counts of the `kept` authors in the stored
-		/// set are kept for the next report, and those of the `dropped` other authors were
-		/// removed.
+		/// set are kept for the next report, and those of the `dropped` authors that are not in
+		/// the stored set were removed.
 		BlocksReportFailed { kept: u32, dropped: u32 },
 		/// The expected time from the arrival of a set to the end of its era was changed.
 		ExpectedEraDurationSet { duration: u64 },
@@ -584,11 +640,10 @@ pub mod pallet {
 		/// Set the maximum number of validators returned as collators.
 		///
 		/// With a stored set, the change forces two rotations and the first draws
-		/// [`DrawnCollators`] again, so the drawn validators can change. `None` returns the whole
-		/// stored set from then on.
+		/// [`DrawnCollators`] again, so the drawn validators can change.
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::WeightInfo::set_max_collators())]
-		pub fn set_max_collators(origin: OriginFor<T>, max: Option<u32>) -> DispatchResult {
+		pub fn set_max_collators(origin: OriginFor<T>, max: CollatorDraw) -> DispatchResult {
 			T::UpdateOrigin::ensure_origin(origin)?;
 			MaxCollators::<T>::set(max);
 			if ExternalValidatorSet::<T>::exists() {
@@ -719,8 +774,8 @@ pub mod pallet {
 		/// Weight of [`Self::report_blocks`] with `authors` entries read from [`AuthoredBlocks`].
 		///
 		/// An entry of a validator in the stored set is handed to the reporter and removed, while
-		/// an entry of another author is only removed, which costs less. So the weight assumes as
-		/// many validators as the set holds, and the other authors beyond them.
+		/// an entry of an author outside the stored set is only removed, which costs less. So the
+		/// weight assumes as many validators as the set holds, and the other authors beyond them.
 		pub(crate) fn report_weight(authors: u32) -> Weight {
 			let validators = authors.min(T::MaxValidators::get());
 			T::WeightInfo::report_blocks(validators, authors.saturating_sub(validators))
@@ -729,9 +784,9 @@ pub mod pallet {
 		/// Hand the counted blocks of the stored validators to [`Config::BlockReporter`].
 		///
 		/// Hands the counts of every author in [`ExternalValidatorSet`] to the reporter in one
-		/// call, and removes the counts of the other authors. The filter is the latest set, so
-		/// once a new set arrives, the counts of a [`DrawnCollators`] validator that is not in it
-		/// are dropped. The counts handed over are removed only if the reporter accepts them, and
+		/// call, and removes the counts of the other authors. Only drawn validators are counted,
+		/// so the other authors are validators of an earlier draw that are not in the latest set.
+		/// The counts handed over are removed only if the reporter accepts them, and
 		/// the reporter's storage changes are rolled back if it rejects them. Without a stored
 		/// set every count is removed.
 		///
@@ -847,26 +902,17 @@ pub mod pallet {
 				drawn.collators.iter().all(|v| set.validators.contains(v)),
 				"a drawn collator is not in the stored validator set"
 			);
-			match MaxCollators::<T>::get() {
-				Some(cap) => {
-					ensure!(
-						drawn.collators.len() <= cap as usize,
-						"more collators are drawn than the cap allows"
-					);
-					// With the pallet wired as `OnSystemEvent`, `on_relay_state_proof` caches a
-					// value in every block's inherent and the cache is never removed. So this holds
-					// for every draw after the first block that runs the pallet, and flags a
-					// runtime without that wiring.
-					ensure!(
-						EpochRandomness::<T>::exists(),
-						"collators are drawn without a cached relay chain epoch randomness"
-					);
-				},
-				None => ensure!(
-					drawn.collators.windows(2).all(|pair| pair[0] < pair[1]),
-					"without a cap the drawn collators are not in account order"
-				),
-			}
+			ensure!(
+				drawn.collators.len() <= MaxCollators::<T>::get().limit() as usize,
+				"more collators are drawn than the cap allows"
+			);
+			// With the pallet wired as `OnSystemEvent`, `on_relay_state_proof` caches a value in
+			// every block's inherent and the cache is never removed. So this holds for every draw
+			// after the first block that runs the pallet, and flags a runtime without that wiring.
+			ensure!(
+				EpochRandomness::<T>::exists(),
+				"collators are drawn without a cached relay chain epoch randomness"
+			);
 			Ok(())
 		}
 
@@ -914,17 +960,11 @@ pub mod pallet {
 			// Drawn and filtered at the rotation, which pallet-session weighs as the whole block,
 			// since the key reads may not fit the weight of the message or report that delivers
 			// the set.
-			let collators: Vec<_> = match (MaxCollators::<T>::get(), new_external) {
-				// no cap: every validator of the set with keys, in account order.
-				(None, _) => external_set
-					.validators
-					.into_iter()
-					.filter(T::ValidatorRegistration::is_registered)
-					.collect(),
-				// a cap, and a new set or cap: draw again, from the validators with keys.
-				(Some(cap), true) => Self::draw_collators(external_set, cap),
-				// a cap, nothing new: the last draw, without those that removed their keys since.
-				(Some(_), false) => match DrawnCollators::<T>::get() {
+			let collators: Vec<_> = match new_external {
+				// a new set or cap: draw again, from the validators with keys.
+				true => Self::draw_collators(external_set, MaxCollators::<T>::get().limit()),
+				// nothing new: the last draw, without those that removed their keys since.
+				false => match DrawnCollators::<T>::get() {
 					Some(prev) => prev
 						.collators
 						.into_iter()
@@ -962,12 +1002,16 @@ pub mod pallet {
 	}
 
 	impl<T: Config> pallet_authorship::EventHandler<T::AccountId, BlockNumberFor<T>> for Pallet<T> {
-		/// Counts the block for `author` in [`AuthoredBlocks`].
+		/// Counts the block for `author` in [`AuthoredBlocks`] if `author` is in
+		/// [`DrawnCollators`].
 		fn note_author(author: T::AccountId) {
 			frame_system::Pallet::<T>::register_extra_weight_unchecked(
 				T::WeightInfo::note_author(),
 				DispatchClass::Mandatory,
 			);
+			if !DrawnCollators::<T>::get().is_some_and(|drawn| drawn.collators.contains(&author)) {
+				return;
+			}
 			AuthoredBlocks::<T>::mutate(author, |blocks| blocks.saturating_inc());
 		}
 	}

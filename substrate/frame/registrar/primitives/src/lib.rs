@@ -110,7 +110,8 @@ pub enum MessageToRelayV1<AccountId> {
 	/// Ask the relay chain to authorize a validation code upgrade for `para_id`.
 	///
 	/// As with a registration, the blob itself is not sent: the relay chain is told which bytes to
-	/// accept and they are uploaded to it separately. Answered with
+	/// accept and they are uploaded to it separately. Ownership and the lock are checked on the
+	/// parachain, so nothing about the caller travels with this. Answered with
 	/// [`MessageToParaV1::CodeUpgradeResponse`].
 	#[codec(index = 3)]
 	AuthorizeCodeUpgrade {
@@ -141,9 +142,7 @@ pub enum MessageToRelayV1<AccountId> {
 /// Registrar report messages sent back to the parachain.
 ///
 /// The variant's `#[codec(index)]` is the on-wire version tag.
-#[derive(
-	Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq, Debug, TypeInfo)]
 pub enum MessageToPara {
 	/// Version 1 of the registrar report messages to the parachain.
 	#[codec(index = 0)]
@@ -151,9 +150,7 @@ pub enum MessageToPara {
 }
 
 /// Version 1 payloads for [`MessageToPara`].
-#[derive(
-	Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq, Debug, TypeInfo)]
 pub enum MessageToParaV1 {
 	/// Report how a registration requested with [`MessageToRelayV1::Register`] ended.
 	///
@@ -226,8 +223,8 @@ pub enum MessageToParaV1 {
 	},
 	/// Answer a [`MessageToRelayV1::SetCurrentHead`].
 	///
-	/// The parachain checks the head against its own mirror of the relay chain's limits first, so
-	/// a refusal here means the two have drifted apart.
+	/// The parachain checks that it holds the para and that the head fits its own mirror of the
+	/// relay chain's limits first, so a refusal here means the two have drifted apart.
 	#[codec(index = 5)]
 	SetHeadResponse {
 		/// The para id the answer is about.
@@ -244,6 +241,53 @@ pub enum MessageToParaV1 {
 	HeadNoted {
 		/// The para id that produced a head.
 		para_id: ParaId,
+	},
+	/// A para's request about itself, relayed by the relay chain.
+	#[codec(index = 7)]
+	Relayed {
+		/// The para that sent the request, taken from its origin on the relay chain.
+		para_id: ParaId,
+		/// What the para asks for.
+		request: ParaRequestV1,
+	},
+}
+
+/// A request a para makes about itself through the relay chain, for a para with no channel to
+/// the registrar parachain.
+///
+/// The variant's `#[codec(index)]` is the on-wire version tag.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq, Debug, TypeInfo)]
+pub enum ParaRequest {
+	/// Version 1 of the para requests.
+	#[codec(index = 0)]
+	V1(ParaRequestV1),
+}
+
+/// Version 1 payloads for [`ParaRequest`], each running the registrar call of the same name.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Eq, PartialEq, Debug, TypeInfo)]
+pub enum ParaRequestV1 {
+	/// Lock the para, keeping its manager out.
+	#[codec(index = 0)]
+	AddLock,
+	/// Lift the para's lock.
+	#[codec(index = 1)]
+	RemoveLock,
+	/// Drop the para.
+	#[codec(index = 2)]
+	Deregister,
+	/// Authorize a validation code upgrade.
+	#[codec(index = 3)]
+	ScheduleCodeUpgrade {
+		/// Blake2-256 hash of the validation code that will be uploaded.
+		code_hash: H256,
+		/// Length of the validation code that will be uploaded, in bytes.
+		code_len: u32,
+	},
+	/// Set the para's current head.
+	#[codec(index = 4)]
+	SetCurrentHead {
+		/// The new head data.
+		head: Vec<u8>,
 	},
 }
 
@@ -269,7 +313,9 @@ pub enum FailureReason {
 	/// The head data or the declared code length is not acceptable to the relay chain.
 	#[codec(index = 1)]
 	InvalidOnboardingData,
-	// Index 2 is reserved for `NotRegistered`, which lands with the deregister flow.
+	/// The relay chain does not know this para id, e.g. a deregistration overtook the request.
+	#[codec(index = 2)]
+	NotRegistered,
 	/// The relay chain is already holding as many pending registrations as it will accept.
 	#[codec(index = 3)]
 	TooManyPending,
@@ -277,6 +323,16 @@ pub enum FailureReason {
 	/// offboarding could not be scheduled (e.g. a PVF pre-check is still in progress).
 	#[codec(index = 4)]
 	NotDeregisterable,
+	/// The head data is larger than the relay chain accepts.
+	#[codec(index = 5)]
+	HeadDataTooLarge,
+	/// The registry will not take this upgrade now, e.g. one is already in flight or the para is
+	/// in its post-upgrade cooldown.
+	#[codec(index = 6)]
+	CannotUpgradeCode,
+	/// The declared validation code length is outside what the relay chain accepts.
+	#[codec(index = 7)]
+	InvalidCodeSize,
 }
 
 /// The parachain registry, as `pallet-registrar-relay` needs to see it.
@@ -331,6 +387,10 @@ pub trait ParachainRegistrar {
 	/// Whether `para_id` could take a code upgrade of this size right now.
 	#[allow(clippy::result_unit_err)]
 	fn check_code_upgrade(para_id: ParaId, code_len: u32) -> Result<(), ()>;
+
+	/// Leave `para_id` registered and free to take a code upgrade.
+	#[cfg(feature = "runtime-benchmarks")]
+	fn setup_worst_case_code_upgrade(para_id: ParaId) -> sp_runtime::DispatchResult;
 
 	/// Schedule a validation code upgrade for `para_id`.
 	fn schedule_code_upgrade(
@@ -391,4 +451,30 @@ impl<AccountId> ReceiveMigratedParas<AccountId> for () {
 	}
 
 	fn receive_next_free_para_id(_: ParaId) {}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn relayed_requests_keep_their_wire_encoding() {
+		let code_hash = H256::repeat_byte(0xaa);
+		let upgrade = [&[3u8][..], code_hash.as_bytes(), &9u32.to_le_bytes()].concat();
+
+		assert_eq!(ParaRequest::V1(ParaRequestV1::AddLock).encode(), vec![0, 0]);
+		assert_eq!(ParaRequestV1::RemoveLock.encode(), vec![1]);
+		assert_eq!(ParaRequestV1::Deregister.encode(), vec![2]);
+		assert_eq!(ParaRequestV1::ScheduleCodeUpgrade { code_hash, code_len: 9 }.encode(), upgrade);
+		// Compact length 2 is `0x08`.
+		assert_eq!(ParaRequestV1::SetCurrentHead { head: vec![7, 7] }.encode(), vec![4, 8, 7, 7]);
+		assert_eq!(
+			MessageToPara::V1(MessageToParaV1::Relayed {
+				para_id: 2000,
+				request: ParaRequestV1::AddLock
+			})
+			.encode(),
+			[&[0u8, 7][..], &2000u32.to_le_bytes(), &[0]].concat()
+		);
+	}
 }
