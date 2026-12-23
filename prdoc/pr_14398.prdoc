@@ -1,0 +1,13 @@
+title: 'Disputes: track the session of included candidates'
+
+doc:
+- audience: Node Dev
+  description: |-
+    Keep track of the session in which candidates were backed or included, and use it consistently
+    when batching and importing dispute statements.
+
+crates:
+- name: polkadot-node-core-dispute-coordinator
+  bump: patch
+- name: polkadot-dispute-distribution
+  bump: patch
