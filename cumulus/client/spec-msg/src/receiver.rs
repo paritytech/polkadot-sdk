@@ -154,7 +154,7 @@ where
 			pool.newest_root().as_ref() == Some(root) &&
 			wants.registers.keys().all(|id| {
 				let stream = id.peer_ack_stream(self.us).1;
-				pool.heads.get(&stream).is_some_and(|head| head.under == *root)
+				pool.heads.get(&stream).is_some_and(|by_root| by_root.contains_key(&root.0))
 			}) && wants
 			.channels
 			.iter()
@@ -670,7 +670,7 @@ fn ready_head<'a>(
 	cursor: MessagePosition,
 	root: &StreamsRoot,
 ) -> Option<&'a HeadRead> {
-	let head = pool.heads.get(&stream)?;
+	let head = pool.heads.get(&stream)?.get(&root.0)?;
 	if head.frontier.leaf_count() < cursor.0 ||
 		Register::decode_all(&mut &head.payload[..]).is_err()
 	{
