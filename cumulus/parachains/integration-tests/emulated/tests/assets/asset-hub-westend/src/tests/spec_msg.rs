@@ -110,9 +110,6 @@ fn penpal_reserve_transfers_wnd_to_asset_hub_westend_over_spec_msg() {
 	AssetHubWestend::fund_accounts(vec![(sovereign, amount * 2)]);
 	let before = AssetHubWestend::execute_with(|| ah::Balances::free_balance(&beneficiary));
 
-	PenpalA::execute_with(|| {
-		assert_ok!(SpecMessaging::open_channel(RuntimeOrigin::root(), hub, 0, 0));
-	});
 	AssetHubWestend::execute_with(|| {
 		assert_ok!(ah::SpecMessaging::accept_open_channel(
 			ah::RuntimeOrigin::root(),
@@ -121,6 +118,9 @@ fn penpal_reserve_transfers_wnd_to_asset_hub_westend_over_spec_msg() {
 			0,
 			MAX_SPECULATIVE_MESSAGE_LEN,
 		));
+	});
+	PenpalA::execute_with(|| {
+		assert_ok!(SpecMessaging::open_channel(RuntimeOrigin::root(), hub, 0, 0));
 	});
 	let message_id = PenpalA::execute_with(|| {
 		assert!(xcm_channel_open(hub.into()));
@@ -177,9 +177,6 @@ fn asset_hub_westend_reserve_transfers_wnd_to_penpal_over_spec_msg() {
 	let before = PenpalA::execute_with(|| {
 		penpal_runtime::Assets::balance(RelayLocation::get(), &beneficiary)
 	});
-	AssetHubWestend::execute_with(|| {
-		assert_ok!(ah::SpecMessaging::open_channel(ah::RuntimeOrigin::root(), peer, 0, 0));
-	});
 	PenpalA::execute_with(|| {
 		assert_ok!(SpecMessaging::accept_open_channel(
 			RuntimeOrigin::root(),
@@ -188,6 +185,9 @@ fn asset_hub_westend_reserve_transfers_wnd_to_penpal_over_spec_msg() {
 			0,
 			MAX_SPECULATIVE_MESSAGE_LEN,
 		));
+	});
+	AssetHubWestend::execute_with(|| {
+		assert_ok!(ah::SpecMessaging::open_channel(ah::RuntimeOrigin::root(), peer, 0, 0));
 	});
 	let message_id = AssetHubWestend::execute_with(|| {
 		assert!(matches!(ah::ParachainSystem::get_channel_status(peer), ChannelStatus::Ready(..)));

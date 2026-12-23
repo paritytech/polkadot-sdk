@@ -26,7 +26,7 @@
 //! the first spec-msg action of `N+1` clears the previous block's payloads and transient state.
 //!
 //! Run this pallet last in `PreInherents` so it captures the remaining block weight for the
-//! messaging inherent.
+//! messaging inherent. Without this hook, the pallet consumes no inbound messages.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
