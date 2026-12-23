@@ -2831,6 +2831,8 @@ mod xcm_layer {
 					LossyRead { frontier: MmrFrontier::new(), payload: open_register().encode() }
 				)
 			));
+			let factor = || SpecMessaging::get_fee_factor(first.recipient);
+			assert_eq!(factor(), FixedU128::from_u32(1), "lane 0 is still full");
 			for _ in 0..window {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			}
@@ -2848,6 +2850,11 @@ mod xcm_layer {
 				let ack = Register { up_to: MessagePosition(up_to), status };
 				let read = next_register(first, &mut frontier, ack);
 				assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+				assert_eq!(
+					factor(),
+					FixedU128::from_rational(11025, 10000),
+					"lane 1 is still full"
+				);
 			}
 			assert!(!OutChannels::<Test>::contains_key(first));
 		});
