@@ -251,6 +251,7 @@ impl ChainScraper {
 	}
 
 	/// Session in which the candidate was put on chain, `None` if it was not seen.
+	/// A candidate can only be in a single session.
 	pub fn candidate_session(&self, candidate_hash: &CandidateHash) -> Option<SessionIndex> {
 		self.inclusions
 			.session(candidate_hash)
@@ -294,7 +295,17 @@ impl ChainScraper {
 
 			// The block is scraped again with the next leaf if the runtime calls below fail.
 			let events = get_candidate_events(sender, block_hash).await?;
-			let Some(votes) = get_on_chain_votes(sender, block_hash).await? else { continue };
+			let Some(votes) = get_on_chain_votes(sender, block_hash).await? else {
+				if !events.is_empty() {
+					gum::warn!(
+						target: LOG_TARGET,
+						?block_number,
+						?block_hash,
+						"Candidate events without on chain votes, skipping block"
+					);
+				}
+				continue;
+			};
 
 			let receipts_for_block =
 				self.process_candidate_events(events, block_number, block_hash, votes.session);

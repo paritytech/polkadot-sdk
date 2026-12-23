@@ -113,7 +113,7 @@ pub struct DisputesReceiver<Sender, AD> {
 	/// Rate limiting queue for each peer (only authorities).
 	peer_queues: PeerQueues,
 
-	/// Currently active batches of imports per candidate.
+	/// Currently active batches of imports per session and candidate.
 	batches: Batches,
 
 	/// Authority discovery service:

@@ -28,8 +28,8 @@ use polkadot_node_subsystem_types::OverseerSignal;
 use polkadot_primitives::{
 	node_features, ApprovalVotingParams, AsyncBackingParams, CandidateEvent,
 	CandidateReceiptV2 as CandidateReceipt, CoreIndex, CoreState, GroupIndex, GroupRotationInfo,
-	Id as ParaId, IndexedVec, NodeFeatures, OccupiedCore, ScheduledCore, SessionIndex, SessionInfo,
-	ValidationCode, ValidatorIndex, MAX_COALESCE_APPROVALS,
+	Id as ParaId, IndexedVec, NodeFeatures, OccupiedCore, ScheduledCore, ScrapedOnChainVotes,
+	SessionIndex, SessionInfo, ValidationCode, ValidatorIndex, MAX_COALESCE_APPROVALS,
 };
 use sp_consensus_babe::Epoch as BabeEpoch;
 use sp_core::H256;
@@ -332,7 +332,12 @@ impl MockRuntimeApi {
 							_parent,
 							RuntimeApiRequest::FetchOnChainVotes(tx),
 						) => {
-							tx.send(Ok(None)).unwrap();
+							let votes = ScrapedOnChainVotes {
+								session: self.state.session_index,
+								backing_validators_per_candidate: vec![],
+								disputes: vec![],
+							};
+							tx.send(Ok(Some(votes))).unwrap();
 						},
 						RuntimeApiMessage::Request(
 							_parent,

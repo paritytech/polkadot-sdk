@@ -37,7 +37,7 @@ use super::{
 	BATCH_COLLECTING_INTERVAL,
 };
 
-/// A single batch (per candidate) as managed by `Batches`.
+/// A single batch (per session and candidate) as managed by `Batches`.
 mod batch;
 
 /// Queue events in time and wait for them to become ready.
