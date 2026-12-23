@@ -34,8 +34,6 @@ pub const ROOTS_KEPT: usize = 8;
 /// A verified head read of an `Ack` stream: what one register read carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadRead {
-	/// The root the head was read under.
-	pub under: StreamsRoot,
 	/// The stream just before the head leaf; its leaf count is the head's position.
 	pub frontier: MmrFrontier,
 	/// The head payload: an encoded `Register`.
@@ -56,8 +54,8 @@ pub struct SourcePool {
 	pub(crate) roots: VecDeque<StreamsRoot>,
 	/// Channel payloads, by stream and position.
 	pub(crate) payloads: BTreeMap<StreamId, BTreeMap<u64, Vec<u8>>>,
-	/// The newest head read per `Ack` stream.
-	pub(crate) heads: BTreeMap<StreamId, HeadRead>,
+	/// Head reads by `Ack` stream and root hash. A block can use an older root than the newest.
+	pub(crate) heads: BTreeMap<StreamId, BTreeMap<Hash, HeadRead>>,
 	/// Bindings by `(stream, leaf count)` and root hash.
 	pub(crate) bindings: BTreeMap<(StreamId, u64), BTreeMap<Hash, Binding>>,
 	/// Per channel, the receiver cursor at fetch time through to the newest root's leaf count.
@@ -94,12 +92,15 @@ impl SourcePool {
 		self.reach.clear();
 		while self.roots.len() > ROOTS_KEPT {
 			if let Some(old) = self.roots.pop_front() {
-				self.heads.retain(|_, head| head.under != old);
+				for by_root in self.heads.values_mut() {
+					by_root.remove(&old.0);
+				}
 				for by_root in self.bindings.values_mut() {
 					by_root.remove(&old.0);
 				}
 			}
 		}
+		self.heads.retain(|_, by_root| !by_root.is_empty());
 		self.bindings.retain(|_, by_root| !by_root.is_empty());
 		previous.is_some()
 	}
@@ -173,13 +174,12 @@ impl SourcePool {
 
 	/// The head is the last leaf under this root, so its lift needs no extension nodes.
 	pub fn insert_head(&mut self, stream: StreamId, under: StreamsRoot, response: HeadResponse) {
-		let head =
-			HeadRead { under, frontier: response.frontier, payload: response.payload.into_inner() };
+		let head = HeadRead { frontier: response.frontier, payload: response.payload.into_inner() };
 		let count = head.end_count();
 		self.insert_binding(
 			stream,
 			count,
-			head.under,
+			under,
 			Binding {
 				extension: MmrExtensionProof {
 					leaf_count: count,
@@ -188,11 +188,11 @@ impl SourcePool {
 				tree_proof: response.tree_proof,
 			},
 		);
-		self.heads.insert(stream, head);
+		self.heads.entry(stream).or_default().insert(under.0, head);
 	}
 
 	/// Keep the bindings above each stream's cursor at the finalized block, `finalized`, under
-	/// every kept root, plus those of the newest head reads. A block built on the finalized one may
+	/// every kept root, plus those of the kept head reads. A block built on the finalized one may
 	/// need them, directly or by rebasing a later binding where the runtime cut its offer.
 	///
 	/// Drop a lane's payloads, reach, head and bindings once a later lane in the same direction and
@@ -210,8 +210,11 @@ impl SourcePool {
 		self.reach.retain(|stream, _| keep_stream(stream));
 		self.heads.retain(|stream, _| keep_stream(stream));
 
-		let heads: BTreeSet<_> =
-			self.heads.iter().map(|(stream, head)| (*stream, head.end_count())).collect();
+		let heads: BTreeSet<_> = self
+			.heads
+			.iter()
+			.flat_map(|(stream, by_root)| by_root.values().map(|head| (*stream, head.end_count())))
+			.collect();
 		self.bindings.retain(|key @ (stream, count), _| match finalized.get(stream) {
 			Some(cursor) => count > cursor || heads.contains(key),
 			None => keep_stream(stream),

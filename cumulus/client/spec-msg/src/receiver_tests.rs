@@ -439,6 +439,25 @@ fn a_returning_root_retries_an_evicted_register_head() {
 }
 
 #[test]
+fn a_block_on_an_older_root_reads_the_register_under_it() {
+	let sender = Sender::new();
+	let receiver = receiver(&sender, Budget::default());
+	let wants = lanes(0, true);
+	let roots = [0, 1].map(|up_to| {
+		let root = sender.author(vec![(ack(US), vec![register(up_to).encode()])]);
+		block_on(receiver.on_root(source(), root, &wants));
+		root
+	});
+	for (up_to, root) in (0..).zip(roots) {
+		let data = receiver.inherent_data(&view_of(wants.clone()), &[(source(), root)].into());
+		let mut chain = Chain::default();
+		let record = chain.enact(&data);
+		assert_eq!(chain.register, Some(register(up_to)));
+		assert_requires(&receiver, &[record], root);
+	}
+}
+
+#[test]
 fn a_register_at_or_below_the_cursor_is_not_offered() {
 	let sender = Sender::new();
 	let root1 = sender.author(vec![(ack(US), vec![register(0).encode()])]);
