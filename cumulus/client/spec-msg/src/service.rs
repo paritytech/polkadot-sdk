@@ -322,12 +322,20 @@ async fn assemble_submission<Block: BlockT, T: Transport + ?Sized>(
 		.collect::<Result<Vec<_>, _>>()?;
 	let sources: std::collections::BTreeSet<_> =
 		records.iter().flat_map(|record| record.entries.keys().copied()).collect();
-	let roots = included_roots(chains, at, sources).await;
+	let mut roots = included_roots(chains, at, sources.iter().copied()).await;
 	let window = |source| chains.recent_provides(at, source);
 	let lifts = match receiver.assemble(&records, &roots, window).await {
 		Ok(lifts) => lifts,
 		Err(error) => {
 			log::debug!(target: LOG_TARGET, "Fetching missing lifts at {at:?}: {error}");
+			// An offboarding source has no newest root, which stops new consumption. The relay
+			// chain still accepts its recent roots for blocks that already consumed.
+			let unlisted = sources.iter().filter(|source| !roots.contains_key(source));
+			let last = futures::future::join_all(unlisted.map(|source| async move {
+				Some((*source, *window(*source).await.ok()?.last()?))
+			}))
+			.await;
+			roots.extend(last.into_iter().flatten());
 			let fetched = receiver
 				.fetch_missing_lifts(&records, &roots, Delay::new(LIFT_FETCH_TIMEOUT))
 				.await;
@@ -865,13 +873,14 @@ mod tests {
 		}
 	}
 
-	#[test]
-	fn a_hung_peer_does_not_cost_a_submission_its_lifts() {
+	/// A collator without cached lifts submits, at relay block 1, a block that consumed the live
+	/// source's `payloads(1, 1)`.
+	fn submit_cold<T: Transport>(
+		chains: &TestChains,
+		transport: Arc<T>,
+	) -> Result<SpecMsgInputs, String> {
 		use sp_runtime::{generic::Block, testing::Header, OpaqueExtrinsic};
 
-		let h = Harness::new();
-		let root = h.source(live()).author(vec![(channel(US), payloads(1, 1))]);
-		h.chains.roots.lock().insert((head(1), live()), root);
 		let read =
 			Interval { start: MmrFrontier::new().root(), end: frontier_at(&payloads(1, 1), 1) };
 		let record = ConsumptionRecord { entries: [(live(), vec![(channel(US), read)])].into() };
@@ -879,20 +888,40 @@ mod tests {
 			header: Header::new_from_number(1),
 			extrinsics: Vec::new(),
 		}];
+		let receiver = Receiver::new(US.into(), Budget::default(), transport);
+		futures::executor::block_on(assemble_submission(
+			&sealed,
+			head(1),
+			&receiver,
+			chains,
+			|_| Ok(record.clone()),
+		))
+	}
+
+	#[test]
+	fn a_hung_peer_does_not_cost_a_submission_its_lifts() {
+		let h = Harness::new();
+		let root = h.source(live()).author(vec![(channel(US), payloads(1, 1))]);
+		h.chains.roots.lock().insert((head(1), live()), root);
 		let transport = Arc::new(OneHangs {
 			serving: h.peers.clone(),
 			hung: PeerId::random(),
 			asked: async_channel::unbounded(),
 		});
-		let receiver = Receiver::new(US.into(), Budget::default(), transport);
-		let inputs = futures::executor::block_on(assemble_submission(
-			&sealed,
-			head(1),
-			&receiver,
-			&*h.chains,
-			|_| Ok(record.clone()),
-		));
+		let inputs = submit_cold(&h.chains, transport);
 		assert!(inputs.is_ok(), "{:?}", inputs.err());
+	}
+
+	#[test]
+	fn a_block_that_consumed_from_an_offboarding_source_is_submitted() {
+		let h = Harness::new();
+		let source = h.source(live());
+		let window = [1, 2].map(|n| source.author(vec![(channel(US), payloads(n, 1))]));
+		// The relay chain names no newest root, but still accepts those in the window.
+		h.chains.windows.lock().insert((head(1), live()), window.to_vec());
+		let inputs = submit_cold(&h.chains, h.peers.clone());
+		assert!(inputs.is_ok(), "{:?}", inputs.err());
+		assert_eq!(*source.log.lock(), [crate::tests::messages(channel(US), 1, window[1], 0)]);
 	}
 
 	#[test]
