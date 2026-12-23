@@ -21,7 +21,7 @@
 
 use crate::{
 	metrics::{FetchKind, Metrics},
-	protocol::{MAX_DECODE_DEPTH, MAX_PAYLOAD_BYTES},
+	protocol::{MAX_DECODE_DEPTH, MAX_PAYLOAD_BYTES, TIMEOUT},
 	LOG_TARGET,
 };
 use codec::{DecodeLimit, Encode};
@@ -32,6 +32,8 @@ use cumulus_primitives_spec_messaging_protocol::{
 	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
 	MAX_SPECULATIVE_MESSAGE_LEN,
 };
+use futures::{select, Future, FutureExt};
+use futures_timer::Delay;
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
 use std::{
@@ -139,11 +141,23 @@ impl Transport for NetworkTransport {
 	}
 
 	async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
-		self.network
+		let response = self
+			.network
 			.request(peer, self.protocol.clone(), request, None, IfDisconnected::TryConnect)
-			.await
-			.map(|(response, _)| response)
-			.map_err(|e| e.to_string())
+			.map(|result| result.map(|(response, _)| response).map_err(|e| e.to_string()));
+		request_with_timeout(response, Delay::new(2 * TIMEOUT)).await
+	}
+}
+
+/// The network's own timeout starts once the request is sent. litep2p can lose a request while it
+/// dials the peer and then never answers it.
+async fn request_with_timeout(
+	request: impl Future<Output = Result<Vec<u8>, String>>,
+	timeout: impl Future<Output = ()>,
+) -> Result<Vec<u8>, String> {
+	select! {
+		response = request.fuse() => response,
+		_ = timeout.fuse() => Err("the network never answered the request".into()),
 	}
 }
 
@@ -343,5 +357,21 @@ pub(crate) async fn fetch_range<T: Transport + ?Sized>(
 	match fetch_with_metrics(transport, source, &request, stored, metrics, kind).await? {
 		MessagesResponse::Range(range) => Ok(range),
 		MessagesResponse::Head(_) => unreachable!("fetch verifies the response variant; qed"),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use futures::{
+		executor::block_on,
+		future::{pending, ready},
+	};
+
+	#[test]
+	fn a_request_the_network_never_answers_times_out() {
+		assert!(block_on(request_with_timeout(pending(), ready(()))).is_err());
+		let response = Ok(vec![1]);
+		assert_eq!(block_on(request_with_timeout(ready(response.clone()), pending())), response);
 	}
 }

@@ -73,7 +73,7 @@ const INBOUND_QUEUE_SIZE: usize = 1024;
 const MAX_QUEUED_PER_PEER: usize = 32;
 
 /// Request timeout.
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Response bytes handed to the network and not yet sent, across all peers. A response waits in
 /// the network until the peer reads it or the request times out, so peers that do not read could
