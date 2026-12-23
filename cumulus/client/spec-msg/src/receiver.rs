@@ -38,7 +38,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	ConsumedStreams, FetchError, InChannelId, LossyRead, MessagingInherentData, OutChannelId,
 	RangeResponse, Register,
 };
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{pin_mut, select_biased, stream::FuturesUnordered, Future, FutureExt, StreamExt};
 use parking_lot::Mutex;
 use std::{
 	collections::{BTreeMap, BTreeSet},
@@ -581,9 +581,9 @@ where
 		&self,
 		records: &[ConsumptionRecord],
 		roots: &BTreeMap<ParaId, StreamsRoot>,
-		deadline: futures_timer::Delay,
+		deadline: impl Future<Output = ()>,
 	) -> BTreeMap<ParaId, SourcePool> {
-		let requests = FuturesUnordered::new();
+		let mut requests = FuturesUnordered::new();
 		{
 			let state = self.state.lock();
 			for (source, streams) in records.iter().flat_map(|record| &record.entries) {
@@ -600,9 +600,16 @@ where
 				}
 			}
 		}
-		let mut requests = requests.take_until(deadline);
+		let deadline = deadline.fuse();
+		pin_mut!(deadline);
 		let mut fetched = BTreeMap::<ParaId, SourcePool>::new();
-		while let Some((source, root, stream, count, lift)) = requests.next().await {
+		loop {
+			// Replies first: the task may get here past the deadline with replies waiting.
+			let reply = select_biased! {
+				reply = requests.next() => reply,
+				_ = deadline => None,
+			};
+			let Some((source, root, stream, count, lift)) = reply else { break };
 			if let Some(lift) = lift {
 				let pool = fetched.entry(source).or_default();
 				pool.insert_binding(stream, count, root, lift);
