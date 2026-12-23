@@ -1,0 +1,9 @@
+title: '[EPMB] check the voter count of a submitted page'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `submit_page` checks that a page has no more voters than a page of the voter snapshot,
+    `VoterSnapshotPerBlock`. A page with more voters fails with the new `signed::Error::TooManyVoters`.
+crates:
+- name: pallet-election-provider-multi-block
+  bump: major

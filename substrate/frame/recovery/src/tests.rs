@@ -63,7 +63,7 @@ fn basic_flow_works() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(BalancesCall::transfer_all { dest: FERDIE, keep_alive: false }.into())
+			Box::new(BalancesCall::<Test>::transfer_all { dest: FERDIE, keep_alive: false }.into())
 		));
 
 		// Alice will still have the friend group deposit
@@ -710,7 +710,11 @@ fn control_inherited_account_works() {
 		let call_hash = call.using_encoded(<T as frame_system::Config>::Hashing::hash);
 
 		// Outer call works:
-		assert_ok!(Recovery::control_inherited_account(signed(FERDIE), ALICE, Box::new(call)));
+		assert_ok!(Recovery::control_inherited_account(
+			signed(FERDIE),
+			ALICE,
+			Box::new(call.into())
+		));
 		// Inner call fails:
 		assert_last_event(Event::<T>::RecoveredAccountControlled {
 			recovered: ALICE,
@@ -731,7 +735,7 @@ fn control_inherited_account_not_inheritor_fails() {
 		let call: RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 
 		assert_noop!(
-			Recovery::control_inherited_account(signed(CHARLIE), ALICE, Box::new(call)),
+			Recovery::control_inherited_account(signed(CHARLIE), ALICE, Box::new(call.into())),
 			Error::<T>::NotInheritor
 		);
 	});
@@ -744,7 +748,7 @@ fn control_inherited_account_no_inheritor_fails() {
 		let call: RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 
 		assert_noop!(
-			Recovery::control_inherited_account(signed(BOB), ALICE, Box::new(call)),
+			Recovery::control_inherited_account(signed(BOB), ALICE, Box::new(call.into())),
 			Error::<T>::NoInheritor
 		);
 	});
@@ -1390,7 +1394,7 @@ fn inheritor_can_slash_higher_priority_attempts_and_remove_friend_groups() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(RecoveryCall::slash_attempt { friend_group_index: 0 }.into())
+			Box::new(RecoveryCall::<Test>::slash_attempt { friend_group_index: 0 }.into())
 		));
 
 		// BOB's security deposit must NOT have been slashed
@@ -1409,7 +1413,7 @@ fn inheritor_can_slash_higher_priority_attempts_and_remove_friend_groups() {
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(RecoveryCall::set_friend_groups { friend_groups: vec![] }.into())
+			Box::new(RecoveryCall::<Test>::set_friend_groups { friend_groups: vec![] }.into())
 		));
 
 		// Friend groups must still be intact
@@ -1455,11 +1459,11 @@ fn inheritor_cannot_bypass_filter_via_utility_batch() {
 		// FERDIE wraps the slash inside a utility::batch call to try to bypass the filter
 		let slash_call: RuntimeCall = RecoveryCall::slash_attempt { friend_group_index: 0 }.into();
 		let batch_call: RuntimeCall =
-			pallet_utility::Call::batch { calls: vec![slash_call] }.into();
+			pallet_utility::Call::batch { calls: vec![slash_call.into()] }.into();
 		assert_ok!(Recovery::control_inherited_account(
 			signed(FERDIE),
 			ALICE,
-			Box::new(batch_call),
+			Box::new(batch_call.into()),
 		));
 
 		// The batch dispatched as ALICE, but the inner slash should have still executed
@@ -1618,8 +1622,30 @@ mod try_state {
 			));
 			assert_eq!(
 				Recovery::do_try_state().unwrap_err(),
-				TryRuntimeError::Other("Attempt has zero SecurityDeposit hold on initiator")
+				TryRuntimeError::Other(
+					"Attempt initiator holds less than the stored security deposit"
+				)
 			);
+		});
+	}
+
+	#[test]
+	fn passes_when_stored_deposit_and_hold_are_both_zero() {
+		// `MigrateV0ToV1` stores zero when it cannot hold the deposit for the rescuer.
+		// `cancel_attempt` and `approve_attempt` release via `BestEffort`, so storage
+		// and holds are consistent. The check must accept this state.
+		new_test_ext().execute_with(|| {
+			setup_one_group_one_attempt();
+			// Zero out both the stored deposit and the hold, mirroring MigrateV0ToV1.
+			if let Some((attempt, ticket, _)) = pallet::Attempt::<T>::get(ALICE, 0u32) {
+				pallet::Attempt::<T>::insert(ALICE, 0u32, (attempt, ticket, 0u128));
+			}
+			assert_ok!(<T as Config>::Currency::set_balance_on_hold(
+				&crate::HoldReason::SecurityDeposit.into(),
+				&BOB,
+				0
+			));
+			assert_ok!(Recovery::do_try_state());
 		});
 	}
 

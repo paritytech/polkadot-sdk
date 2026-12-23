@@ -23,6 +23,7 @@ pub mod pallet {
 		dispatch::{Pays, PostDispatchInfo},
 		ensure,
 		pallet_prelude::{DispatchResult, DispatchResultWithPostInfo},
+		traits::fungible::MutateHold,
 		weights::Weight,
 	};
 	use frame_system::pallet_prelude::*;
@@ -33,7 +34,10 @@ pub mod pallet {
 	pub struct Pallet<T>(_);
 
 	#[pallet::config]
-	pub trait Config: frame_system::Config + crate::Config {}
+	pub trait Config:
+		frame_system::Config + crate::Config<RuntimeHoldReason: From<HoldReason>>
+	{
+	}
 
 	/// Freezes placed by a pallet other than pallet-revive.
 	#[pallet::composite_enum]
@@ -104,6 +108,14 @@ pub mod pallet {
 		pub fn fail(origin: OriginFor<T>) -> DispatchResult {
 			ensure_signed(origin)?;
 			Err(DispatchError::Other("dummy failure"))
+		}
+
+		/// Put `amount` of the signer's balance on hold under [`HoldReason::Foreign`], like a
+		/// pallet that takes a deposit from the account.
+		#[pallet::call_index(5)]
+		pub fn hold_foreign(origin: OriginFor<T>, amount: crate::BalanceOf<T>) -> DispatchResult {
+			let who = ensure_signed(origin)?;
+			<T as crate::Config>::Currency::hold(&HoldReason::Foreign.into(), &who, amount)
 		}
 	}
 }
