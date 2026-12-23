@@ -432,7 +432,8 @@ pub(super) fn advance_assignments<T: Config, F: Fn(CoreIndex) -> bool>(
 /// Updating the last entry is supported to allow for making a core assignment multiple calls to
 /// assign_core. Thus if you have too much interlacing for e.g. a single UMP message you can
 /// split that up into multiple messages, each triggering a call to `assign_core`, together
-/// forming the total assignment.
+/// forming the total assignment. The parts of all calls together must fit into a full core,
+/// otherwise the new assignments replace the last entry.
 ///
 /// Inserting arbitrarily causes a `DispatchError::DisallowedInsert` error.
 ///
@@ -493,7 +494,17 @@ pub(super) fn assign_core<T: Config>(
 				}
 
 				super::CoreSchedules::<T>::mutate((begin, core_idx), |schedule| {
-					let assignments = if let Some(mut old_schedule) = schedule.take() {
+					// One assignment split over multiple calls never exceeds a full core. If the
+					// parts do not fit, this is a separate assignment with `begin` adjusted to
+					// the same block and it replaces the existing one.
+					let fits = |old: &Schedule<BlockNumberFor<T>>| {
+						old.assignments
+							.iter()
+							.chain(assignments.iter())
+							.try_fold(PartsOf57600::ZERO, |sum, (_, parts)| sum.checked_add(*parts))
+							.is_some()
+					};
+					let assignments = if let Some(mut old_schedule) = schedule.take().filter(fits) {
 						old_schedule.assignments.append(&mut assignments);
 						old_schedule.assignments
 					} else {
