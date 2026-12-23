@@ -140,7 +140,6 @@ impl Metrics {
 			source: self.0.as_ref().map(|_| source.to_string()).unwrap_or_default(),
 			kind: kind.label(),
 			result: "cancelled",
-			attempt_pending: false,
 		};
 		if let Some(metrics) = observation.metrics {
 			// A failed first fetch must yield a zero success rate, not an absent numerator.
@@ -191,22 +190,17 @@ pub(crate) struct FetchMetrics<'a> {
 	source: String,
 	kind: &'static str,
 	result: &'static str,
-	attempt_pending: bool,
+}
+
+/// One request to one peer. A fetch can have several in progress at once.
+pub(crate) struct AttemptMetrics<'a> {
+	fetch: &'a FetchMetrics<'a>,
+	result: &'static str,
 }
 
 impl FetchMetrics<'_> {
-	pub(crate) fn start_attempt(&mut self) {
-		self.attempt_pending = true;
-	}
-
-	pub(crate) fn attempt(&mut self, result: &'static str) {
-		self.attempt_pending = false;
-		if let Some(metrics) = self.metrics {
-			metrics
-				.fetch_attempts
-				.with_label_values(&[&self.source, self.kind, result])
-				.inc();
-		}
+	pub(crate) fn start_attempt(&self) -> AttemptMetrics<'_> {
+		AttemptMetrics { fetch: self, result: "cancelled" }
 	}
 
 	pub(crate) fn finish(&mut self, result: &'static str) {
@@ -216,13 +210,27 @@ impl FetchMetrics<'_> {
 
 impl Drop for FetchMetrics<'_> {
 	fn drop(&mut self) {
-		if self.attempt_pending {
-			self.attempt("cancelled");
-		}
 		if let Some(metrics) = self.metrics {
 			metrics
 				.fetch_requests
 				.with_label_values(&[&self.source, self.kind, self.result])
+				.inc();
+		}
+	}
+}
+
+impl AttemptMetrics<'_> {
+	pub(crate) fn finish(mut self, result: &'static str) {
+		self.result = result;
+	}
+}
+
+impl Drop for AttemptMetrics<'_> {
+	fn drop(&mut self) {
+		if let Some(metrics) = self.fetch.metrics {
+			metrics
+				.fetch_attempts
+				.with_label_values(&[&self.fetch.source, self.fetch.kind, self.result])
 				.inc();
 		}
 	}

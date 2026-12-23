@@ -20,7 +20,8 @@
 //! request; a response that does not verify is always reported.
 
 use crate::{
-	metrics::{FetchKind, Metrics},
+	metrics::{FetchKind, FetchMetrics, Metrics},
+	pool::Binding,
 	protocol::{MAX_DECODE_DEPTH, MAX_PAYLOAD_BYTES, TIMEOUT},
 	LOG_TARGET,
 };
@@ -32,7 +33,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
 	MAX_SPECULATIVE_MESSAGE_LEN,
 };
-use futures::{select, Future, FutureExt};
+use futures::{select, stream::FuturesUnordered, Future, FutureExt, StreamExt};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
@@ -204,20 +205,49 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 ) -> Result<MessagesResponse, RequestError> {
 	let mut observation = metrics.fetch(source, kind);
 	let peers = transport.peers(source);
+	let asked = peers.len();
+	let reply = fetch_from(transport, source, peers, request, stored, &observation, kind).await;
+	observation.finish(match &reply {
+		Ok(_) => "success",
+		Err(RequestError::NoPeers) => "no_peers",
+		Err(RequestError::Diverged) => "diverged",
+		Err(RequestError::Unserved { refusals }) => {
+			report_refusals(transport, source, refusals, Outcome::Declined);
+			let unknown = |(_, e): &(PeerId, FetchError)| matches!(e, FetchError::UnknownStream);
+			if kind.expects_unknown_stream() &&
+				refusals.len() == asked &&
+				refusals.iter().all(unknown)
+			{
+				"unknown_stream_pending"
+			} else {
+				"unserved"
+			}
+		},
+	});
+	reply
+}
+
+/// [`fetch()`] from `peers` only. If none of them serves, the caller reports the refusals.
+async fn fetch_from<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	peers: Vec<PeerId>,
+	request: &MessagesRequest,
+	stored: Option<&MmrFrontier>,
+	observation: &FetchMetrics<'_>,
+	kind: FetchKind,
+) -> Result<MessagesResponse, RequestError> {
 	if peers.is_empty() {
-		observation.finish("no_peers");
 		return Err(RequestError::NoPeers);
 	}
 	let encoded = request.encode();
 	let mut refusals = Vec::new();
-	let mut only_pending = kind.expects_unknown_stream();
 	for peer in peers {
-		observation.start_attempt();
+		let attempt = observation.start_attempt();
 		let bytes = match transport.request(peer, encoded.clone()).await {
 			Ok(bytes) => bytes,
 			Err(e) => {
-				observation.attempt("transport_error");
-				only_pending = false;
+				attempt.finish("transport_error");
 				log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} did not serve: {e}");
 				transport.report(source, peer, Outcome::Failed);
 				continue;
@@ -227,7 +257,7 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 			match FetchResponse::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &bytes[..]) {
 				Ok(Ok(response)) => response,
 				Ok(Err(e)) => {
-					let result = match e {
+					attempt.finish(match e {
 						FetchError::UnknownStream if kind.expects_unknown_stream() => {
 							"unknown_stream_pending"
 						},
@@ -235,16 +265,13 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 						FetchError::UnknownRoot => "unknown_root",
 						FetchError::OutsideHorizon { .. } => "outside_horizon",
 						FetchError::BeyondHead => "beyond_head",
-					};
-					observation.attempt(result);
-					only_pending &= result == "unknown_stream_pending";
+					});
 					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} refused: {e:?}");
 					refusals.push((peer, e));
 					continue;
 				},
 				Err(_) => {
-					observation.attempt("decode_error");
-					only_pending = false;
+					attempt.finish("decode_error");
 					log::debug!(target: LOG_TARGET, "Peer {peer} of {source:?} sent junk");
 					transport.report(source, peer, Outcome::Bad);
 					continue;
@@ -266,16 +293,14 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 						range.payloads.len() < MAX_MESSAGES_PER_RESPONSE as usize &&
 						room >= u64::from(MAX_SPECULATIVE_MESSAGE_LEN)
 					{
-						observation.attempt("short_page");
-						only_pending = false;
+						attempt.finish("short_page");
 						// An honest server fills a page up to its budget or count cap.
 						transport.report(source, peer, Outcome::Failed);
 						continue;
 					}
 				}
 				served(transport, source, peer, &refusals);
-				observation.attempt("success");
-				observation.finish("success");
+				attempt.finish("success");
 				return Ok(response);
 			},
 			Err(VerifyError::FrontierMismatch)
@@ -292,13 +317,11 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 				);
 				// The response verifies on its own: the peer served the stream it was asked for.
 				served(transport, source, peer, &refusals);
-				observation.attempt("diverged");
-				observation.finish("diverged");
+				attempt.finish("diverged");
 				return Err(RequestError::Diverged);
 			},
 			Err(e) => {
-				observation.attempt("invalid_proof");
-				only_pending = false;
+				attempt.finish("invalid_proof");
 				log::debug!(
 					target: LOG_TARGET,
 					"Response of peer {peer} of {source:?} does not verify: {e:?}",
@@ -307,10 +330,6 @@ pub(crate) async fn fetch_with_metrics<T: Transport + ?Sized>(
 			},
 		}
 	}
-	for (refused, _) in &refusals {
-		transport.report(source, *refused, Outcome::Declined);
-	}
-	observation.finish(if only_pending { "unknown_stream_pending" } else { "unserved" });
 	Err(RequestError::Unserved { refusals })
 }
 
@@ -322,8 +341,17 @@ fn served<T: Transport + ?Sized>(
 	refusals: &[(PeerId, FetchError)],
 ) {
 	transport.report(source, peer, Outcome::Served);
+	report_refusals(transport, source, refusals, Outcome::Refused);
+}
+
+fn report_refusals<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	refusals: &[(PeerId, FetchError)],
+	outcome: Outcome,
+) {
 	for (refused, _) in refusals {
-		transport.report(source, *refused, Outcome::Refused);
+		transport.report(source, *refused, outcome);
 	}
 }
 
@@ -358,6 +386,50 @@ pub(crate) async fn fetch_range<T: Transport + ?Sized>(
 		MessagesResponse::Range(range) => Ok(range),
 		MessagesResponse::Head(_) => unreachable!("fetch verifies the response variant; qed"),
 	}
+}
+
+/// The lift of `stream` at `end` to `under`, from the first of `source`'s peers to prove it. The
+/// replies carry no payloads, so ask all peers at once: a hung one then costs no time.
+pub(crate) async fn fetch_lift<T: Transport + ?Sized>(
+	transport: &T,
+	source: ParaId,
+	stream: StreamId,
+	under: StreamsRoot,
+	end: &MmrFrontier,
+	metrics: &Metrics,
+) -> Option<Binding> {
+	let start = MessagePosition(end.leaf_count());
+	let request = MessagesRequest::Range { stream, under, start, max_bytes: 0 };
+	let kind = FetchKind::Proof;
+	let mut observation = metrics.fetch(source, kind);
+	let (mut lift, mut result, mut refusals) = (None, "unserved", Vec::new());
+	let peers = transport.peers(source);
+	if peers.is_empty() {
+		result = "no_peers";
+	}
+	let mut replies: FuturesUnordered<_> = peers
+		.into_iter()
+		.map(|peer| {
+			fetch_from(transport, source, vec![peer], &request, Some(end), &observation, kind)
+		})
+		.collect();
+	while let Some(reply) = replies.next().await {
+		match reply {
+			Ok(MessagesResponse::Range(range)) => {
+				(lift, result) = (Some(range.lift), "success");
+				break;
+			},
+			Err(RequestError::Unserved { refusals: refused }) => refusals.extend(refused),
+			Err(RequestError::Diverged) => result = "diverged",
+			_ => {},
+		}
+	}
+	drop(replies);
+	let answered = matches!(result, "success" | "diverged");
+	let outcome = if answered { Outcome::Refused } else { Outcome::Declined };
+	report_refusals(transport, source, &refusals, outcome);
+	observation.finish(result);
+	lift
 }
 
 #[cfg(test)]

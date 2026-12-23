@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
 
 use crate::{
-	fetch::{fetch_with_metrics, RequestError},
+	fetch::{fetch_lift, fetch_with_metrics, RequestError},
 	metrics::FetchKind,
 	tests::{
 		ack, channel, frontier_at, import, messages, ArchiveTransport, Model, TestArchive,
@@ -402,8 +402,7 @@ fn incomplete_delivery_is_withdrawn_until_restart_without_disabling_fetch_metric
 		let (a, b, c) = (channel(2001), channel(2002), channel(2003));
 		let record_fetch = || {
 			let mut fetch = instrumentation.fetch(2000.into(), FetchKind::Proof);
-			fetch.start_attempt();
-			fetch.attempt("success");
+			fetch.start_attempt().finish("success");
 			fetch.finish("success");
 		};
 		no_delivery(&registry);
@@ -493,11 +492,15 @@ fn disabled_metrics_have_no_delivery_tracker() {
 		.is_none());
 }
 
-struct Replies(Vec<(PeerId, Option<Result<Vec<u8>, String>>)>);
+struct Replies(
+	Vec<(PeerId, Option<Result<Vec<u8>, String>>)>,
+	parking_lot::Mutex<Vec<(PeerId, crate::Outcome)>>,
+);
 
 impl Replies {
 	fn new(replies: impl IntoIterator<Item = Option<Result<Vec<u8>, String>>>) -> Self {
-		Self(replies.into_iter().map(|reply| (PeerId::random(), reply)).collect())
+		let replies = replies.into_iter().map(|reply| (PeerId::random(), reply)).collect();
+		Self(replies, Default::default())
 	}
 }
 
@@ -513,6 +516,10 @@ impl Transport for Replies {
 			Some((_, None)) => futures::future::pending().await,
 			None => Err("unknown test peer".into()),
 		}
+	}
+
+	fn report(&self, _: ParaId, peer: PeerId, outcome: crate::Outcome) {
+		self.1.lock().push((peer, outcome));
 	}
 }
 
@@ -660,6 +667,38 @@ fn proof_only_success_and_proven_fork_divergence_have_their_own_outcomes() {
 	);
 	assert_eq!(fetch_sample(&registry, "fetch_requests_total", "proof", "success"), Some(1.0));
 	assert_eq!(fetch_sample(&registry, "fetch_requests_total", "proof", "diverged"), Some(1.0));
+}
+
+#[test]
+fn a_lift_asked_of_all_peers_is_one_fetch_that_judges_their_refusals_together() {
+	use crate::Outcome::{Declined, Refused, Served};
+	let (registry, metrics) = metrics();
+	let (range, archive) = request_fixture();
+	let end = frontier_at(&[data(1)], 1);
+	let proof = archive.serve_messages(&messages(range.stream(), 1, range.under(), 0), 0);
+	let refusal = || Some(Ok(FetchResponse::Err(FetchError::UnknownRoot).encode()));
+	let lift = |replies: &Replies| {
+		let (stream, under) = (range.stream(), range.under());
+		block_on(fetch_lift(replies, 2000.into(), stream, under, &end, &metrics))
+	};
+	let count = |metric, result| fetch_sample(&registry, metric, "proof", result);
+
+	// A hung peer, one that refuses and one that serves.
+	let replies = Replies::new([None, refusal(), Some(Ok(proof.encode()))]);
+	assert!(lift(&replies).is_some());
+	assert_eq!(*replies.1.lock(), [(replies.0[2].0, Served), (replies.0[1].0, Refused)]);
+	assert_eq!(count("fetch_requests_total", "success"), Some(1.0));
+	for result in ["cancelled", "unknown_root", "success"] {
+		assert_eq!(count("fetch_attempts_total", result), Some(1.0));
+	}
+
+	let replies = Replies::new([refusal(), refusal()]);
+	assert!(lift(&replies).is_none());
+	assert_eq!(*replies.1.lock(), [(replies.0[0].0, Declined), (replies.0[1].0, Declined)]);
+	assert_eq!(count("fetch_requests_total", "unserved"), Some(1.0));
+
+	assert!(lift(&Replies::new([])).is_none());
+	assert_eq!(count("fetch_requests_total", "no_peers"), Some(1.0));
 }
 
 #[test]

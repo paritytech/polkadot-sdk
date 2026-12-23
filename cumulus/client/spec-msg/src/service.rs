@@ -842,6 +842,59 @@ mod tests {
 		Ok(())
 	}
 
+	/// A source with a hung peer and one that serves only once the hung one was asked.
+	struct OneHangs {
+		serving: Arc<Peers>,
+		hung: PeerId,
+		asked: (async_channel::Sender<()>, async_channel::Receiver<()>),
+	}
+
+	#[async_trait::async_trait]
+	impl Transport for OneHangs {
+		fn peers(&self, source: ParaId) -> Vec<PeerId> {
+			[vec![self.hung], self.serving.peers(source)].concat()
+		}
+
+		async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
+			if peer == self.hung {
+				self.asked.0.try_send(()).unwrap();
+				return futures::future::pending().await;
+			}
+			self.asked.1.recv().await.unwrap();
+			self.serving.request(peer, request).await
+		}
+	}
+
+	#[test]
+	fn a_hung_peer_does_not_cost_a_submission_its_lifts() {
+		use sp_runtime::{generic::Block, testing::Header, OpaqueExtrinsic};
+
+		let h = Harness::new();
+		let root = h.source(live()).author(vec![(channel(US), payloads(1, 1))]);
+		h.chains.roots.lock().insert((head(1), live()), root);
+		let read =
+			Interval { start: MmrFrontier::new().root(), end: frontier_at(&payloads(1, 1), 1) };
+		let record = ConsumptionRecord { entries: [(live(), vec![(channel(US), read)])].into() };
+		let sealed = [Block::<Header, OpaqueExtrinsic> {
+			header: Header::new_from_number(1),
+			extrinsics: Vec::new(),
+		}];
+		let transport = Arc::new(OneHangs {
+			serving: h.peers.clone(),
+			hung: PeerId::random(),
+			asked: async_channel::unbounded(),
+		});
+		let receiver = Receiver::new(US.into(), Budget::default(), transport);
+		let inputs = futures::executor::block_on(assemble_submission(
+			&sealed,
+			head(1),
+			&receiver,
+			&*h.chains,
+			|_| Ok(record.clone()),
+		));
+		assert!(inputs.is_ok(), "{:?}", inputs.err());
+	}
+
 	#[test]
 	fn a_source_whose_peers_never_answer_does_not_hold_up_the_others() {
 		let mut h = Harness::new();

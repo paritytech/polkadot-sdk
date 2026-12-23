@@ -24,7 +24,7 @@
 //!   cache.
 
 use crate::{
-	fetch::{fetch_head, fetch_range, RequestError, Rotating, Transport},
+	fetch::{fetch_head, fetch_lift, fetch_range, RequestError, Rotating, Transport},
 	metrics::{FetchKind, Metrics},
 	pool::{Binding, HeadRead, SourcePool},
 	LOG_TARGET,
@@ -607,26 +607,32 @@ where
 			let state = self.state.lock();
 			for (source, streams) in records.iter().flat_map(|record| &record.entries) {
 				let Some(root) = roots.get(source) else { continue };
-				// Start from another peer than the last attempt did.
-				self.transport.next_round(*source);
 				let pool = state.sources.get(source);
 				for (stream, Interval { end, .. }) in streams {
 					if pool.is_some_and(|pool| lifts_to(pool, stream, end, root)) {
 						continue;
 					}
 					requests.push(async move {
-						let reply = self.fetch_from_frontier(*source, *stream, *root, end, 0).await;
-						(*source, *root, *stream, end.leaf_count(), reply)
+						let lift = fetch_lift(
+							&self.transport,
+							*source,
+							*stream,
+							*root,
+							end,
+							&self.metrics,
+						)
+						.await;
+						(*source, *root, *stream, end.leaf_count(), lift)
 					});
 				}
 			}
 		}
 		let mut requests = requests.take_until(deadline);
 		let mut fetched = BTreeMap::<ParaId, SourcePool>::new();
-		while let Some((source, root, stream, count, reply)) = requests.next().await {
-			if let Ok(response) = reply {
+		while let Some((source, root, stream, count, lift)) = requests.next().await {
+			if let Some(lift) = lift {
 				let pool = fetched.entry(source).or_default();
-				pool.insert_binding(stream, count, root, response.lift);
+				pool.insert_binding(stream, count, root, lift);
 			}
 		}
 		fetched
