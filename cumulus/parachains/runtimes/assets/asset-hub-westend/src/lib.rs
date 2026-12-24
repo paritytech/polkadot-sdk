@@ -1595,6 +1595,9 @@ impl pallet_migrations::Config for Runtime {
 			weights::pallet_assets_precompiles::WeightInfo<Runtime>,
 		>,
 		pallet_revive::migrations::v3::Migration<Runtime>,
+		// Sorts and deduplicates the `Proxies` map, which `binary_search` needs and some live
+		// entries here violate.
+		pallet_proxy::migrations::MigrateV0ToV1<Runtime>,
 		pallet_revive::migrations::v4::Migration<Runtime>,
 		pallet_revive::migrations::v5::Migration<Runtime>,
 		pallet_revive::migrations::v6::Migration<Runtime>,
