@@ -57,7 +57,7 @@ impl From<(Location, bool)> for ForeignAssetReserveData {
 pub struct TargetFromLeft<Target, L = Location>(PhantomData<(Target, L)>);
 impl<Target: Get<L>, L: PartialEq + Eq> Convert<L, Either<(), L>> for TargetFromLeft<Target, L> {
 	fn convert(l: L) -> Either<(), L> {
-		Target::get().eq(&l).then(|| Left(())).map_or(Right(l), |n| n)
+		Target::get().eq(&l).then(|| Left(())).unwrap_or(Right(l))
 	}
 }
 
