@@ -173,12 +173,11 @@ where
 		// Now we are going to iterate over elements to insert
 		// and keep track of the current `node_index` and `leaf_index`.
 		let mut leaf_index = leaves;
-		let mut node_index = size;
 
 		// Use parent hash of block adding new nodes (this block) as extra identifier
 		// in offchain DB to avoid DB collisions and overwrites in case of forks.
 		let parent_hash = <frame_system::Pallet<T>>::parent_hash();
-		for elem in elems {
+		for (node_index, elem) in (size..).zip(elems) {
 			// On-chain we are going to only store new peaks.
 			if peaks_to_store.next_if_eq(&node_index).is_some() {
 				Nodes::<T, I>::insert(node_index, elem.hash());
@@ -186,11 +185,10 @@ where
 			// We are storing full node off-chain (using indexing API).
 			Self::store_to_offchain(node_index, parent_hash, &elem);
 
-			// Increase the indices.
+			// Increase the leaf index.
 			if let Node::Data(..) = elem {
 				leaf_index += 1;
 			}
-			node_index += 1;
 		}
 
 		// Update current number of leaves.
