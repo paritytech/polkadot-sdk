@@ -62,7 +62,7 @@ fn expected_weight_refund(new_accounts: u32, existing_accounts: u32) -> Weight {
 /// The `DelegatedEOA` account entry's own item/byte deposit, without any code lockup.
 fn delegation_entry_deposit() -> crate::BalanceOf<Test> {
 	crate::storage::ContractInfo::<Test>::new_for_delegation(&H160::zero(), Default::default())
-		.update_base_deposit(Default::default(), Default::default())
+		.update_base_deposit(Default::default(), Default::default(), false)
 }
 
 /// The base deposit of an EOA that delegates to the contract at `target`.

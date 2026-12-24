@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.30;
 
+import "@revive/ISystem.sol";
+
 /// A contract that does what tests of its account need: it takes value, grows and shrinks its
 /// storage, sends value on, and deletes itself.
 contract AccountHolder {
@@ -8,15 +10,20 @@ contract AccountHolder {
     uint8 public constant MODE_STAY = 0;
     /// Constructor mode: the contract deletes itself and sends its balance to the beneficiary.
     uint8 public constant MODE_DIE = 1;
+    /// Constructor mode: the contract stays and allows `ISystem.terminate` to delete it.
+    uint8 public constant MODE_TERMINABLE = 3;
 
     mapping(uint256 => uint256) slots;
 
-    /// Any `mode` other than `MODE_STAY` and `MODE_DIE` reverts.
+    /// Any `mode` other than `MODE_STAY`, `MODE_DIE` and `MODE_TERMINABLE` reverts.
     constructor(uint8 mode, address payable beneficiary) payable {
         if (mode == MODE_DIE) {
             selfdestruct(beneficiary);
         }
-        require(mode == MODE_STAY, "invalid mode");
+        if (mode == MODE_TERMINABLE) {
+            ISystem(SYSTEM_ADDR).allowTermination();
+        }
+        require(mode == MODE_STAY || mode == MODE_TERMINABLE, "invalid mode");
     }
 
     receive() external payable {}

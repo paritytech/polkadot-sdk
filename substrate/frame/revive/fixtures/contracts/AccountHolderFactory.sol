@@ -31,17 +31,18 @@ contract AccountHolderFactory {
         return address(holder);
     }
 
-    /// Create a contract with `value` and make it call each of `targets` with the matching
-    /// entry of `data`, all in the same transaction. If `deleteFirst` is set, the contract is
-    /// deleted with a call before it makes its calls.
+    /// Create a contract with `mode` and `value` and make it call each of `targets` with the
+    /// matching entry of `data`, all in the same transaction. If `deleteFirst` is set, the
+    /// contract is deleted with a call before it makes its calls.
     function createAndForward(
         uint256 value,
+        uint8 mode,
         address payable beneficiary,
         bool deleteFirst,
         address[] calldata targets,
         bytes[] calldata data
     ) external returns (address created) {
-        AccountHolder holder = new AccountHolder{value: value}(0, beneficiary);
+        AccountHolder holder = new AccountHolder{value: value}(mode, beneficiary);
         if (deleteFirst) {
             holder.die(beneficiary);
         }

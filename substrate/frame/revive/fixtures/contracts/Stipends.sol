@@ -630,6 +630,9 @@ contract TerminatingReceiver {
     constructor(Termination _termination, address payable _beneficiary) payable {
         termination = _termination;
         beneficiary = _beneficiary;
+        if (_termination == Termination.SystemPrecompile) {
+            ISystem(SYSTEM_ADDR).allowTermination();
+        }
     }
 
     receive() external payable {

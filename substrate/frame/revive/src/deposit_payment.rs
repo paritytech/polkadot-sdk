@@ -95,8 +95,10 @@ pub trait Deposit<T: Config>: sealed::Sealed {
 
 	/// Tear down the per-backend balance state that [`Self::init_contract`] set up.
 	///
-	/// Used by [`crate::exec::Stack::do_terminate`] when a contract is deleted in the transaction
-	/// that brought its account into existence, and no native balance is left on the account.
+	/// Used by [`crate::exec::Stack::do_terminate`] once no native balance is left on the account
+	/// of a deleted contract: for a contract that is deleted in the transaction that brought its
+	/// account into existence, and for a contract from an earlier transaction that
+	/// `System.terminate` deletes.
 	fn destroy_contract(contract: &T::AccountId) -> DispatchResult;
 
 	/// Charge `amount` from `src` to `to` and place it on hold under `reason`.

@@ -239,6 +239,10 @@ impl<T: Config> PrecompileExt for MockExt<T> {
 		panic!("MockExt::terminate_caller")
 	}
 
+	fn allow_termination(&mut self) -> Result<(), DispatchError> {
+		panic!("MockExt::allow_termination")
+	}
+
 	fn burn_from_caller(&mut self, _value: U256) -> Result<(), DispatchError> {
 		panic!("MockExt::burn_from_caller")
 	}
