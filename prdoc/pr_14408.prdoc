@@ -1,0 +1,11 @@
+title: 'gossip-support: keep authorities of other connected peers on refresh'
+doc:
+- audience: Node Dev
+  description: |-
+    When the authority ids of the connected peers were refreshed, an authority was dropped from the
+    connected authorities as soon as one of its peers lost it, even if another connected peer still
+    carried it. The authority is now kept until no connected peer carries it, so the reported
+    connectivity is no longer understated.
+crates:
+- name: polkadot-gossip-support
+  bump: patch
