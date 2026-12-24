@@ -45,6 +45,10 @@ pub struct Cli {
 	#[command(subcommand)]
 	pub subcommand: Option<Subcommand>,
 
+	/// Block production mode: `instant-seal`, `manual-seal-<block time in ms>` or `none`.
+	///
+	/// With `instant-seal` (the default) a block is only produced when a transaction arrives,
+	/// so an idle node stays at block #0. Use `manual-seal-<ms>` to produce blocks periodically.
 	#[clap(long, default_value = "instant-seal")]
 	pub consensus: Consensus,
 

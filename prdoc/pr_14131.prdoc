@@ -1,0 +1,11 @@
+title: 'revive-dev-node: document the consensus modes in the help text'
+doc:
+- audience: Node Operator
+  description: |-
+    The `--consensus` help text of `revive-dev-node` now describes the available modes. The
+    default `instant-seal` only produces a block when a transaction arrives, so an idle node
+    stays at block #0. Pass `--consensus manual-seal-<ms>` to produce blocks periodically.
+    The behavior is unchanged and no migration is needed.
+crates:
+- name: revive-dev-node
+  bump: patch
