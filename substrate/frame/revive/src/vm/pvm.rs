@@ -1108,7 +1108,7 @@ mod tests {
 		crate::tests::ExtBuilder::default().build().execute_with(|| {
 			// Pages of read-write data and of stack: little memory, what resolc declares by
 			// default, about the most the upload check admits, and each region alone.
-			for (rw_data_pages, stack_pages) in [(4, 4), (33, 32), (256, 120), (0, 2), (3, 0)] {
+			for (rw_data_pages, stack_pages) in [(4, 4), (33, 32), (128, 32), (0, 2), (3, 0)] {
 				let code = contract_using_all_memory(rw_data_pages, stack_pages);
 				let hash = H256(sp_io::hashing::keccak_256(&code));
 				let mut setup = CallSetup::<Test>::new(VmBinaryModule { code, hash });

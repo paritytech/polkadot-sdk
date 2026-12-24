@@ -188,7 +188,11 @@ pub mod test_utils {
 
 	pub fn place_contract(address: &AccountIdOf<Test>, code_hash: sp_core::H256) {
 		set_balance(address, Contracts::min_balance() * 10);
-		<CodeInfoOf<Test>>::insert(code_hash, CodeInfo::new(address.clone()));
+		// Records the length of the code, if the test stored some, as an upload does.
+		let mut code_info = CodeInfo::new(address.clone());
+		let code_len = PristineCode::<Test>::decode_len(code_hash).unwrap_or_default();
+		code_info.set_code_len(code_len.try_into().expect("test code is small"));
+		<CodeInfoOf<Test>>::insert(code_hash, code_info);
 		let address =
 			<<Test as Config>::AddressMapper as AddressMapper<Test>>::to_address(&address);
 		let contract = <ContractInfo<Test>>::new(&address, 0, code_hash).unwrap();
@@ -609,6 +613,7 @@ parameter_types! {
 	pub static MaxOutsideFrameLogsFlag: u32 = 1024;
 	pub static MirrorAssetTransfers: bool = false;
 	pub static MigrationOngoing: bool = false;
+	pub static RuntimeMemory: u32 = 128 * 1024 * 1024;
 }
 
 impl FindAuthor<<Test as frame_system::Config>::AccountId> for Test {
@@ -644,6 +649,7 @@ impl Config for Test {
 	type AutoMap = AutoMapFlag;
 	type OnBurn = ResolveTo<BurnDestination, Balances>;
 	type MaxOutsideFrameLogs = MaxOutsideFrameLogsFlag;
+	type RuntimeMemory = RuntimeMemory;
 }
 
 impl TryFrom<RuntimeCall> for Call<Test> {
