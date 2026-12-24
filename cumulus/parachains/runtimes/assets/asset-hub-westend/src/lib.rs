@@ -1335,7 +1335,7 @@ impl Contains<RuntimeCall> for PGASCallFilter {
 			RuntimeCall::Utility(pallet_utility::Call::batch { calls }) |
 			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls }) |
 			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls }) => {
-				calls.iter().all(|inner_call| matches!(inner_call, RuntimeCall::Revive(..)))
+				calls.iter().all(|inner_call| matches!(&**inner_call, RuntimeCall::Revive(..)))
 			},
 			_ => false,
 		}
@@ -1600,6 +1600,7 @@ impl pallet_migrations::Config for Runtime {
 		pallet_revive::migrations::v6::Migration<Runtime>,
 		// Fails unless `pallet_revive` is at its in-code storage version, so it follows v6.
 		pallet_revive::migrations::native_to_pgas::Migration<Runtime>,
+		pallet_nfts::migration::recount_attributes::RecountAttributes<Runtime>,
 	);
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]
@@ -2689,6 +2690,12 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 				fn verify_set_code() {
 					System::assert_last_event(cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into());
 				}
+
+				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
+				}
 			}
 
 			use cumulus_pallet_session_benchmarking::Pallet as SessionBench;
@@ -2920,13 +2927,15 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 					assets.into()
 				}
 				fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-					Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+					Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+						calls: calls.into_iter().map(Into::into).collect(),
+					}))
 				}
 
 				fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 					Some(RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 						other_signatories: Vec::new(),
-						call: alloc::boxed::Box::new(call),
+						call: alloc::boxed::Box::new(call.into()),
 					}))
 				}
 			}
