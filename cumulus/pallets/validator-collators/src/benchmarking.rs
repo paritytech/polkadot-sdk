@@ -185,8 +185,8 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// A stored set of `MaxValidators` validators, `v` of them with counts, all handed to the
-	/// runtime's reporter, and `o` authors outside the set with counts, which are removed.
+	/// A stored set of `MaxValidators` validators, `v` of them with counts, and `o` authors outside
+	/// the set with counts, all handed to the runtime's reporter.
 	#[benchmark]
 	fn report_blocks(
 		v: Linear<1, { T::MaxValidators::get() }>,
@@ -196,9 +196,14 @@ mod benchmarks {
 			.map(|i| account("validator", i, 0))
 			.collect::<Vec<T::AccountId>>();
 		Pallet::<T>::receive_validator_set(0, validators.iter().cloned())?;
-		let blocks = validators.into_iter().take(v as usize).map(|v| (v, 1)).collect::<Vec<_>>();
-		let others = (0..o).map(|i| (account::<T::AccountId>("author", i, 0), 1));
-		for (who, count) in blocks.iter().cloned().chain(others) {
+		let others = (0..o).map(|i| account::<T::AccountId>("author", i, 0));
+		let blocks = validators
+			.into_iter()
+			.take(v as usize)
+			.chain(others)
+			.map(|who| (who, 1))
+			.collect::<Vec<_>>();
+		for (who, count) in blocks.iter().cloned() {
 			AuthoredBlocks::<T>::insert(who, count);
 		}
 		T::BlockReporter::ensure_successful_report(&blocks);
@@ -212,7 +217,7 @@ mod benchmarks {
 		frame_system::Pallet::<T>::assert_last_event(
 			<T as frame_system::Config>::RuntimeEvent::from(Event::<T>::BlocksReported {
 				authors: v + o,
-				reported: v,
+				reported: v + o,
 			}),
 		);
 		Ok(())
