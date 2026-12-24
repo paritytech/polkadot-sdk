@@ -381,7 +381,7 @@ async fn import_chains_into_empty(
 	chains: Vec<Vec<(Header, BlockWeight)>>,
 ) {
 	for (i, chain) in chains.into_iter().enumerate() {
-		let finalized_base = Some((finalized_number, finalized_hash)).filter(|_| i == 0);
+		let finalized_base = (i == 0).then_some((finalized_number, finalized_hash));
 		import_blocks_into(virtual_overseer, backend, finalized_base, chain).await;
 	}
 }
