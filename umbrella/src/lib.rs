@@ -130,6 +130,10 @@ pub use cumulus_client_resubmission_store;
 #[cfg(feature = "cumulus-client-service")]
 pub use cumulus_client_service;
 
+/// Speculative Messaging node side: the sender archive, the fetch protocol and the receiver.
+#[cfg(feature = "cumulus-client-spec-msg")]
+pub use cumulus_client_spec_msg;
+
 /// AURA consensus extension pallet for parachains.
 #[cfg(feature = "cumulus-pallet-aura-ext")]
 pub use cumulus_pallet_aura_ext;

@@ -1,0 +1,1124 @@
+// Copyright (C) Parity Technologies (UK) Ltd.
+// This file is part of Cumulus.
+// SPDX-License-Identifier: GPL-3.0-or-later WITH Classpath-exception-2.0
+
+// Cumulus is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+
+// Cumulus is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+
+// You should have received a copy of the GNU General Public License
+// along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
+
+//! The sender's archive serves messages and proofs under the requested `StreamsRoot`.
+//!
+//! Each block's boundary points to its stream state. Idle blocks inherit their parent's state.
+//! Sibling forks can store different payloads at the same position until finality selects one.
+//! The root index tracks all retained occurrences of a root so it survives pruning one fork.
+
+use crate::{
+	mmr_size,
+	relay::FinalizedRing,
+	store::{ArchiveStore, Batch},
+	LOG_TARGET,
+};
+use codec::{Decode, Encode};
+use core::{cell::RefCell, fmt::Debug};
+use cumulus_primitives_spec_messaging::{
+	leaf_hash,
+	mmr::SpecMerge,
+	streams_root::{gen_stream_proof, streams_root},
+	MessagePosition, MmrExtensionProof, MmrFrontier, MmrRoot, StreamId, StreamsRoot,
+};
+use cumulus_primitives_spec_messaging_protocol::{
+	FetchError, FetchResponse, HeadResponse, Lift, MessagesRequest, MessagesResponse,
+	RangeResponse, MAX_MESSAGES_PER_RESPONSE,
+};
+use mmr_lib::{helper::get_peaks, MMRStoreReadOps, MMRStoreWriteOps, MMR};
+use polkadot_core_primitives::Hash;
+use std::{
+	borrow::Cow,
+	collections::{btree_map::Entry, BTreeMap, BTreeSet},
+};
+
+const PREFIX: &[u8] = b"spec-msg/archive/v1/";
+
+/// Most blocks, and most messages per stream, removed in one retention pass. Bounds the batch held
+/// in memory after a large finality jump; the next pass continues.
+pub(crate) const MAX_PRUNED_PER_PASS: u64 = 10_000;
+
+/// Each payload costs a store read, so cap the count even when the payloads are tiny.
+pub const MAX_LEAVES_PER_RESPONSE: u64 = MAX_MESSAGES_PER_RESPONSE as u64;
+
+/// Archive operations report these errors. Fetch requests use [`FetchError`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum ArchiveError {
+	/// The parent is outside the live archive.
+	NotChild,
+	/// The supplied history or checkpoint conflicts with a stored or committed root.
+	Diverged,
+	/// A block the operation needs is not archived.
+	UnknownBlock,
+	/// An MMR node the operation needs is missing.
+	MissingNode,
+	/// A store read, metadata decode or write failed.
+	Store(String),
+}
+
+/// An archived block and its height.
+#[derive(Encode, Decode, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tip<H> {
+	/// Block hash.
+	pub hash: H,
+	/// Block number.
+	pub number: u64,
+}
+
+/// The archive's single head row.
+#[derive(Encode, Decode, Clone, Copy, Debug, PartialEq, Eq)]
+enum Head<H> {
+	/// No block is finalized yet: the first import's parent and number.
+	Origin { parent: H, number: u64 },
+	/// The finalized tip and the oldest canonical block still indexed.
+	Finalized { tip: Tip<H>, oldest: u64 },
+}
+
+/// One stream's state at a block: leaf count and MMR root.
+#[derive(Encode, Decode, Clone, Debug, PartialEq, Eq)]
+struct StreamState<H> {
+	/// The latest writers by first leaf, or just the last writer on an untouched stream.
+	owners: Vec<(u64, H)>,
+	leaf_count: u64,
+	root: Hash,
+}
+
+/// Stream states at a checkpoint or after a block with sends.
+#[derive(Encode, Decode, Clone, Debug, PartialEq, Eq)]
+struct BlockState<H> {
+	/// An imported block's recomputed root must match its header digest. A finalized checkpoint
+	/// without a digest uses the root recomputed from its frontiers.
+	/// `None` means the block is archived but not served.
+	root: Option<StreamsRoot>,
+	/// Every stream with at least one leaf, in `StreamId` order.
+	streams: Vec<(StreamId, StreamState<H>)>,
+}
+
+impl<H> BlockState<H> {
+	fn stream(&self, stream: &StreamId) -> Option<&StreamState<H>> {
+		self.streams.iter().find(|(s, _)| s == stream).map(|(_, state)| state)
+	}
+
+	fn entries(&self) -> BTreeMap<StreamId, Hash> {
+		self.streams.iter().map(|(s, state)| (*s, state.root)).collect()
+	}
+}
+
+/// A direct link to the stream state avoids walking idle ancestors during a fetch.
+#[derive(Encode, Decode, Clone, Debug)]
+struct Boundary<H> {
+	number: u64,
+	parent: H,
+	/// The most recent checkpoint or block with sends, if any.
+	state_at: Option<H>,
+}
+
+#[derive(Encode, Decode, Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct Floors {
+	/// The earliest leaf retention still requires.
+	retained_from: u64,
+	/// Payloads and proofs are available from here; below it, only its peaks remain. Backfill
+	/// closes the gap to `retained_from`.
+	available_from: u64,
+}
+
+fn key(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
+	let mut key = PREFIX.to_vec();
+	key.push(kind);
+	for part in parts {
+		key.extend_from_slice(part);
+	}
+	key
+}
+
+fn head_key() -> Vec<u8> {
+	key(b'h', &[])
+}
+
+// Finalized snapshots outside the block window, oldest first.
+fn pins_key() -> Vec<u8> {
+	key(b'P', &[])
+}
+
+fn boundary_key<H: Encode>(hash: &H) -> Vec<u8> {
+	key(b'b', &[&hash.encode()])
+}
+
+fn root_key(root: &StreamsRoot) -> Vec<u8> {
+	key(b'r', &[root.0.as_bytes()])
+}
+
+fn node_key(stream: &StreamId, pos: u64) -> Vec<u8> {
+	key(b'n', &[&stream.encode(), &pos.to_be_bytes()])
+}
+
+fn payload_key(stream: &StreamId, index: u64) -> Vec<u8> {
+	key(b'p', &[&stream.encode(), &index.to_be_bytes()])
+}
+
+fn floors_key(stream: &StreamId) -> Vec<u8> {
+	key(b'f', &[&stream.encode()])
+}
+
+fn state_key<H: Encode>(hash: &H) -> Vec<u8> {
+	key(b's', &[&hash.encode()])
+}
+
+fn canon_key(number: u64) -> Vec<u8> {
+	key(b'c', &[&number.to_be_bytes()])
+}
+
+fn children_key<H: Encode>(parent: &H) -> Vec<u8> {
+	key(b'd', &[&parent.encode()])
+}
+
+fn owned_key<H: Encode>(owner: &H, base_key: &[u8]) -> Vec<u8> {
+	key(b'w', &[&owner.encode(), &base_key[PREFIX.len()..]])
+}
+
+fn count_key(stream: &StreamId) -> Vec<u8> {
+	key(b'F', &[&stream.encode()])
+}
+
+fn writer_key<H: Encode>(hash: &H, stream: &StreamId) -> Vec<u8> {
+	key(b'W', &[&hash.encode(), &stream.encode()])
+}
+
+// Keep short unfinalized histories in the block state so their proofs need no index reads.
+pub(crate) const WRITERS_PER_PAGE: usize = 16;
+
+#[derive(Encode, Decode)]
+struct WriterPage<H> {
+	owners: Vec<(u64, H)>,
+	/// Earlier pages at doubling distances, newest first. Each link names the writer
+	/// that spilled the page, so sibling forks can seal different histories independently.
+	ancestors: Vec<(u64, H)>,
+}
+
+/// One stream's MMR nodes, read from the store with an overlay for nodes written but not yet
+/// committed.
+struct Nodes<'a, S, H> {
+	owners: &'a [(u64, H)],
+	pages: RefCell<BTreeMap<u64, WriterPage<H>>>,
+	base: u64,
+	store: &'a S,
+	stream: StreamId,
+	pending: BTreeMap<u64, Hash>,
+}
+
+impl<'a, S: ArchiveStore, H: Encode + Decode + Copy> Nodes<'a, S, H> {
+	fn new(store: &'a S, stream: StreamId, owners: &'a [(u64, H)], base: u64) -> Self {
+		Self { store, stream, owners, base, pending: Default::default(), pages: Default::default() }
+	}
+
+	fn row(&self, pos: u64, node: bool) -> Option<Vec<u8>> {
+		let (base, key) = if node {
+			(mmr_size(self.base), node_key(&self.stream, pos))
+		} else {
+			(self.base, payload_key(&self.stream, pos))
+		};
+		if pos < base {
+			return self.store.get(&key);
+		}
+		let writer = self.writer(pos, node)?;
+		self.store.get(&owned_key(&writer, &key))
+	}
+
+	fn writer(&self, pos: u64, node: bool) -> Option<H> {
+		let start = |first| if node { mmr_size(first) } else { first };
+		let direct = |owners: &[(u64, H)]| {
+			let end = owners.partition_point(|(first, _)| start(*first) <= pos);
+			owners.get(end.checked_sub(1)?).map(|(_, hash)| *hash)
+		};
+		if let Some(writer) = direct(self.owners) {
+			return Some(writer);
+		}
+		let mut page = *self.owners.first()?;
+		let mut cached = self.pages.borrow_mut();
+		loop {
+			let entry = match cached.entry(page.0) {
+				Entry::Occupied(e) => e.into_mut(),
+				Entry::Vacant(e) => {
+					let bytes = self.store.get(&writer_key(&page.1, &self.stream))?;
+					e.insert(WriterPage::<H>::decode(&mut &bytes[..]).ok()?)
+				},
+			};
+			if let Some(writer) = direct(&entry.owners) {
+				return Some(writer);
+			}
+			let end = entry.ancestors.partition_point(|(first, _)| start(*first) > pos);
+			let &prior = entry.ancestors.get(end.checked_sub(1)?)?;
+			if prior.0 >= page.0 {
+				return None;
+			}
+			page = prior;
+		}
+	}
+
+	fn get(&self, pos: u64) -> Option<Hash> {
+		if let Some(hash) = self.pending.get(&pos) {
+			return Some(*hash);
+		}
+		self.row(pos, true).and_then(|v| Hash::decode(&mut &v[..]).ok())
+	}
+
+	/// The peaks of the MMR with `leaf_count` leaves, highest first.
+	fn peaks(&self, leaf_count: u64) -> Option<Vec<Hash>> {
+		get_peaks(mmr_size(leaf_count)).into_iter().map(|pos| self.get(pos)).collect()
+	}
+
+	fn mmr(self, leaf_count: u64) -> MMR<Hash, SpecMerge, Self> {
+		MMR::new(mmr_size(leaf_count), self)
+	}
+}
+
+impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreReadOps<Hash> for Nodes<'_, S, H> {
+	fn get_elem(&self, pos: u64) -> mmr_lib::Result<Option<Hash>> {
+		Ok(self.get(pos))
+	}
+}
+
+impl<S: ArchiveStore, H: Encode + Decode + Copy> MMRStoreWriteOps<Hash> for Nodes<'_, S, H> {
+	fn append(&mut self, pos: u64, elems: Vec<Hash>) -> mmr_lib::Result<()> {
+		self.pending.extend((pos..).zip(elems));
+		Ok(())
+	}
+}
+
+/// The sender-side archive. See the module docs.
+pub struct Archive<H, S> {
+	store: S,
+	hash: core::marker::PhantomData<H>,
+}
+
+impl<H, S> Archive<H, S>
+where
+	H: Encode + Decode + Copy + Eq + Debug,
+	S: ArchiveStore,
+{
+	/// Open the archive in `store`.
+	pub fn open(store: S) -> Self {
+		Self { store, hash: Default::default() }
+	}
+
+	pub(crate) fn is_empty(&self) -> Result<bool, ArchiveError> {
+		Ok(self.head()?.is_none())
+	}
+
+	fn head(&self) -> Result<Option<Head<H>>, ArchiveError> {
+		self.load(&head_key())
+	}
+
+	pub(crate) fn anchor(&self) -> Result<Option<Tip<H>>, ArchiveError> {
+		Ok(match self.head()? {
+			Some(Head::Finalized { tip, .. }) => Some(tip),
+			_ => None,
+		})
+	}
+
+	pub(crate) fn is_origin_parent(&self, parent: &H, number: u64) -> bool {
+		self.head().ok().flatten() == Some(Head::Origin { parent: *parent, number })
+	}
+
+	/// Whether `hash` is archived.
+	pub fn contains(&self, hash: &H) -> bool {
+		self.has_boundary(hash).unwrap_or(false)
+	}
+
+	pub(crate) fn has_boundary(&self, hash: &H) -> Result<bool, ArchiveError> {
+		Ok(self.load::<Boundary<H>>(&boundary_key(hash))?.is_some())
+	}
+
+	fn boundary(&self, hash: &H) -> Option<Boundary<H>> {
+		self.store
+			.get(&boundary_key(hash))
+			.and_then(|v| Boundary::decode(&mut &v[..]).ok())
+	}
+
+	fn block_state(&self, hash: &H) -> Option<BlockState<H>> {
+		self.store
+			.get(&state_key(hash))
+			.and_then(|v| BlockState::decode(&mut &v[..]).ok())
+	}
+
+	fn canon(&self, number: u64) -> Option<H> {
+		self.store.get(&canon_key(number)).and_then(|v| H::decode(&mut &v[..]).ok())
+	}
+
+	fn floors(&self, stream: &StreamId) -> Floors {
+		self.store
+			.get(&floors_key(stream))
+			.and_then(|v| Floors::decode(&mut &v[..]).ok())
+			.unwrap_or_default()
+	}
+
+	/// The stream states after `hash`. `None` if `hash` is not archived; empty for a block before
+	/// any send.
+	fn state_at(&self, hash: &H) -> Option<BTreeMap<StreamId, StreamState<H>>> {
+		let boundary = self.boundary(hash)?;
+		match boundary.state_at {
+			Some(at) => Some(self.block_state(&at)?.streams.into_iter().collect()),
+			None => Some(BTreeMap::new()),
+		}
+	}
+
+	fn base_count(&self, stream: &StreamId) -> Result<u64, ArchiveError> {
+		Ok(self.load(&count_key(stream))?.unwrap_or(0))
+	}
+
+	fn load<T: Decode>(&self, key: &[u8]) -> Result<Option<T>, ArchiveError> {
+		self.store
+			.try_get(key)
+			.map_err(ArchiveError::Store)?
+			.map(|v| {
+				T::decode(&mut &v[..])
+					.map_err(|_| ArchiveError::Store("invalid archive metadata".into()))
+			})
+			.transpose()
+	}
+
+	fn hashes(&self, key: &[u8]) -> Result<Vec<H>, ArchiveError> {
+		Ok(self.load(key)?.unwrap_or_default())
+	}
+
+	fn writers<'a>(
+		&self,
+		stream: StreamId,
+		owners: Cow<'a, [(u64, H)]>,
+		state_at: Option<H>,
+		base: u64,
+	) -> Result<Cow<'a, [(u64, H)]>, ArchiveError> {
+		if let [(first, writer)] = owners.as_ref() {
+			if *first > base && Some(*writer) != state_at {
+				let state = self.block_state(writer).ok_or(ArchiveError::UnknownBlock)?;
+				let (_, state) = state
+					.streams
+					.into_iter()
+					.find(|(id, _)| *id == stream)
+					.ok_or(ArchiveError::UnknownBlock)?;
+				return Ok(Cow::Owned(state.owners));
+			}
+		}
+		Ok(owners)
+	}
+
+	fn writer_page(
+		&self,
+		stream: &StreamId,
+		owners: Vec<(u64, H)>,
+		base: u64,
+	) -> Result<WriterPage<H>, ArchiveError> {
+		let mut ancestors = Vec::new();
+		let mut link = owners.first().copied();
+		while let Some((first, hash)) = link.filter(|(first, _)| *first > base) {
+			let page: WriterPage<H> =
+				self.load(&writer_key(&hash, stream))?.ok_or(ArchiveError::MissingNode)?;
+			link = page.ancestors.get(ancestors.len()).copied();
+			ancestors.push((first, hash));
+		}
+		Ok(WriterPage { owners, ancestors })
+	}
+
+	/// Archive sends against the state of the block's own parent.
+	pub fn import_block(
+		&mut self,
+		hash: H,
+		parent: H,
+		number: u64,
+		sends: Vec<(StreamId, Vec<Vec<u8>>)>,
+		committed: Option<StreamsRoot>,
+	) -> Result<(), ArchiveError> {
+		if self.has_boundary(&hash)? {
+			return Ok(());
+		}
+		let anchor = self.anchor()?;
+		if anchor.is_some_and(|at| number <= at.number) {
+			return Err(ArchiveError::NotChild);
+		}
+		let mut batch = Batch::default();
+		let parent_boundary = self.load::<Boundary<H>>(&boundary_key(&parent))?;
+		if let Some(b) = &parent_boundary {
+			if b.number.checked_add(1) != Some(number) {
+				return Err(ArchiveError::NotChild);
+			}
+		} else {
+			match self.head()? {
+				Some(Head::Origin { parent: p, number: n }) if (p, n) == (parent, number) => {},
+				None => batch.insert.push((head_key(), Head::Origin { parent, number }.encode())),
+				_ => return Err(ArchiveError::NotChild),
+			}
+		}
+		let mut updates = BTreeMap::<_, Vec<_>>::new();
+		for (stream, payloads) in sends {
+			if !payloads.is_empty() {
+				updates.entry(stream).or_default().extend(payloads);
+			}
+		}
+		let touched = !updates.is_empty();
+		let inherited = parent_boundary.and_then(|b| b.state_at);
+		let mut streams = BTreeMap::new();
+		if let Some(at) = inherited.filter(|_| touched) {
+			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
+			for (stream, mut state) in state.streams {
+				if !updates.contains_key(&stream) {
+					state.owners.drain(..state.owners.len().saturating_sub(1));
+				}
+				streams.insert(stream, state);
+			}
+		}
+		for (stream, payloads) in updates {
+			let first = streams.get(&stream).map_or(0, |s| s.leaf_count);
+			let state = streams.remove(&stream);
+			let base = self.base_count(&stream)?;
+			let mut owners = match state {
+				Some(s) => {
+					self.writers(stream, Cow::Owned(s.owners), inherited, base)?.into_owned()
+				},
+				None => Vec::new(),
+			};
+			owners.retain(|(first, _)| *first >= base);
+			let nodes = Nodes::new(&self.store, stream, &owners, base);
+			let mut mmr = nodes.mmr(first);
+			for (i, payload) in payloads.iter().enumerate() {
+				mmr.push(leaf_hash(payload)).map_err(|_| ArchiveError::MissingNode)?;
+				batch.insert.push((
+					owned_key(&hash, &payload_key(&stream, first + i as u64)),
+					payload.clone(),
+				));
+			}
+			let leaf_count = first + payloads.len() as u64;
+			let bag = mmr.get_root().map_err(|_| ArchiveError::MissingNode)?;
+			let root = MmrRoot::from_bag(leaf_count, bag).0;
+			mmr.commit().map_err(|_| ArchiveError::MissingNode)?;
+			for (&pos, node) in &mmr.store().pending {
+				batch.insert.push((owned_key(&hash, &node_key(&stream, pos)), node.encode()));
+			}
+			if owners.len() >= WRITERS_PER_PAGE {
+				let page = self.writer_page(&stream, std::mem::take(&mut owners), base)?;
+				batch.insert.push((writer_key(&hash, &stream), page.encode()));
+			}
+			owners.push((first, hash));
+			streams.insert(stream, StreamState { leaf_count, root, owners });
+		}
+
+		let (state, state_at) = if touched {
+			let entries = streams.iter().map(|(s, state)| (*s, state.root)).collect();
+			let recomputed = streams_root(&entries);
+			let root = if recomputed.is_some() && recomputed == committed {
+				recomputed
+			} else {
+				log::warn!(
+					target: LOG_TARGET,
+					"Block {number} ({hash:?}): recomputed StreamsRoot {recomputed:?} differs from \
+					 the header's {committed:?}; archived but not served",
+				);
+				None
+			};
+			(Some(BlockState { root, streams: streams.into_iter().collect() }), Some(hash))
+		} else {
+			if committed.is_some() {
+				log::warn!(
+					target: LOG_TARGET,
+					"Block {number} ({hash:?}) commits a StreamsRoot but sent nothing",
+				);
+			}
+			(None, inherited)
+		};
+
+		if let Some(state) = state {
+			if let Some(root) = state.root {
+				let mut occurrences = self.hashes(&root_key(&root))?;
+				occurrences.push(hash);
+				batch.insert.push((root_key(&root), occurrences.encode()));
+			}
+			batch.insert.push((state_key(&hash), state.encode()));
+		}
+		let mut children = self.hashes(&children_key(&parent))?;
+		children.push(hash);
+		batch.insert.push((children_key(&parent), children.encode()));
+		let boundary = Boundary { number, parent, state_at };
+		batch.insert.push((boundary_key(&hash), boundary.encode()));
+		self.store.commit(batch).map_err(ArchiveError::Store)
+	}
+
+	/// Discard the old block and fork indexes in the same write as the new finalized checkpoint.
+	fn discard_block_indexes(&self, batch: &mut Batch) -> Result<(), ArchiveError> {
+		let pins: Vec<(StreamsRoot, H)> = self.load(&pins_key())?.unwrap_or_default();
+		let mut states: Vec<_> = pins.into_iter().map(|(_, hash)| (hash, false)).collect();
+		batch.delete.push(pins_key());
+		let parent = match self.head()?.ok_or(ArchiveError::UnknownBlock)? {
+			Head::Finalized { tip: anchor, oldest } => {
+				for number in oldest..=anchor.number {
+					let hash: H =
+						self.load(&canon_key(number))?.ok_or(ArchiveError::UnknownBlock)?;
+					let boundary: Boundary<H> =
+						self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+					batch.delete.extend([canon_key(number), boundary_key(&hash)]);
+					// The oldest boundary can inherit the state of an expired block.
+					if let Some(at) = boundary.state_at.filter(|at| number == oldest || *at == hash)
+					{
+						states.push((at, false));
+					}
+				}
+				anchor.hash
+			},
+			Head::Origin { parent, .. } => parent,
+		};
+		let mut children = self.hashes(&children_key(&parent))?;
+		batch.delete.push(children_key(&parent));
+		while let Some(hash) = children.pop() {
+			children.extend(self.hashes(&children_key(&hash))?);
+			let boundary: Boundary<H> =
+				self.load(&boundary_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+			batch.delete.extend([children_key(&hash), boundary_key(&hash)]);
+			if boundary.state_at == Some(hash) {
+				states.push((hash, true));
+			}
+		}
+		for (hash, unfinalized) in states {
+			let state: BlockState<H> =
+				self.load(&state_key(&hash))?.ok_or(ArchiveError::UnknownBlock)?;
+			if unfinalized {
+				self.writer_rows(batch, hash, &state, false)?;
+			}
+			if let Some(root) = state.root {
+				batch.delete.push(root_key(&root));
+			}
+			batch.delete.push(state_key(&hash));
+		}
+		Ok(())
+	}
+
+	/// Install the stream frontiers from a finalized block and set the backfill ranges.
+	pub fn seed(
+		&mut self,
+		hash: H,
+		parent: H,
+		number: u64,
+		frontiers: Vec<(StreamId, MmrFrontier)>,
+		committed: Option<StreamsRoot>,
+	) -> Result<(), ArchiveError> {
+		let anchor = self.anchor()?;
+		if anchor.is_some_and(|at| at.number >= number) {
+			return Err(ArchiveError::NotChild);
+		}
+		let replacing = !self.is_empty()?;
+		let mut finalized_streams = match anchor {
+			Some(anchor) => self.state_at(&anchor.hash).ok_or(ArchiveError::UnknownBlock)?,
+			None => BTreeMap::new(),
+		};
+		let mut batch = Batch::default();
+		let mut streams = BTreeMap::<StreamId, StreamState<H>>::new();
+		for (stream, frontier) in frontiers {
+			let leaf_count = frontier.leaf_count();
+			if leaf_count == 0 {
+				continue;
+			}
+			let positions = get_peaks(mmr_size(leaf_count));
+			for (pos, peak) in positions.into_iter().zip(frontier.peaks()) {
+				batch.insert.push((node_key(&stream, pos), peak.encode()));
+			}
+			let mut floors = if replacing {
+				self.load::<Floors>(&floors_key(&stream))?.unwrap_or_default()
+			} else {
+				Floors::default()
+			};
+			let root = frontier.root().0;
+			let previous = finalized_streams.remove(&stream);
+			let previous_count = previous.as_ref().map_or(0, |state| state.leaf_count);
+			if previous_count > leaf_count ||
+				(previous_count == leaf_count &&
+					previous.is_some_and(|state| state.root != root))
+			{
+				return Err(ArchiveError::Diverged);
+			}
+			if previous_count < leaf_count {
+				if previous_count > 0 {
+					// Nothing serves rows below the new floor; backfill rebuilds them from peers.
+					// The batch keeps shared peaks.
+					let payloads =
+						(floors.available_from..previous_count).map(|i| payload_key(&stream, i));
+					let nodes = get_peaks(mmr_size(floors.available_from))
+						.into_iter()
+						.chain(mmr_size(floors.available_from)..mmr_size(previous_count))
+						.map(|pos| node_key(&stream, pos));
+					batch.delete.extend(payloads.chain(nodes));
+				}
+				floors.available_from = leaf_count;
+				if let StreamId::Ack { .. } = stream {
+					floors.retained_from = leaf_count - 1;
+				}
+			}
+			batch.insert.push((floors_key(&stream), floors.encode()));
+			streams.insert(stream, StreamState { leaf_count, root, owners: Vec::new() });
+			batch.insert.push((count_key(&stream), leaf_count.encode()));
+		}
+
+		let entries = streams.iter().map(|(s, state)| (*s, state.root)).collect();
+		let recomputed = streams_root(&entries);
+		if !finalized_streams.is_empty() ||
+			(replacing && committed.is_some() && committed != recomputed)
+		{
+			return Err(ArchiveError::Diverged);
+		}
+		let root = if committed.is_none() || committed == recomputed {
+			recomputed
+		} else {
+			log::warn!(
+				target: LOG_TARGET,
+				"Seed block {number} ({hash:?}): StreamsRoot {recomputed:?} over its frontiers \
+				 differs from the header's {committed:?}; seeded but not served",
+			);
+			None
+		};
+		if let Some(root) = root {
+			batch.insert.push((root_key(&root), vec![hash].encode()));
+		}
+		let state = BlockState { root, streams: streams.into_iter().collect() };
+		batch.insert.push((state_key(&hash), state.encode()));
+		let boundary = Boundary { number, parent, state_at: Some(hash) };
+		batch.insert.push((boundary_key(&hash), boundary.encode()));
+		let head = Head::Finalized { tip: Tip { hash, number }, oldest: number };
+		batch.insert.push((head_key(), head.encode()));
+		batch.insert.push((canon_key(number), hash.encode()));
+		if replacing {
+			self.discard_block_indexes(&mut batch)?;
+			// AuxStore applies deletions last. A root can occur on both sides of the gap.
+			let inserted: BTreeSet<_> = batch.insert.iter().map(|(key, _)| key).collect();
+			batch.delete.retain(|key| !inserted.contains(key));
+		}
+		self.store.commit(batch).map_err(ArchiveError::Store)
+	}
+
+	/// The prefix of `stream` that retention requires but the archive lacks. Only a seeded stream
+	/// has one.
+	pub(crate) fn backfill_range(&self, stream: &StreamId) -> core::ops::Range<u64> {
+		let floors = self.floors(stream);
+		floors.retained_from..floors.available_from
+	}
+
+	/// The root `hash` is served under, and the streams there.
+	pub(crate) fn served_at(&self, hash: &H) -> Option<(StreamsRoot, Vec<StreamId>)> {
+		let state = self.block_state(&self.boundary(hash)?.state_at?)?;
+		Some((state.root?, state.streams.into_iter().map(|(stream, _)| stream).collect()))
+	}
+
+	/// Store a seeded stream's `payloads` from `start` up to its floor, with `frontier` the
+	/// stream's frontier at `start`, and lower the serving floor to `start`. The leaves must lead
+	/// from `frontier` to the peaks stored at the floor, else nothing is written.
+	pub(crate) fn backfill(
+		&mut self,
+		stream: StreamId,
+		frontier: &MmrFrontier,
+		payloads: &[Vec<u8>],
+	) -> Result<(), ArchiveError> {
+		let start = frontier.leaf_count();
+		let floors: Floors = self.load(&floors_key(&stream))?.unwrap_or_default();
+		if start < floors.retained_from ||
+			start.checked_add(payloads.len() as u64) != Some(floors.available_from)
+		{
+			return Err(ArchiveError::Diverged);
+		}
+
+		let mut batch = Batch::default();
+		let mut nodes = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
+		nodes
+			.pending
+			.extend(get_peaks(mmr_size(start)).into_iter().zip(frontier.peaks().iter().copied()));
+		let mut mmr = nodes.mmr(start);
+		for (i, payload) in payloads.iter().enumerate() {
+			mmr.push(leaf_hash(payload)).map_err(|_| ArchiveError::MissingNode)?;
+			batch.insert.push((payload_key(&stream, start + i as u64), payload.clone()));
+		}
+		mmr.commit().map_err(|_| ArchiveError::MissingNode)?;
+		let built = &mmr.store().pending;
+		let stored = Nodes::<_, H>::new(&self.store, stream, &[], floors.available_from);
+		let linked = get_peaks(mmr_size(floors.available_from))
+			.into_iter()
+			.all(|pos| built.get(&pos).is_some() && built.get(&pos) == stored.get(pos).as_ref());
+		if !linked {
+			return Err(ArchiveError::Diverged);
+		}
+		for (&pos, node) in built {
+			batch.insert.push((node_key(&stream, pos), node.encode()));
+		}
+		batch
+			.insert
+			.push((floors_key(&stream), Floors { available_from: start, ..floors }.encode()));
+		self.store.commit(batch).map_err(ArchiveError::Store)
+	}
+
+	/// Promote one child and retire the sibling subtrees in the same atomic write.
+	fn promote(&mut self, hash: H, boundary: Boundary<H>) -> Result<(), ArchiveError> {
+		let mut batch = Batch::default();
+		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
+		let mut siblings = self.hashes(&children_key(&boundary.parent))?;
+		if !siblings.contains(&hash) {
+			return Err(ArchiveError::UnknownBlock);
+		}
+		siblings.retain(|h| *h != hash);
+		batch.delete.push(children_key(&boundary.parent));
+		while let Some(stale) = siblings.pop() {
+			let b = self.boundary(&stale).ok_or(ArchiveError::UnknownBlock)?;
+			siblings.extend(self.hashes(&children_key(&stale))?);
+			batch.delete.extend([children_key(&stale), boundary_key(&stale)]);
+			if b.state_at == Some(stale) {
+				let state = self.block_state(&stale).ok_or(ArchiveError::UnknownBlock)?;
+				self.writer_rows(&mut batch, stale, &state, false)?;
+				if let Some(root) = state.root {
+					removed.entry(root.0).or_default().push(stale);
+				}
+				batch.delete.push(state_key(&stale));
+			}
+		}
+		self.remove_occurrences(&mut batch, removed)?;
+		if boundary.state_at == Some(hash) {
+			let state = self.block_state(&hash).ok_or(ArchiveError::UnknownBlock)?;
+			self.writer_rows(&mut batch, hash, &state, true)?;
+		}
+		let tip = Tip { hash, number: boundary.number };
+		let oldest = match self.head()? {
+			Some(Head::Finalized { oldest, .. }) => oldest,
+			_ => boundary.number,
+		};
+		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
+		batch.insert.push((canon_key(boundary.number), hash.encode()));
+		self.store.commit(batch).map_err(ArchiveError::Store)
+	}
+
+	fn writer_rows(
+		&self,
+		batch: &mut Batch,
+		hash: H,
+		state: &BlockState<H>,
+		promote: bool,
+	) -> Result<(), ArchiveError> {
+		for (stream, s) in &state.streams {
+			let Some(&(first, owner)) = s.owners.last() else { continue };
+			if owner != hash {
+				continue;
+			}
+			if s.owners.len() == 1 && first > 0 {
+				batch.delete.push(writer_key(&hash, stream));
+			}
+			let payloads = (first..s.leaf_count).map(|i| payload_key(stream, i));
+			let nodes = (mmr_size(first)..mmr_size(s.leaf_count)).map(|i| node_key(stream, i));
+			for key in payloads.chain(nodes) {
+				let owned = owned_key(&hash, &key);
+				if promote {
+					let value = self.store.get(&owned).ok_or(ArchiveError::MissingNode)?;
+					batch.insert.push((key, value));
+				}
+				batch.delete.push(owned);
+			}
+			if promote {
+				batch.insert.push((count_key(stream), s.leaf_count.encode()));
+			}
+		}
+		Ok(())
+	}
+
+	fn remove_occurrences(
+		&self,
+		batch: &mut Batch,
+		removed: BTreeMap<Hash, Vec<H>>,
+	) -> Result<(), ArchiveError> {
+		for (root, hashes) in removed {
+			let key = root_key(&StreamsRoot(root));
+			let mut owners = self.hashes(&key)?;
+			owners.retain(|owner| !hashes.contains(owner));
+			if owners.is_empty() {
+				batch.delete.push(key);
+			} else {
+				batch.insert.push((key, owners.encode()));
+			}
+		}
+		Ok(())
+	}
+
+	/// Serve a head or at most `payload_cap` bytes of range payloads.
+	pub fn serve_messages(&self, req: &MessagesRequest, payload_cap: u32) -> FetchResponse {
+		let owners = self.hashes(&root_key(&req.under())).map_err(|_| FetchError::UnknownRoot)?;
+		for hash in owners {
+			if let Some(state) = self.block_state(&hash) {
+				if state.root == Some(req.under()) {
+					let result = self.serve_state(req, payload_cap, hash, &state);
+					if !matches!(result, Err(FetchError::UnknownRoot)) {
+						return result;
+					}
+				}
+			}
+		}
+		Err(FetchError::UnknownRoot)
+	}
+
+	fn serve_state(
+		&self,
+		req: &MessagesRequest,
+		payload_cap: u32,
+		hash: H,
+		state: &BlockState<H>,
+	) -> FetchResponse {
+		let id = req.stream();
+		let stream = state.stream(&id).ok_or(FetchError::UnknownStream)?;
+		let leaf_count = stream.leaf_count;
+		let base = self.base_count(&id).map_err(|_| FetchError::UnknownRoot)?;
+		let owners = self
+			.writers(id, Cow::Borrowed(&stream.owners), Some(hash), base)
+			.map_err(|_| FetchError::UnknownRoot)?;
+		let nodes = Nodes::new(&self.store, id, &owners, base);
+		let start = match req {
+			MessagesRequest::Range { start, .. } if start.0 > leaf_count => {
+				return Err(FetchError::BeyondHead)
+			},
+			MessagesRequest::Range { start, .. } => start.0,
+			MessagesRequest::Head { .. } => {
+				leaf_count.checked_sub(1).ok_or(FetchError::UnknownStream)?
+			},
+		};
+		let available_from = self.floors(&id).available_from;
+		if start < available_from {
+			return Err(FetchError::OutsideHorizon { lowest: MessagePosition(available_from) });
+		}
+
+		let frontier = nodes
+			.peaks(start)
+			.and_then(|peaks| MmrFrontier::from_parts(peaks, start))
+			.ok_or_else(|| self.fault(req, "peaks"))?;
+		let (_, tree_proof) = gen_stream_proof(&state.entries(), id)
+			.ok_or_else(|| self.fault(req, "stream proof"))?;
+		let MessagesRequest::Range { max_bytes, .. } = req else {
+			let payload = nodes
+				.row(start, false)
+				.ok_or_else(|| self.fault(req, "payload"))?
+				.try_into()
+				.map_err(|_| self.fault(req, "bounded head payload"))?;
+			return Ok(MessagesResponse::Head(HeadResponse { frontier, payload, tree_proof }));
+		};
+		let budget = u64::from((*max_bytes).min(payload_cap));
+		let mut payloads = Vec::new();
+		if budget > 0 {
+			let mut used = 0u64;
+			for index in start..leaf_count.min(start.saturating_add(MAX_LEAVES_PER_RESPONSE)) {
+				let payload = nodes.row(index, false).ok_or_else(|| self.fault(req, "payload"))?;
+				used += payload.len() as u64;
+				if used > budget {
+					break;
+				}
+				payloads.push(payload);
+			}
+		}
+		let end = start + payloads.len() as u64;
+		let payloads = payloads.try_into().map_err(|_| self.fault(req, "payload count"))?;
+		let extension = Self::extension(nodes, end, leaf_count)
+			.ok_or_else(|| self.fault(req, "extension nodes"))?;
+		Ok(MessagesResponse::Range(RangeResponse {
+			frontier,
+			payloads,
+			lift: Lift { extension, tree_proof },
+		}))
+	}
+
+	/// A root the archive resolved but cannot fully serve: report it as unknown.
+	fn fault(&self, req: &MessagesRequest, what: &str) -> FetchError {
+		log::warn!(
+			target: LOG_TARGET,
+			"Archive fault: missing {what} for {req:?}",
+		);
+		FetchError::UnknownRoot
+	}
+
+	/// The extension proof from `from` to `to` leaves.
+	fn extension(nodes: Nodes<'_, S, H>, from: u64, to: u64) -> Option<MmrExtensionProof> {
+		if from == to {
+			return Some(MmrExtensionProof {
+				leaf_count: to,
+				connecting_nodes: Default::default(),
+			});
+		}
+		if from == 0 {
+			// Nothing to extend from: the connecting nodes are the new MMR's peaks.
+			return Some(MmrExtensionProof {
+				leaf_count: to,
+				connecting_nodes: nodes.peaks(to)?.try_into().ok()?,
+			});
+		}
+		let proof = nodes.mmr(to).gen_ancestry_proof(mmr_size(from)).ok()?;
+		Some(MmrExtensionProof {
+			leaf_count: to,
+			connecting_nodes: proof
+				.prev_peaks_proof
+				.proof_items()
+				.iter()
+				.map(|(_, h)| *h)
+				.collect::<Vec<_>>()
+				.try_into()
+				.ok()?,
+		})
+	}
+
+	pub(crate) fn needs_ring(&self, keep_blocks: u64) -> Result<bool, ArchiveError> {
+		let Some(Head::Finalized { tip, oldest }) = self.head()? else { return Ok(false) };
+		Ok(tip.number.saturating_sub(oldest) > keep_blocks ||
+			self.store.try_get(&pins_key()).map_err(ArchiveError::Store)?.is_some())
+	}
+
+	/// Promote finalized blocks and prune channels using watermarks read at `finalized`.
+	/// Only a covering relay view permits expiring blocks and ACK history. Retain the ACK
+	/// head under the oldest snapshot in either the block window or the finalized ring.
+	pub fn retain(
+		&mut self,
+		finalized: H,
+		watermarks: Option<&BTreeMap<StreamId, u64>>,
+		keep_blocks: u64,
+		ring: Option<&FinalizedRing>,
+	) -> Result<(), ArchiveError> {
+		let anchor = self.anchor()?;
+		let top = self.boundary(&finalized).ok_or(ArchiveError::UnknownBlock)?.number;
+		if anchor.is_some_and(|a| a.number > top) {
+			return Ok(());
+		}
+		let mut path = Vec::new();
+		let mut cursor = finalized;
+		while !anchor.is_some_and(|a| a.hash == cursor) {
+			let b = self.boundary(&cursor).ok_or(ArchiveError::UnknownBlock)?;
+			if anchor.is_some_and(|a| b.number <= a.number) {
+				return Err(ArchiveError::NotChild);
+			}
+			let parent = b.parent;
+			let origin = anchor.is_none() && self.is_origin_parent(&parent, b.number);
+			path.push((cursor, b));
+			if origin {
+				break;
+			}
+			cursor = parent;
+		}
+		for (h, b) in path.into_iter().rev() {
+			self.promote(h, b)?;
+		}
+		if let Some(ring) = ring {
+			self.prune(keep_blocks, ring)?;
+		}
+		if let Some(marks) = watermarks {
+			for (stream, state) in self.state_at(&finalized).ok_or(ArchiveError::UnknownBlock)? {
+				if let StreamId::Channel { .. } = stream {
+					let target = match marks.get(&stream) {
+						Some(&mark) => mark.min(state.leaf_count),
+						None => self.floors(&stream).available_from,
+					};
+					self.raise_floor(&stream, target)?;
+				}
+			}
+		}
+		Ok(())
+	}
+
+	fn prune(&self, keep: u64, ring: &FinalizedRing) -> Result<(), ArchiveError> {
+		let Some(Head::Finalized { tip, mut oldest }) = self.head()? else {
+			return Err(ArchiveError::UnknownBlock);
+		};
+		let target = tip.number.saturating_sub(keep).clamp(oldest, oldest + MAX_PRUNED_PER_PASS);
+		// After a restart the relay may still be syncing behind our archive.
+		if ring.covered < target {
+			return Ok(());
+		}
+		let canonical = |number| {
+			let hash = self.canon(number).ok_or(ArchiveError::UnknownBlock)?;
+			Ok((hash, self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?))
+		};
+		let (mut hash, mut boundary) = canonical(oldest)?;
+		let mut batch = Batch::default();
+		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
+		let mut pins: Vec<(StreamsRoot, H)> = self.load(&pins_key())?.unwrap_or_default();
+		let previous = pins.len();
+		pins.retain(|(root, at)| {
+			if ring.roots.contains(root) {
+				return true;
+			}
+			removed.entry(root.0).or_default().push(*at);
+			batch.delete.push(state_key(at));
+			false
+		});
+		while oldest < target {
+			let next = canonical(oldest + 1)?;
+			batch.delete.extend([boundary_key(&hash), canon_key(oldest)]);
+			// Only the last boundary referring to a snapshot can retire it.
+			if let Some(at) = boundary.state_at.filter(|at| next.1.state_at != Some(*at)) {
+				let root = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?.root;
+				match root {
+					Some(root) if ring.roots.contains(&root) => pins.push((root, at)),
+					Some(root) => {
+						removed.entry(root.0).or_default().push(at);
+						batch.delete.push(state_key(&at));
+					},
+					None => batch.delete.push(state_key(&at)),
+				}
+			}
+			oldest += 1;
+			(hash, boundary) = next;
+		}
+		if !pins.is_empty() {
+			batch.insert.push((pins_key(), pins.encode()));
+		} else if previous > 0 {
+			batch.delete.push(pins_key());
+		}
+		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
+		self.remove_occurrences(&mut batch, removed)?;
+		self.store.commit(batch).map_err(ArchiveError::Store)?;
+
+		// Only now: the snapshots just removed needed the older ACK heads.
+		if let Some(at) = pins.first().map(|(_, at)| *at).or(boundary.state_at) {
+			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
+			for (stream, state) in state.streams {
+				if let StreamId::Ack { .. } = stream {
+					self.raise_floor(&stream, state.leaf_count.saturating_sub(1))?;
+				}
+			}
+		}
+		Ok(())
+	}
+
+	/// Drop `stream`'s payloads below `target`, and its nodes below `target` except the peaks
+	/// there. Floors only rise.
+	fn raise_floor(&self, stream: &StreamId, target: u64) -> Result<(), ArchiveError> {
+		let floors: Floors = self.load(&floors_key(stream))?.unwrap_or_default();
+		let target = target.min(floors.available_from + MAX_PRUNED_PER_PASS);
+		if target <= floors.retained_from {
+			return Ok(());
+		}
+		let mut batch = Batch::default();
+		for index in floors.available_from..target {
+			batch.delete.push(payload_key(stream, index));
+		}
+		if target > floors.available_from {
+			// Nodes below the old floor are gone already, except its peaks.
+			let keep: Vec<u64> = get_peaks(mmr_size(target));
+			let candidates = get_peaks(mmr_size(floors.available_from))
+				.into_iter()
+				.chain(mmr_size(floors.available_from)..mmr_size(target));
+			for pos in candidates {
+				if !keep.contains(&pos) {
+					batch.delete.push(node_key(stream, pos));
+				}
+			}
+		}
+		let floors =
+			Floors { available_from: floors.available_from.max(target), retained_from: target };
+		batch.insert.push((floors_key(stream), floors.encode()));
+		self.store.commit(batch).map_err(ArchiveError::Store)
+	}
+}
