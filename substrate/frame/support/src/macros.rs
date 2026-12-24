@@ -401,7 +401,7 @@ macro_rules! assert_storage_noop {
 #[macro_export]
 macro_rules! assert_err {
 	( $x:expr , $y:expr $(,)? ) => {
-		assert_eq!($x, Err($y.into()));
+		assert_eq!($x, Err($y.into()))
 	};
 }
 
