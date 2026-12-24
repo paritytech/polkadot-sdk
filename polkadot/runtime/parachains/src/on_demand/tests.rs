@@ -410,17 +410,16 @@ fn pop_assignment_for_cores_works() {
 		schedule_blank_para(para_a, ParaKind::Parathread);
 		schedule_blank_para(para_b, ParaKind::Parathread);
 
-		let mut block_num = 11;
+		let block_num = 11;
 		run_to_block(block_num, |n| if n == 11 { Some(Default::default()) } else { None });
 
 		// Pop should return none with empty queue
 		assert_eq!(OnDemand::pop_assignment_for_cores(block_num, 1).next(), None);
 
 		// Add enough assignments to the order queue.
-		for _ in 0..2 {
+		for block_num in block_num..block_num + 2 {
 			place_order_run_to_blocknumber(para_a, Some(block_num));
 			place_order(para_b);
-			block_num += 1;
 		}
 
 		// Go back to where first order became effective:
