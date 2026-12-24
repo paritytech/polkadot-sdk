@@ -23,4 +23,4 @@
 //!
 //! ## Next steps
 //!
-//! Jump to the [cookbook](crate::cookbook) for different examples.
+//! Jump to the [cookbook] for different examples.

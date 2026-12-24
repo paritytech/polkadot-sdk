@@ -334,7 +334,6 @@ pub mod pallet {
 		/// <weight>
 		/// The weight of this call is invariant over the input parameters.
 		/// Weight includes logic to validate unsigned `claim` call.
-		///
 		/// Total Complexity: O(1)
 		/// </weight>
 		#[pallet::call_index(0)]
@@ -367,7 +366,6 @@ pub mod pallet {
 		/// <weight>
 		/// The weight of this call is invariant over the input parameters.
 		/// We assume worst case that both vesting and statement is being inserted.
-		///
 		/// Total Complexity: O(1)
 		/// </weight>
 		#[pallet::call_index(1)]
@@ -415,7 +413,6 @@ pub mod pallet {
 		/// <weight>
 		/// The weight of this call is invariant over the input parameters.
 		/// Weight includes logic to validate unsigned `claim_attest` call.
-		///
 		/// Total Complexity: O(1)
 		/// </weight>
 		#[pallet::call_index(2)]
@@ -454,7 +451,6 @@ pub mod pallet {
 		/// <weight>
 		/// The weight of this call is invariant over the input parameters.
 		/// Weight includes logic to do pre-validation on `attest` call.
-		///
 		/// Total Complexity: O(1)
 		/// </weight>
 		#[pallet::call_index(3)]

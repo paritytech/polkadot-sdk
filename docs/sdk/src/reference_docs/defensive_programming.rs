@@ -216,7 +216,9 @@
 //!     For Bob's balance problems, using a `saturating_add` or `checked_add` could've mitigated
 //! this issue.  They simply would've reached the upper, or lower bounds, of the particular type for
 //! an on-chain balance.  In other words: Bob's balance would've stayed at the maximum of the
-//! Balance type. </details>
+//! Balance type.
+//!
+//! </details>
 //!
 //! #### Alice's 'Underflowed' Balance
 //!
@@ -234,7 +236,9 @@
 //!
 //!   This is also an example that while one system may work in isolation, shared interfaces, such
 //!   as the notion of balances, are often shared across multiple pallets - meaning these small
-//!   changes can make a big difference depending on the scenario. </details>
+//!   changes can make a big difference depending on the scenario.
+//!
+//! </details>
 //!
 //! #### Proposal ID Overwrite
 //!

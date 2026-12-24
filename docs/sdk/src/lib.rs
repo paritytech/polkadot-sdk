@@ -20,6 +20,7 @@
 //! ## Information Architecture
 //!
 //! This section paints a picture over the high-level information architecture of this crate.
+//!
 #![doc = simple_mermaid::mermaid!("../../mermaid/IA.mmd")]
 #![warn(rustdoc::broken_intra_doc_links)]
 #![warn(rustdoc::private_intra_doc_links)]
