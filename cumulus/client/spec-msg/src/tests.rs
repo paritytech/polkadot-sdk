@@ -1046,6 +1046,34 @@ impl ArchiveStore for ObservedStore {
 }
 
 #[test]
+fn a_large_backlog_is_pruned_over_several_passes() -> Result<(), ArchiveError> {
+	const LIMIT: u64 = crate::archive::MAX_PRUNED_PER_PASS;
+	let mut archive = TestArchive::open(Default::default());
+	let lanes = [channel(1), channel(2)];
+	let sends = lanes.map(|lane| (lane, payloads(1, LIMIT as usize + 2))).to_vec();
+	let root = import(&mut archive, &mut Model::default(), 1, sends);
+	let tip = LIMIT + 4;
+	for n in 2..=tip {
+		archive.import_block(n, n - 1, n, vec![], None)?;
+	}
+	let marks = lanes.map(|lane| (lane, LIMIT + 1)).into();
+	let first_served = |archive: &TestArchive, lane| {
+		(LIMIT - 1..LIMIT + 2).find(|&at| served(archive, &messages(lane, at, root, 1024)).is_ok())
+	};
+
+	archive.retain(tip, Some(&marks), 1, EMPTY_RING)?;
+	assert!(!archive.contains(&LIMIT) && archive.contains(&(LIMIT + 1)));
+	assert_eq!(lanes.map(|lane| first_served(&archive, lane)), [Some(LIMIT); 2]);
+	assert!(archive.needs_ring(1)?);
+
+	archive.retain(tip, Some(&marks), 1, EMPTY_RING)?;
+	assert!(!archive.contains(&(tip - 2)) && archive.contains(&(tip - 1)));
+	assert_eq!(lanes.map(|lane| first_served(&archive, lane)), [Some(LIMIT + 1); 2]);
+	assert!(!archive.needs_ring(1)?);
+	Ok(())
+}
+
+#[test]
 fn the_ring_keeps_ack_proofs_without_expired_boundaries() -> Result<(), ArchiveError> {
 	use crate::relay::FinalizedRing;
 	let store = Arc::new(ObservedStore::default());

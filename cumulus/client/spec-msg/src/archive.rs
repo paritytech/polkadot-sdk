@@ -48,6 +48,10 @@ use std::{
 
 const PREFIX: &[u8] = b"spec-msg/archive/v1/";
 
+/// Most blocks, and most messages per stream, removed in one retention pass. Bounds the batch held
+/// in memory after a large finality jump; the next pass continues.
+pub(crate) const MAX_PRUNED_PER_PASS: u64 = 10_000;
+
 /// Each payload costs a store read, so cap the count even when the payloads are tiny.
 pub const MAX_LEAVES_PER_RESPONSE: u64 = MAX_MESSAGES_PER_RESPONSE as u64;
 
@@ -1006,9 +1010,8 @@ where
 		for (h, b) in path.into_iter().rev() {
 			self.promote(h, b)?;
 		}
-		let mut batch = Batch::default();
 		if let Some(ring) = ring {
-			self.prune(&mut batch, keep_blocks, ring)?;
+			self.prune(keep_blocks, ring)?;
 		}
 		if let Some(marks) = watermarks {
 			for (stream, state) in self.state_at(&finalized).ok_or(ArchiveError::UnknownBlock)? {
@@ -1017,23 +1020,18 @@ where
 						Some(&mark) => mark.min(state.leaf_count),
 						None => self.floors(&stream).available_from,
 					};
-					self.raise_floor(&mut batch, &stream, target)?;
+					self.raise_floor(&stream, target)?;
 				}
 			}
 		}
-		self.store.commit(batch).map_err(ArchiveError::Store)
+		Ok(())
 	}
 
-	fn prune(
-		&self,
-		batch: &mut Batch,
-		keep: u64,
-		ring: &FinalizedRing,
-	) -> Result<(), ArchiveError> {
+	fn prune(&self, keep: u64, ring: &FinalizedRing) -> Result<(), ArchiveError> {
 		let Some(Head::Finalized { tip, mut oldest }) = self.head()? else {
 			return Err(ArchiveError::UnknownBlock);
 		};
-		let target = oldest.max(tip.number.saturating_sub(keep));
+		let target = tip.number.saturating_sub(keep).clamp(oldest, oldest + MAX_PRUNED_PER_PASS);
 		// After a restart the relay may still be syncing behind our archive.
 		if ring.covered < target {
 			return Ok(());
@@ -1043,6 +1041,7 @@ where
 			Ok((hash, self.boundary(&hash).ok_or(ArchiveError::UnknownBlock)?))
 		};
 		let (mut hash, mut boundary) = canonical(oldest)?;
+		let mut batch = Batch::default();
 		let mut removed = BTreeMap::<Hash, Vec<H>>::new();
 		let mut pins: Vec<(StreamsRoot, H)> = self.load(&pins_key())?.unwrap_or_default();
 		let previous = pins.len();
@@ -1078,13 +1077,15 @@ where
 			batch.delete.push(pins_key());
 		}
 		batch.insert.push((head_key(), Head::Finalized { tip, oldest }.encode()));
-		self.remove_occurrences(batch, removed)?;
+		self.remove_occurrences(&mut batch, removed)?;
+		self.store.commit(batch).map_err(ArchiveError::Store)?;
 
+		// Only now: the snapshots just removed needed the older ACK heads.
 		if let Some(at) = pins.first().map(|(_, at)| *at).or(boundary.state_at) {
 			let state = self.block_state(&at).ok_or(ArchiveError::UnknownBlock)?;
 			for (stream, state) in state.streams {
 				if let StreamId::Ack { .. } = stream {
-					self.raise_floor(batch, &stream, state.leaf_count.saturating_sub(1))?;
+					self.raise_floor(&stream, state.leaf_count.saturating_sub(1))?;
 				}
 			}
 		}
@@ -1093,16 +1094,13 @@ where
 
 	/// Drop `stream`'s payloads below `target`, and its nodes below `target` except the peaks
 	/// there. Floors only rise.
-	fn raise_floor(
-		&self,
-		batch: &mut Batch,
-		stream: &StreamId,
-		target: u64,
-	) -> Result<(), ArchiveError> {
+	fn raise_floor(&self, stream: &StreamId, target: u64) -> Result<(), ArchiveError> {
 		let floors: Floors = self.load(&floors_key(stream))?.unwrap_or_default();
+		let target = target.min(floors.available_from + MAX_PRUNED_PER_PASS);
 		if target <= floors.retained_from {
 			return Ok(());
 		}
+		let mut batch = Batch::default();
 		for index in floors.available_from..target {
 			batch.delete.push(payload_key(stream, index));
 		}
@@ -1121,6 +1119,6 @@ where
 		let floors =
 			Floors { available_from: floors.available_from.max(target), retained_from: target };
 		batch.insert.push((floors_key(stream), floors.encode()));
-		Ok(())
+		self.store.commit(batch).map_err(ArchiveError::Store)
 	}
 }
