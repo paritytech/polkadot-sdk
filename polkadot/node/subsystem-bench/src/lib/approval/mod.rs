@@ -647,7 +647,7 @@ impl PeerMessageProducer {
 
 			let assignments = bundle.assignments.clone();
 
-			for message in bundle.assignments.into_iter().chain(bundle.approvals.into_iter()) {
+			for message in bundle.assignments.into_iter().chain(bundle.approvals) {
 				if message.no_show_if_required(&assignments, per_candidate_data) {
 					reprocess_skipped = true;
 					continue;
@@ -1110,7 +1110,7 @@ pub async fn bench_approvals_run(
 
 					let result = rx.await.unwrap();
 
-					for (validator, _) in result.iter() {
+					for validator in result.keys() {
 						info.votes
 							.get(validator.0 as usize)
 							.unwrap()
