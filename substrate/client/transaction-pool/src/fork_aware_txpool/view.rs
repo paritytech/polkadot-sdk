@@ -27,7 +27,7 @@ use super::metrics::MetricsLink as PrometheusMetrics;
 use crate::{
 	common::tracing_log_xt::log_xt_trace,
 	graph::{
-		self, base_pool::TimedTransactionSource, BlockHash, ExtrinsicFor, ExtrinsicHash,
+		self, base_pool::TimedTransactionSource, BanReason, BlockHash, ExtrinsicFor, ExtrinsicHash,
 		IsValidator, TransactionFor, ValidateTransactionPriority, ValidatedPoolSubmitOutcome,
 		ValidatedTransaction, ValidatedTransactionFor,
 	},
@@ -701,7 +701,7 @@ where
 	pub fn remove_subtree<F>(
 		&self,
 		hashes: &[ExtrinsicHash<ChainApi>],
-		ban_transactions: bool,
+		ban: Option<BanReason>,
 		listener_action: F,
 	) -> Vec<TransactionFor<ChainApi>>
 	where
@@ -710,8 +710,6 @@ where
 			ExtrinsicHash<ChainApi>,
 		),
 	{
-		self.pool
-			.validated_pool()
-			.remove_subtree(hashes, ban_transactions, listener_action)
+		self.pool.validated_pool().remove_subtree(hashes, ban, listener_action)
 	}
 }
