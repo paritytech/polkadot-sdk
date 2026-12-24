@@ -285,7 +285,7 @@ where
 		}
 
 		// Sort by recipient as required by the relay chain rules.
-		horizontal_messages.sort_by(|a, b| a.recipient.cmp(&b.recipient));
+		horizontal_messages.sort_by_key(|a| a.recipient);
 
 		let signed = scheduling_proof
 			.as_ref()

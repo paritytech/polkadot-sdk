@@ -978,7 +978,7 @@ impl<AccountId: Clone, Bound: Get<u32>> BoundedSupport<AccountId, Bound> {
 		// sort support based on stake of each backer, low to high.
 		// Note: we don't sort high to low and truncate because we would have to track `total`
 		// updates, so we need one iteration anyhow.
-		support.voters.sort_by(|a, b| a.1.cmp(&b.1));
+		support.voters.sort_by_key(|a| a.1);
 		// then do the truncation.
 		let mut bounded = Self { voters: Default::default(), total: 0 };
 		while let Some((voter, weight)) = support.voters.pop() {
@@ -1074,7 +1074,7 @@ impl<AccountId: Clone, BOuter: Get<u32>, BInner: Get<u32>>
 			.collect::<Vec<_>>();
 
 		// then sort outer supports based on total stake, high to low
-		inner_supports.sort_by(|a, b| b.1.total.cmp(&a.1.total));
+		inner_supports.sort_by_key(|a| core::cmp::Reverse(a.1.total));
 
 		// then take the first slice that can fit.
 		let bounded = BoundedSupports(BoundedVec::<

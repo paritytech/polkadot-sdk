@@ -556,6 +556,6 @@ pub(crate) fn receive_validator_set_at(
 /// The queued validator points in the ah-client sorted by account id.
 pub(crate) fn validator_points() -> Vec<(AccountId, u32)> {
 	let mut points = ah_client::ValidatorPoints::<Runtime>::iter().collect::<Vec<_>>();
-	points.sort_by(|a, b| a.0.cmp(&b.0));
+	points.sort_by_key(|a| a.0);
 	points
 }

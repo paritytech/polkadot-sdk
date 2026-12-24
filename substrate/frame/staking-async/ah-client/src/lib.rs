@@ -1238,7 +1238,7 @@ mod send_queue_tests {
 	// (cursor, len_of_pages)
 	fn status() -> (u32, Vec<u32>) {
 		let mut sorted = OffenceSendQueueOffences::<Test>::iter().collect::<Vec<_>>();
-		sorted.sort_by(|x, y| x.0.cmp(&y.0));
+		sorted.sort_by_key(|x| x.0);
 		(
 			OffenceSendQueueCursor::<Test>::get(),
 			sorted.into_iter().map(|(_, v)| v.len() as u32).collect(),
