@@ -25,7 +25,7 @@ pub mod matching;
 pub mod migrations;
 pub mod runtime_api;
 
-pub use erc20_transactor::ERC20Transactor;
+pub use erc20_transactor::{ERC20Transactor, OneStorageSlotDeposit};
 
 extern crate alloc;
 extern crate core;
