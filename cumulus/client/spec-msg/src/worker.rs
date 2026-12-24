@@ -59,6 +59,10 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 /// the relay parent of any sealed block a collator may still resubmit.
 pub const ARCHIVE_PRUNING: u64 = 45_000;
 
+/// Finality further behind the best block than this means a full sync, or that finality stalled.
+/// Lower than the distance at which unfinalized states are pruned.
+const MAX_FINALITY_LAG: u64 = 1_000;
+
 /// Keep `archive` in step with `client` until the client's notification streams end. Calls the
 /// runtime and the store synchronously; spawn it as a blocking task.
 pub async fn run_archiver<Block, C, S>(
@@ -213,7 +217,15 @@ where
 			if !self.has_api(target).map_err(|_| ImportError::Retry)? {
 				return Ok(());
 			}
-			let finalized = self.chain.info().finalized_hash;
+			let info = self.chain.info();
+			let finalized = info.finalized_hash;
+			let best = info.best_number.saturated_into::<u64>();
+			let lag = best.saturating_sub(info.finalized_number.saturated_into());
+			if target != finalized && lag > MAX_FINALITY_LAG {
+				// The states back to the finalized block can be pruned. Wait for finality to seed
+				// the archive; older messages come from our own peers.
+				return Ok(());
+			}
 			if target != finalized && matches!(self.has_api(finalized), Ok(false)) {
 				// Activation can occur independently on siblings above this common ancestor.
 				self.import(finalized)?;
@@ -720,6 +732,39 @@ mod tests {
 		let reopened = Archive::open(store);
 		assert_eq!(reopened.anchor().unwrap().unwrap().hash, hash);
 		assert!(!reopened.contains(&first));
+	}
+
+	#[test]
+	fn an_empty_archive_waits_for_finality_during_a_sync() {
+		let chain = Blockchain::<Block>::new();
+		let mut parent = Default::default();
+		let mut insert = |number, state| {
+			let mut header = Header::new_from_number(number);
+			header.parent_hash = parent;
+			parent = header.hash();
+			chain.insert(parent, header, None, None, state, true).unwrap();
+			parent
+		};
+		insert(0, NewBlockState::Final);
+		let synced: Vec<_> = (1..=MAX_FINALITY_LAG + 1)
+			.map(|number| insert(number, NewBlockState::Best))
+			.collect();
+		let mut worker = Archiver {
+			chain: &chain,
+			client: Arc::new(Runtime::default()),
+			archive: Arc::new(RwLock::new(Archive::open(crate::MemoryStore::default()))),
+			archive_pruning: ARCHIVE_PRUNING,
+		};
+		assert!(worker.follow(*synced.last().unwrap()).is_ok());
+		assert!(worker.archive.read().is_empty().unwrap());
+
+		let finalized = insert(MAX_FINALITY_LAG + 2, NewBlockState::Final);
+		let above = [3, 4].map(|n| insert(MAX_FINALITY_LAG + n, NewBlockState::Best));
+		assert!(worker.finalize(finalized, None));
+		assert_eq!(worker.archive.read().anchor().unwrap().unwrap().hash, finalized);
+		// The next import archives the blocks skipped above the finalized one.
+		assert!(worker.follow(above[1]).is_ok());
+		assert!(above.iter().all(|hash| worker.archive.read().contains(hash)));
 	}
 
 	#[test]
