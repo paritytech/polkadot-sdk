@@ -39,7 +39,7 @@ use sp_keyring::Sr25519Keyring;
 use sp_keystore::{testing::MemoryKeystore, Keystore};
 use sp_runtime::{
 	generic::{Digest, DigestItem},
-	traits::Block as BlockT,
+	traits::{Block as BlockT, Header},
 };
 use std::{cell::RefCell, task::Poll};
 use substrate_test_runtime_client::DefaultTestClientBuilderExt;
@@ -1009,8 +1009,6 @@ async fn verify_slots_are_strictly_increasing() {
 
 #[tokio::test]
 async fn equivocation_detection_keeps_the_sealed_header() {
-	use sp_runtime::traits::Header as _;
-
 	let mut net = BabeTestNet::new(1);
 
 	let peer = net.peer(0);
