@@ -6,7 +6,7 @@ error: free type alias without body
    |             |
    |             help: provide a definition for the type: `= <type>;`
 
-error[E0433]: failed to resolve: use of unresolved module or unlinked crate `pallet`
+error[E0433]: cannot find module or crate `pallet` in this scope
   --> tests/pallet_ui/storage_incomplete_item.rs:35:4
    |
 35 |     #[pallet::storage]
