@@ -326,6 +326,10 @@ fn emit_cache_entry(cache_key: &[u8; 32], proof: &[u8], alias: &Alias) {
 	log::error!("{entry}");
 }
 
+/// The directory of the proof cache and its tooling, from the repository root.
+#[cfg(not(feature = "benchmark-proof-cache-regenerate"))]
+const PROOF_CACHE_DIR: &str = "substrate/frame/individuality/pallets/coinage/src/benchmarking";
+
 /// Generates an alias proof for a recycler unload from the cache when available.
 /// Normal mode warns before generating a missed proof; check mode panics on a miss.
 /// Regeneration mode emits cached and generated proofs and takes precedence over check mode.
@@ -358,9 +362,8 @@ fn generate_alias_proof<T: Config>(
 		let cache_key = sp_crypto_hashing::blake2_256(&(&member, all_members, msg).encode());
 		panic!(
 			"alias proof cache miss: ring exponent {}, member count {} and key {}; run python3 \
-			 pallets/coinage/src/benchmarking/scripts/regen_proof_cache.py, commit the \
-			 regenerated pallets/coinage/src/benchmarking/proof_cache.rs and see \
-			 pallets/coinage/src/benchmarking/README.md",
+			 {PROOF_CACHE_DIR}/scripts/regen_proof_cache.py, commit the regenerated \
+			 {PROOF_CACHE_DIR}/proof_cache.rs and see {PROOF_CACHE_DIR}/README.md",
 			T::RecyclerRingExponent::get().exponent(),
 			all_members.len(),
 			to_hex(&cache_key),
@@ -373,7 +376,7 @@ fn generate_alias_proof<T: Config>(
 	log::warn!(
 		target: LOG_TARGET,
 		"alias proof cache miss: creating a ring-VRF proof; regenerate the cache with \
-		 pallets/coinage/src/benchmarking/scripts/regen_proof_cache.py"
+		 {PROOF_CACHE_DIR}/scripts/regen_proof_cache.py"
 	);
 
 	#[cfg(any(

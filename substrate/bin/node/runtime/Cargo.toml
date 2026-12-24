@@ -47,6 +47,39 @@ pallet-registrar-para = { workspace = true }
 pallet-registrar-relay = { workspace = true }
 registrar-primitives = { workspace = true }
 
+# Individuality pallets, which are not part of the umbrella crate:
+indiv-pallet-airdrop = { workspace = true }
+indiv-pallet-alias-accounts = { workspace = true }
+indiv-pallet-chunks-manager = { workspace = true }
+indiv-pallet-coinage = { workspace = true }
+indiv-pallet-dotns-gateway = { workspace = true }
+indiv-pallet-dummy-dim = { workspace = true }
+indiv-pallet-game = { features = ["testnet"], workspace = true }
+indiv-pallet-honour = { workspace = true }
+indiv-pallet-members = { workspace = true }
+indiv-pallet-members-notifier = { workspace = true }
+indiv-pallet-members-subscriber = { workspace = true }
+indiv-pallet-mob-rule = { workspace = true }
+indiv-pallet-network-suffix = { workspace = true }
+indiv-pallet-nft-claims = { workspace = true }
+indiv-pallet-nft-credits = { features = ["testnet"], workspace = true }
+indiv-pallet-origin-restriction = { workspace = true }
+indiv-pallet-people = { workspace = true }
+indiv-pallet-people-airdrops = { workspace = true }
+indiv-pallet-people-lite = { workspace = true }
+indiv-pallet-pgas = { workspace = true }
+indiv-pallet-proof-of-ink = { workspace = true }
+indiv-pallet-resources = { workspace = true }
+indiv-pallet-scarcity = { workspace = true }
+indiv-pallet-score = { workspace = true }
+indiv-precompile-scarcity = { workspace = true }
+indiv-support = { workspace = true }
+verifiable = { optional = true, workspace = true }
+
+# The benchmark helpers of the Individuality pallets
+ed25519-zebra = { optional = true, workspace = true }
+hex-literal = { optional = true, workspace = true }
+
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }
 
@@ -55,7 +88,34 @@ default = ["std"]
 with-tracing = ["polkadot-sdk/with-tracing"]
 std = [
 	"codec/std",
+	"ed25519-zebra?/std",
 	"hrmp-primitives/std",
+	"indiv-pallet-airdrop/std",
+	"indiv-pallet-alias-accounts/std",
+	"indiv-pallet-chunks-manager/std",
+	"indiv-pallet-coinage/std",
+	"indiv-pallet-dotns-gateway/std",
+	"indiv-pallet-dummy-dim/std",
+	"indiv-pallet-game/std",
+	"indiv-pallet-honour/std",
+	"indiv-pallet-members-notifier/std",
+	"indiv-pallet-members-subscriber/std",
+	"indiv-pallet-members/std",
+	"indiv-pallet-mob-rule/std",
+	"indiv-pallet-network-suffix/std",
+	"indiv-pallet-nft-claims/std",
+	"indiv-pallet-nft-credits/std",
+	"indiv-pallet-origin-restriction/std",
+	"indiv-pallet-people-airdrops/std",
+	"indiv-pallet-people-lite/std",
+	"indiv-pallet-people/std",
+	"indiv-pallet-pgas/std",
+	"indiv-pallet-proof-of-ink/std",
+	"indiv-pallet-resources/std",
+	"indiv-pallet-scarcity/std",
+	"indiv-pallet-score/std",
+	"indiv-precompile-scarcity/std",
+	"indiv-support/std",
 	"log/std",
 	"node-primitives/std",
 	"pallet-example-mbm/std",
@@ -72,8 +132,38 @@ std = [
 	"serde_json/std",
 	"sp-debug-derive/std",
 	"substrate-wasm-builder",
+	"verifiable?/std",
 ]
 runtime-benchmarks = [
+	"ed25519-zebra",
+	"hex-literal",
+	"indiv-pallet-airdrop/runtime-benchmarks",
+	"indiv-pallet-alias-accounts/runtime-benchmarks",
+	"indiv-pallet-chunks-manager/runtime-benchmarks",
+	"indiv-pallet-coinage/runtime-benchmarks",
+	"indiv-pallet-dotns-gateway/runtime-benchmarks",
+	"indiv-pallet-dummy-dim/runtime-benchmarks",
+	"indiv-pallet-game/runtime-benchmarks",
+	"indiv-pallet-honour/runtime-benchmarks",
+	"indiv-pallet-members-notifier/runtime-benchmarks",
+	"indiv-pallet-members-subscriber/runtime-benchmarks",
+	"indiv-pallet-members/runtime-benchmarks",
+	"indiv-pallet-mob-rule/runtime-benchmarks",
+	"indiv-pallet-network-suffix/runtime-benchmarks",
+	"indiv-pallet-nft-claims/runtime-benchmarks",
+	"indiv-pallet-nft-credits/runtime-benchmarks",
+	"indiv-pallet-origin-restriction/runtime-benchmarks",
+	"indiv-pallet-people-airdrops/runtime-benchmarks",
+	"indiv-pallet-people-lite/runtime-benchmarks",
+	"indiv-pallet-people/runtime-benchmarks",
+	"indiv-pallet-pgas/runtime-benchmarks",
+	"indiv-pallet-proof-of-ink/runtime-benchmarks",
+	"indiv-pallet-resources/runtime-benchmarks",
+	"indiv-pallet-scarcity/runtime-benchmarks",
+	"indiv-pallet-score/runtime-benchmarks",
+	"indiv-precompile-scarcity/runtime-benchmarks",
+	"indiv-support/genesis",
+	"indiv-support/runtime-benchmarks",
 	"pallet-example-mbm/runtime-benchmarks",
 	"pallet-example-tasks/runtime-benchmarks",
 	"pallet-hrmp-para/runtime-benchmarks",
@@ -83,8 +173,34 @@ runtime-benchmarks = [
 	"pallet-transaction-storage/runtime-benchmarks",
 	"polkadot-sdk/runtime-benchmarks",
 	"registrar-primitives/runtime-benchmarks",
+	"verifiable",
 ]
 try-runtime = [
+	"indiv-pallet-airdrop/try-runtime",
+	"indiv-pallet-alias-accounts/try-runtime",
+	"indiv-pallet-chunks-manager/try-runtime",
+	"indiv-pallet-coinage/try-runtime",
+	"indiv-pallet-dotns-gateway/try-runtime",
+	"indiv-pallet-dummy-dim/try-runtime",
+	"indiv-pallet-game/try-runtime",
+	"indiv-pallet-honour/try-runtime",
+	"indiv-pallet-members-notifier/try-runtime",
+	"indiv-pallet-members-subscriber/try-runtime",
+	"indiv-pallet-members/try-runtime",
+	"indiv-pallet-mob-rule/try-runtime",
+	"indiv-pallet-network-suffix/try-runtime",
+	"indiv-pallet-nft-claims/try-runtime",
+	"indiv-pallet-nft-credits/try-runtime",
+	"indiv-pallet-origin-restriction/try-runtime",
+	"indiv-pallet-people-airdrops/try-runtime",
+	"indiv-pallet-people-lite/try-runtime",
+	"indiv-pallet-people/try-runtime",
+	"indiv-pallet-pgas/try-runtime",
+	"indiv-pallet-proof-of-ink/try-runtime",
+	"indiv-pallet-resources/try-runtime",
+	"indiv-pallet-scarcity/try-runtime",
+	"indiv-pallet-score/try-runtime",
+	"indiv-precompile-scarcity/try-runtime",
 	"pallet-example-mbm/try-runtime",
 	"pallet-example-tasks/try-runtime",
 	"pallet-hrmp-para/try-runtime",
@@ -98,3 +214,11 @@ experimental = [
 	"pallet-example-tasks/experimental",
 ]
 metadata-hash = ["substrate-wasm-builder/metadata-hash"]
+# Make the Coinage benchmarks print every alias proof they use, to regenerate the proof cache.
+coinage-benchmark-proof-cache-regenerate = [
+	"indiv-pallet-coinage/benchmark-proof-cache-regenerate",
+]
+# Make the Coinage benchmarks panic on an alias proof that is missing from the proof cache.
+coinage-benchmark-proof-cache-check = [
+	"indiv-pallet-coinage/benchmark-proof-cache-check",
+]
