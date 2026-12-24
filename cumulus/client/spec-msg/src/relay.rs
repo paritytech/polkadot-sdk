@@ -45,7 +45,8 @@ pub const NEWEST_INCLUDED_PROVIDES: &str = "ParachainHost_newest_included_provid
 /// The `ParachainHost` version that added [`NEWEST_INCLUDED_PROVIDES`].
 pub const NEWEST_INCLUDED_PROVIDES_VERSION: u32 = 17;
 
-/// The newest included root at `at`. A failed relay call leaves the source's root unknown.
+/// The newest included root at `at`. A failed relay call, as for a runtime without the API, leaves
+/// the source's root unknown.
 pub(crate) async fn answered_newest_included_provides(
 	relay: &(impl RelayChainInterface + ?Sized),
 	at: PHash,
@@ -54,13 +55,6 @@ pub(crate) async fn answered_newest_included_provides(
 	call_runtime_api::<Option<StreamsRoot>>(relay, NEWEST_INCLUDED_PROVIDES, at, source)
 		.await
 		.map_err(|e| log::debug!(target: LOG_TARGET, "{NEWEST_INCLUDED_PROVIDES} failed: {e}"))
-}
-
-/// Whether relay block `at` has [`NEWEST_INCLUDED_PROVIDES`].
-pub async fn relay_has_api(relay: &(impl RelayChainInterface + ?Sized), at: PHash) -> bool {
-	host_version(relay, at)
-		.await
-		.is_some_and(|v| v >= NEWEST_INCLUDED_PROVIDES_VERSION)
 }
 
 async fn host_version(relay: &(impl RelayChainInterface + ?Sized), at: PHash) -> Option<u32> {

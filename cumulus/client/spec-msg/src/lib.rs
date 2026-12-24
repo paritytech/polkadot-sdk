@@ -45,7 +45,7 @@ pub use fetch::{fetch, NetworkTransport, Outcome, RequestError, Transport};
 pub use metrics::Metrics;
 pub use protocol::{fetch_protocol_config, protocol_name, run_request_handler};
 pub use receiver::{Budget, ChainView, Receiver, SourceWants};
-pub use relay::{relay_has_api, NEWEST_INCLUDED_PROVIDES, NEWEST_INCLUDED_PROVIDES_VERSION};
+pub use relay::{NEWEST_INCLUDED_PROVIDES, NEWEST_INCLUDED_PROVIDES_VERSION};
 pub use service::{provider, run_receiver};
 pub use store::{ArchiveStore, AuxArchiveStore, Batch, MemoryStore};
 pub use worker::{run_archiver, run_backfill, ARCHIVE_PRUNING};
