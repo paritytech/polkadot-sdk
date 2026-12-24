@@ -1100,9 +1100,7 @@ pub fn run_relay_chain_validator_node(
 		}]);
 	}
 
-	let mut workers_path = std::env::current_exe().unwrap();
-	workers_path.pop();
-	workers_path.pop();
+	let workers_path = polkadot_test_service::get_relative_workers_path_for_test();
 
 	tokio_handle.block_on(async move {
 		polkadot_test_service::run_validator_node(config, Some(workers_path)).await

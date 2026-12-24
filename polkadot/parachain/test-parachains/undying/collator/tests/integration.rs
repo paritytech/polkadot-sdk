@@ -44,9 +44,7 @@ async fn collating_using_undying_collator() {
 		true,
 	);
 
-	let mut workers_path = std::env::current_exe().unwrap();
-	workers_path.pop();
-	workers_path.pop();
+	let workers_path = polkadot_test_service::get_relative_workers_path_for_test();
 
 	// start alice
 	let alice =
