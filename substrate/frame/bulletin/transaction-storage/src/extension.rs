@@ -148,12 +148,11 @@ impl<T: Config> LeafValidator<T> for Tuple {
 		call: &RuntimeCallOf<T>,
 		depth: u32,
 	) -> Result<bool, TransactionValidityError> {
+		let mut result = false;
 		for_tuples!( #(
-			if Tuple::prepare_leaf(who, call, depth)? {
-				return Ok(true);
-			}
+			result = result || Tuple::prepare_leaf(who, call, depth)?;
 		)* );
-		Ok(false)
+		Ok(result)
 	}
 
 	// The binding is the `for_tuples!` accumulator; clippy's "return directly" would drop it.
@@ -165,12 +164,11 @@ impl<T: Config> LeafValidator<T> for Tuple {
 	}
 
 	fn is_blob_call(call: &RuntimeCallOf<T>) -> bool {
+		let mut result = false;
 		for_tuples!( #(
-			if Tuple::is_blob_call(call) {
-				return true;
-			}
+			result = result || Tuple::is_blob_call(call);
 		)* );
-		false
+		result
 	}
 }
 
