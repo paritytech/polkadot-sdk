@@ -103,14 +103,14 @@ fn spawn_validation_pool_task(
 				insert_and_log_throttled!(
 					Level::DEBUG,
 					target:LOG_TARGET_STAT,
-					prefix:format!("validate_transaction_inner_stats"),
+					prefix:"validate_transaction_inner_stats".to_string(),
 					stats,
 					start.elapsed().into()
 				);
 				insert_and_log_throttled!(
 					Level::DEBUG,
 					target:LOG_TARGET_STAT,
-					prefix:format!("validate_transaction_blocking_stats"),
+					prefix:"validate_transaction_blocking_stats".to_string(),
 					blocking_stats,
 					blocking_duration.into()
 				);
