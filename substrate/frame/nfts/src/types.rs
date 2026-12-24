@@ -96,6 +96,10 @@ pub struct CollectionDetails<AccountId, DepositBalance> {
 	pub owner: AccountId,
 	/// The total balance deposited by the owner for all the storage data associated with this
 	/// collection. Used by `destroy`.
+	///
+	/// Deposits of attributes and item metadata are only included if their recorded depositor is
+	/// `None`. A deposit with a recorded depositor is never included, even if that account is, or
+	/// later becomes, the owner.
 	pub owner_deposit: DepositBalance,
 	/// The total number of outstanding items of this collection.
 	pub items: u32,

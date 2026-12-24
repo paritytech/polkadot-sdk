@@ -82,6 +82,9 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 					.saturating_add(T::MetadataDepositBase::get());
 			}
 
+			// NOTE: if the depositor is `None` that means the deposit was paid by the collection's
+			// owner and is part of `owner_deposit`.
+			let is_old_deposit_in_owner_deposit = old_deposit.account.is_none();
 			let depositor = maybe_depositor.clone().unwrap_or(collection_details.owner.clone());
 			let old_depositor = old_deposit.account.unwrap_or(collection_details.owner.clone());
 
@@ -94,9 +97,11 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				T::Currency::unreserve(&depositor, old_deposit.amount - deposit);
 			}
 
+			if is_old_deposit_in_owner_deposit {
+				collection_details.owner_deposit.saturating_reduce(old_deposit.amount);
+			}
 			if maybe_depositor.is_none() {
 				collection_details.owner_deposit.saturating_accrue(deposit);
-				collection_details.owner_deposit.saturating_reduce(old_deposit.amount);
 			}
 
 			*metadata = Some(ItemMetadata {
@@ -141,9 +146,6 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		let mut collection_details =
 			Collection::<T, I>::get(&collection).ok_or(Error::<T, I>::UnknownCollection)?;
 
-		let depositor_account =
-			metadata.deposit.account.unwrap_or(collection_details.owner.clone());
-
 		// NOTE: if the item was previously burned, the ItemConfigOf record might not exist
 		let is_locked = Self::get_item_config(&collection, &item)
 			.map_or(false, |c| c.has_disabled_setting(ItemSetting::UnlockedMetadata));
@@ -151,11 +153,11 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		ensure!(is_root || !is_locked, Error::<T, I>::LockedItemMetadata);
 
 		collection_details.item_metadatas.saturating_dec();
-		T::Currency::unreserve(&depositor_account, metadata.deposit.amount);
-
-		if depositor_account == collection_details.owner {
-			collection_details.owner_deposit.saturating_reduce(metadata.deposit.amount);
-		}
+		Self::return_deposit(
+			&mut collection_details,
+			metadata.deposit.account,
+			metadata.deposit.amount,
+		);
 
 		Collection::<T, I>::insert(&collection, &collection_details);
 		Self::deposit_event(Event::ItemMetadataCleared { collection, item });
