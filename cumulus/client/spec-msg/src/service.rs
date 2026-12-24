@@ -27,7 +27,7 @@
 use crate::{
 	fetch::Transport,
 	receiver::{ChainView, Receiver, SourceWants},
-	relay::{answered_newest_included_provides, recent_provides, relay_has_api},
+	relay::{answered_newest_included_provides, recent_provides},
 	LOG_TARGET,
 };
 use cumulus_client_collator::service::{SpecMsgInputs, SpecMsgProvider};
@@ -120,9 +120,6 @@ where
 	}
 
 	async fn root(&self, head: PHash, source: ParaId) -> Result<Option<StreamsRoot>, ()> {
-		if !relay_has_api(&*self.relay, head).await {
-			return Err(());
-		}
 		answered_newest_included_provides(&*self.relay, head, source).await
 	}
 
