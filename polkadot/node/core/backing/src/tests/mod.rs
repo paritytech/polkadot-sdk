@@ -2037,6 +2037,75 @@ fn backing_doesnt_second_invalid() {
 	});
 }
 
+// A candidate whose validation code is not on chain must be reported `Invalid`, so the collator
+// protocol releases its claim-queue slot.
+#[test]
+fn backing_reports_unknown_validation_code_as_invalid() {
+	let mut test_state = TestState::default();
+	test_harness(test_state.keystore.clone(), |mut virtual_overseer| async move {
+		activate_initial_leaf(&mut virtual_overseer, &mut test_state).await;
+
+		let pov = PoV { block_data: BlockData(vec![42, 43, 44]) };
+		let pvd = dummy_pvd();
+		let validation_code = ValidationCode(vec![1, 2, 3]);
+
+		let candidate = TestCandidateBuilder {
+			para_id: test_state.chain_ids[0],
+			relay_parent: test_state.relay_parent,
+			pov_hash: pov.hash(),
+			erasure_root: make_erasure_root(&test_state, pov.clone(), pvd.clone()),
+			persisted_validation_data_hash: pvd.hash(),
+			validation_code: validation_code.0.clone(),
+			..Default::default()
+		}
+		.build();
+
+		// The second round is only validated again if the first left no state behind.
+		for _ in 0..2 {
+			let second = CandidateBackingMessage::Second {
+				scheduling_parent: test_state.relay_parent,
+				candidate: candidate.to_plain(),
+				pvd: pvd.clone(),
+				pov: pov.clone(),
+			};
+			virtual_overseer.send(FromOrchestra::Communication { msg: second }).await;
+
+			let msg = virtual_overseer
+				.recv()
+				.timeout(Duration::from_secs(5))
+				.await
+				.expect("candidate must be validated");
+			assert_matches!(
+				msg,
+				AllMessages::RuntimeApi(RuntimeApiMessage::Request(
+					_,
+					RuntimeApiRequest::ValidationCodeByHash(hash, tx),
+				)) if hash == validation_code.hash() => {
+					tx.send(Ok(None)).unwrap();
+				}
+			);
+
+			let msg = virtual_overseer
+				.recv()
+				.timeout(Duration::from_secs(5))
+				.await
+				.expect("unknown validation code must be reported to the collator protocol");
+			assert_matches!(
+				msg,
+				AllMessages::CollatorProtocol(CollatorProtocolMessage::Invalid(parent, c))
+					if parent == test_state.relay_parent && c == candidate.to_plain()
+			);
+		}
+
+		virtual_overseer
+			.send(FromOrchestra::Signal(OverseerSignal::ActiveLeaves(
+				ActiveLeavesUpdate::stop_work(test_state.relay_parent),
+			)))
+			.await;
+		virtual_overseer
+	});
+}
+
 // Test that if we have already issued a statement (in this case `Invalid`) about a candidate we
 // will not be issuing a `Seconded` statement on it.
 #[test]
