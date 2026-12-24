@@ -144,7 +144,7 @@ fn end_hint_is_properly_honored() {
 		));
 
 		assert!(
-			advance_assignments::<Test, _>(|_| false).get(&core_idx).is_none(),
+			!advance_assignments::<Test, _>(|_| false).contains_key(&core_idx),
 			"No assignment yet in effect"
 		);
 

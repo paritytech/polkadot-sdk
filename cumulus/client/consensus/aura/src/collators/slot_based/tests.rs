@@ -551,7 +551,7 @@ impl RelayChainInterface for TestRelayClient {
 	) -> RelayChainResult<Option<PersistedValidationData>> {
 		use cumulus_primitives_core::PersistedValidationData;
 
-		if self.headers.get(&hash).is_none() {
+		if !self.headers.contains_key(&hash) {
 			return Ok(None);
 		}
 

@@ -355,7 +355,7 @@ where
 		while let Some(tx_hash) = self.pending_dropped_transactions.pop() {
 			// never drop transaction that was seen as ready. It may not have a referencing
 			// view now, but such fork can appear.
-			if self.ready_transaction_views.get(&tx_hash).is_some() {
+			if self.ready_transaction_views.contains_key(&tx_hash) {
 				continue;
 			}
 

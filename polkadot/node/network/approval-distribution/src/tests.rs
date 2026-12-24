@@ -1886,12 +1886,12 @@ fn update_our_view() {
 		},
 	);
 
-	assert!(state.blocks_by_number.get(&1).is_some());
-	assert!(state.blocks_by_number.get(&2).is_some());
-	assert!(state.blocks_by_number.get(&3).is_some());
-	assert!(state.blocks.get(&hash_a).is_some());
-	assert!(state.blocks.get(&hash_b).is_some());
-	assert!(state.blocks.get(&hash_c).is_some());
+	assert!(state.blocks_by_number.contains_key(&1));
+	assert!(state.blocks_by_number.contains_key(&2));
+	assert!(state.blocks_by_number.contains_key(&3));
+	assert!(state.blocks.contains_key(&hash_a));
+	assert!(state.blocks.contains_key(&hash_b));
+	assert!(state.blocks.contains_key(&hash_c));
 
 	let state = test_harness(
 		Arc::new(MockAssignmentCriteria { tranche: Ok(0) }),
@@ -1905,12 +1905,12 @@ fn update_our_view() {
 		},
 	);
 
-	assert!(state.blocks_by_number.get(&1).is_none());
-	assert!(state.blocks_by_number.get(&2).is_none());
-	assert!(state.blocks_by_number.get(&3).is_some());
-	assert!(state.blocks.get(&hash_a).is_none());
-	assert!(state.blocks.get(&hash_b).is_none());
-	assert!(state.blocks.get(&hash_c).is_some());
+	assert!(!state.blocks_by_number.contains_key(&1));
+	assert!(!state.blocks_by_number.contains_key(&2));
+	assert!(state.blocks_by_number.contains_key(&3));
+	assert!(!state.blocks.contains_key(&hash_a));
+	assert!(!state.blocks.contains_key(&hash_b));
+	assert!(state.blocks.contains_key(&hash_c));
 
 	let state = test_harness(
 		Arc::new(MockAssignmentCriteria { tranche: Ok(0) }),
@@ -1924,8 +1924,8 @@ fn update_our_view() {
 		},
 	);
 
-	assert!(state.blocks_by_number.get(&3).is_none());
-	assert!(state.blocks.get(&hash_c).is_none());
+	assert!(!state.blocks_by_number.contains_key(&3));
+	assert!(!state.blocks.contains_key(&hash_c));
 }
 
 /// make sure we unify with peers and clean up the state
@@ -2121,7 +2121,7 @@ fn update_peer_view() {
 	);
 
 	assert_eq!(state.peer_views.get(peer).map(|v| v.view.finalized_number), Some(finalized_number));
-	assert!(state.blocks.get(&hash_c).unwrap().known_by.get(peer).is_none());
+	assert!(!state.blocks.get(&hash_c).unwrap().known_by.contains_key(peer));
 }
 
 // Tests that updating the known peer_id for a given authority updates the topology

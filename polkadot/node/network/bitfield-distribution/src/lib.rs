@@ -722,7 +722,7 @@ async fn handle_network_msg<Context>(
 		},
 		NetworkBridgeEvent::PeerViewChange(peer_id, new_view) => {
 			gum::trace!(target: LOG_TARGET, ?peer_id, ?new_view, "Peer view change");
-			if state.peer_data.get(&peer_id).is_some() {
+			if state.peer_data.contains_key(&peer_id) {
 				handle_peer_view_change(ctx, state, peer_id, new_view, rng).await;
 			}
 		},

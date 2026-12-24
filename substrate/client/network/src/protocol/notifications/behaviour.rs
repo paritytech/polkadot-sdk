@@ -2845,7 +2845,7 @@ mod tests {
 
 		// disconnect peer and verify that the state is `Disabled`
 		notif.peerset_report_disconnect(peer, set_id);
-		assert!(notif.peers.get(&(peer, set_id)).is_none());
+		assert!(!notif.peers.contains_key(&(peer, set_id)));
 	}
 
 	#[test]
@@ -3040,7 +3040,7 @@ mod tests {
 				remaining_established: 0usize,
 			},
 		));
-		assert!(notif.peers.get(&(peer, set_id)).is_none());
+		assert!(!notif.peers.contains_key(&(peer, set_id)));
 	}
 
 	#[test]
@@ -3084,7 +3084,7 @@ mod tests {
 				remaining_established: 0usize,
 			},
 		));
-		assert!(notif.peers.get(&(peer, set_id)).is_none());
+		assert!(!notif.peers.contains_key(&(peer, set_id)));
 		assert!(std::matches!(
 			notif.incoming[0],
 			IncomingPeer { alive: false, incoming_id: IncomingIndex(0), .. },
@@ -3998,7 +3998,7 @@ mod tests {
 			std::thread::sleep(until - Instant::now());
 		}
 
-		assert!(notif.peers.get(&(peer, set_id)).is_some());
+		assert!(notif.peers.contains_key(&(peer, set_id)));
 
 		if tokio::time::timeout(Duration::from_secs(5), async {
 			loop {
@@ -4008,7 +4008,7 @@ mod tests {
 				})
 				.await;
 
-				if notif.peers.get(&(peer, set_id)).is_none() {
+				if !notif.peers.contains_key(&(peer, set_id)) {
 					break;
 				}
 			}
@@ -4019,7 +4019,7 @@ mod tests {
 			panic!("backoff peer was not removed in time");
 		}
 
-		assert!(notif.peers.get(&(peer, set_id)).is_none());
+		assert!(!notif.peers.contains_key(&(peer, set_id)));
 	}
 
 	#[tokio::test]
