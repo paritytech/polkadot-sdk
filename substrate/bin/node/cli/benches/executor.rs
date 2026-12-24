@@ -148,14 +148,17 @@ fn test_blocks(
 	let mut test_ext = new_test_ext(genesis_config);
 	let mut block1_extrinsics = vec![CheckedExtrinsic {
 		format: ExtrinsicFormat::Bare,
-		function: RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: 0 }),
+		function: RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: 0 }).into(),
 	}];
-	block1_extrinsics.extend((0..20).map(|i| CheckedExtrinsic {
-		format: ExtrinsicFormat::Signed(alice(), tx_ext(i, 0)),
-		function: RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
-			dest: bob().into(),
-			value: 1 * DOLLARS,
-		}),
+	block1_extrinsics.extend((0..20).map(|i| {
+		CheckedExtrinsic {
+			format: ExtrinsicFormat::Signed(alice(), tx_ext(i, 0)),
+			function: RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
+				dest: bob().into(),
+				value: 1 * DOLLARS,
+			})
+			.into(),
+		}
 	}));
 	let block1 =
 		construct_block(executor, &mut test_ext.ext(), 1, GENESIS_HASH.into(), block1_extrinsics);

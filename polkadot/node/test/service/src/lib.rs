@@ -432,7 +432,9 @@ pub fn construct_extrinsic(
 	caller: Sr25519Keyring,
 	nonce: u32,
 ) -> UncheckedExtrinsic {
-	let function = function.into();
+	// The extrinsic holds the call in a `CachedCall`.
+	let function: <UncheckedExtrinsic as sp_runtime::traits::ExtrinsicCall>::Call =
+		Into::<polkadot_test_runtime::RuntimeCall>::into(function).into();
 	let current_block_hash = client.info().best_hash;
 	let current_block = client.info().best_number.saturated_into();
 	let genesis_block = client.hash(0).unwrap().unwrap();

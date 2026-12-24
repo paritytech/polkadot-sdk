@@ -124,7 +124,7 @@ impl DefaultTestClientBuilderExt for TestClientBuilder {
 
 /// Create an unsigned extrinsic from a runtime call.
 pub fn generate_unsigned(function: impl Into<RuntimeCall>) -> UncheckedExtrinsic {
-	UncheckedExtrinsic::new_bare(function.into())
+	UncheckedExtrinsic::new_bare(Into::<RuntimeCall>::into(function).into())
 }
 
 /// Create a signed extrinsic from a runtime call and sign
@@ -157,7 +157,9 @@ pub fn generate_extrinsic_with_pair(
 			.into(),
 	);
 
-	let function = function.into();
+	// The extrinsic holds the call in a `CachedCall`.
+	let function: <UncheckedExtrinsic as sp_runtime::traits::ExtrinsicCall>::Call =
+		Into::<RuntimeCall>::into(function).into();
 
 	let raw_payload = SignedPayload::from_raw(
 		function.clone(),

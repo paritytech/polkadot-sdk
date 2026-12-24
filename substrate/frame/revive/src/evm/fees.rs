@@ -28,7 +28,7 @@ use crate::{
 use codec::Encode;
 use core::marker::PhantomData;
 use frame_support::{
-	dispatch::{DispatchClass, DispatchInfo, GetDispatchInfo},
+	dispatch::{CachedCall, DispatchClass, DispatchInfo, GetDispatchInfo},
 	pallet_prelude::Weight,
 	traits::{Get, SuppressedDrop, fungible::Credit, tokens::Balance},
 	weights::WeightToFee,
@@ -213,10 +213,11 @@ where
 	<E::Config as frame_system::Config>::RuntimeCall:
 		Dispatchable<Info = DispatchInfo, PostInfo = PostDispatchInfo>,
 	CallOf<E::Config>: SetWeightLimit,
+	E::ExtensionV0: TransactionExtension<CallOf<E::Config>>,
 	<<E::Config as SysConfig>::Block as BlockT>::Extrinsic: From<
 		UncheckedExtrinsic<
 			Address,
-			CallOf<E::Config>,
+			CachedCall<CallOf<E::Config>>,
 			Signature,
 			E::ExtensionV0,
 			E::ExtensionOtherVersions,
@@ -316,7 +317,7 @@ where
 
 	fn encoded_len(eth_transact_call: CallOf<E::Config>) -> u32 {
 		let uxt: <<E::Config as SysConfig>::Block as BlockT>::Extrinsic =
-			UncheckedExtrinsic::new_bare(eth_transact_call).into();
+			UncheckedExtrinsic::new_bare(CachedCall::new(eth_transact_call)).into();
 		uxt.encoded_size() as u32
 	}
 

@@ -268,13 +268,25 @@ where
 /// The goal of this extension is to avoid "mining" transactions that provide outdated bridged
 /// headers and messages. Without that extension, even honest relayers may lose their funds if
 /// there are multiple relays running and submitting the same information.
+///
+/// `Call` is the runtime's `RuntimeCall`, which the filters check. The extension is implemented for
+/// any call that borrows as `Call` and dispatches like it, so it also serves a runtime whose
+/// extrinsics hold a `CachedCall<RuntimeCall>`.
 #[macro_export]
 macro_rules! generate_bridge_reject_obsolete_headers_and_messages {
 	($call:ty, $account_id:ty, $($filter_call:ty),*) => {
 		#[allow(dead_code)]
 		#[derive(Clone, codec::Decode, codec::DecodeWithMemTracking, Default, codec::Encode, Eq, PartialEq, Debug, scale_info::TypeInfo)]
 		pub struct BridgeRejectObsoleteHeadersAndMessages;
-		impl sp_runtime::traits::TransactionExtension<$call> for BridgeRejectObsoleteHeadersAndMessages {
+		impl<ExtensionCall> sp_runtime::traits::TransactionExtension<ExtensionCall>
+			for BridgeRejectObsoleteHeadersAndMessages
+		where
+			ExtensionCall: sp_runtime::traits::Dispatchable<
+					RuntimeOrigin = <$call as sp_runtime::traits::Dispatchable>::RuntimeOrigin,
+					Info = sp_runtime::traits::DispatchInfoOf<$call>,
+					PostInfo = sp_runtime::traits::PostDispatchInfoOf<$call>,
+				> + core::borrow::Borrow<$call>,
+		{
 			const IDENTIFIER: &'static str = "BridgeRejectObsoleteHeadersAndMessages";
 			type Implicit = ();
 			type Val = Option<(
@@ -288,14 +300,14 @@ macro_rules! generate_bridge_reject_obsolete_headers_and_messages {
 			)>;
 			type Pre = Self::Val;
 
-			fn weight(&self, _: &$call) -> frame_support::pallet_prelude::Weight {
+			fn weight(&self, _: &ExtensionCall) -> frame_support::pallet_prelude::Weight {
 				frame_support::pallet_prelude::Weight::zero()
 			}
 
 			fn validate(
 				&self,
 				origin: <$call as sp_runtime::traits::Dispatchable>::RuntimeOrigin,
-				call: &$call,
+				call: &ExtensionCall,
 				_info: &sp_runtime::traits::DispatchInfoOf<$call>,
 				_len: usize,
 				_self_implicit: Self::Implicit,
@@ -323,7 +335,7 @@ macro_rules! generate_bridge_reject_obsolete_headers_and_messages {
 						$crate::extensions::BridgeRuntimeFilterCall<
 							$account_id,
 							$call,
-						>>::validate(who, call);
+						>>::validate(who, call.borrow());
 					let to_post_dispatch = to_post_dispatch.push_back(from_validate);
 					let tx_validity = tx_validity.combine_with(call_filter_validity?);
 				)*
@@ -334,7 +346,7 @@ macro_rules! generate_bridge_reject_obsolete_headers_and_messages {
 				self,
 				val: Self::Val,
 				_origin: &<$call as sp_runtime::traits::Dispatchable>::RuntimeOrigin,
-				_call: &$call,
+				_call: &ExtensionCall,
 				_info: &sp_runtime::traits::DispatchInfoOf<$call>,
 				_len: usize,
 			) -> Result<Self::Pre, sp_runtime::transaction_validity::TransactionValidityError> {
@@ -671,19 +683,16 @@ mod tests {
 
 			// when post_dispatch is called with `Ok(())`, it is propagated to all "nested"
 			// extensions
-			assert_ok!(BridgeRejectObsoleteHeadersAndMessages::post_dispatch_details(
-				Some((0, (1, 2))),
-				&(),
-				&(),
-				0,
-				&Ok(()),
-			));
+			type Extension = BridgeRejectObsoleteHeadersAndMessages;
+			let post_dispatch_details =
+				<Extension as TransactionExtension<MockCall>>::post_dispatch_details;
+			assert_ok!(post_dispatch_details(Some((0, (1, 2))), &(), &(), 0, &Ok(())));
 			FirstFilterCall::verify_post_dispatch_called_with(true);
 			SecondFilterCall::verify_post_dispatch_called_with(true);
 
 			// when post_dispatch is called with `Err(())`, it is propagated to all "nested"
 			// extensions
-			assert_ok!(BridgeRejectObsoleteHeadersAndMessages::post_dispatch_details(
+			assert_ok!(post_dispatch_details(
 				Some((0, (1, 2))),
 				&(),
 				&(),
