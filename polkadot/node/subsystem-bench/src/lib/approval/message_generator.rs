@@ -231,9 +231,7 @@ impl PeerMessagesGenerator {
 				},
 			}
 		}
-		let all_messages = all_messages
-			.into_iter()
-			.flat_map(|(_, mut messages)| {
+		let all_messages = all_messages.into_values().flat_map(|mut messages| {
 				// Shuffle the messages inside the same tick, so that we don't priorities messages
 				// for older nodes. we try to simulate the same behaviour as in real world.
 				messages.shuffle(&mut rand_chacha);

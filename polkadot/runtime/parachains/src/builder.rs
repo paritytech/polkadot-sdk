@@ -953,9 +953,7 @@ impl<T: paras_inherent::Config> BenchBuilder<T> {
 			.collect::<Vec<_>>();
 		occupied_cores.sort_by_key(|(core_a, _)| core_a.0);
 
-		let mut expected_cores = all_paras
-			.iter()
-			.flat_map(|(para_id, _)| {
+		let mut expected_cores = all_paras.keys().flat_map(|para_id| {
 				(0..elastic_paras.get(&para_id).cloned().unwrap_or(1))
 					.map(|_para_local_core_idx| {
 						let old_core_idx = core_idx;
