@@ -6,7 +6,9 @@
 // - v2: lookahead collator, para holds both cores and only ever fills one.
 // - v3: slot-based collator, para holds one of the two configured cores.
 
-use crate::utils::{assert_candidates_version, maybe_enable_legacy_collator_protocol};
+use crate::utils::{
+	assert_candidates_version, babe_secondary_slots_only, maybe_enable_legacy_collator_protocol,
+};
 use anyhow::anyhow;
 use codec::Decode;
 use cumulus_zombienet_sdk_helpers::{
@@ -53,6 +55,7 @@ async fn parachain_doesnt_break_with_unused_cores(
 		// V2 (bit 3) and V3 (bit 4) descriptor support.
 		genesis_overrides["configuration"]["config"]["node_features"] =
 			json!({"bits": 8, "data": [0b00011000]});
+		genesis_overrides["babe"] = babe_secondary_slots_only();
 	}
 
 	// V3 is bound to the slot-based collator; the V2 case keeps the default lookahead one.
