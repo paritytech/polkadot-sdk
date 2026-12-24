@@ -2559,10 +2559,7 @@ impl Store {
 			let mut iter =
 				self.db.iter(col::INDEX_EVICTED).map_err(|e| Error::Db(e.to_string()))?;
 			iter.seek_to_first().map_err(|e| Error::Db(e.to_string()))?;
-			loop {
-				let Some((key, _)) = iter.next().map_err(|e| Error::Db(e.to_string()))? else {
-					break;
-				};
+			while let Some((key, _)) = iter.next().map_err(|e| Error::Db(e.to_string()))? {
 				let Some((purge_at, hash)) = parse_time_index_key(&key) else { continue };
 				if purge_at > current_time {
 					// Entries are ordered by purge time, so nothing further is due.
