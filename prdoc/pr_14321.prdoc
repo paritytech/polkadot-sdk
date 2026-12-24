@@ -1,0 +1,12 @@
+title: 'approval-voting: count delay tranches from import for late-imported relay blocks'
+doc:
+- audience: [Node Dev, Node Operator]
+  description: |
+    Relay blocks imported 1.5 s or more after their slot start count their delay tranches from
+    import instead of the slot, and are approved no earlier than import plus their lateness
+    (capped at 6 s). On-time blocks are unaffected. For late blocks, approval metrics report
+    tranches counted from import. If session info is missing partway through an import batch, the
+    blocks already imported are now still announced to approval-distribution.
+crates:
+- name: polkadot-node-core-approval-voting
+  bump: patch
