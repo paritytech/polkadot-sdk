@@ -151,6 +151,7 @@ ord_parameter_types! {
 
 parameter_types! {
 	pub const PotId: PalletId = PalletId(*b"PotStake");
+	pub static MinEligible: u32 = 1;
 }
 
 pub struct IsRegistered;
@@ -166,7 +167,7 @@ impl Config for Test {
 	type UpdateOrigin = EnsureSignedBy<RootAccount, u64>;
 	type PotId = PotId;
 	type MaxCandidates = ConstU32<20>;
-	type MinEligibleCollators = ConstU32<1>;
+	type MinEligibleCollators = MinEligible;
 	type MaxInvulnerables = ConstU32<20>;
 	type KickThreshold = Period;
 	type ValidatorId = <Self as frame_system::Config>::AccountId;
