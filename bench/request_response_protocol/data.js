@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797906770822,
+  "lastUpdate": 1798126009415,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -164483,6 +164483,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2909345191,
             "range": "± 19039812",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "zoheb_391@hotmail.com",
+            "name": "Zoheb Salam",
+            "username": "zoheb391"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e7a14dc004d2ad9e4be2faea85d134503c3b04cf",
+          "message": "Remove pallet::getter usage from pallet-session historical (#14404)\n\n# Description\n\nRemoves the `#[pallet::getter(fn historical_root)]` attribute from the\n`HistoricalSessions` storage item in `pallet-session`'s `historical`\nmodule and replaces it with an explicit public function on `Pallet<T>`.\n\nAdvances #223\n\n## Integration\n\nNo action needed. `historical_root()` keeps its name, generic parameter\nand return type, so existing callers such as\n`pallet_session::historical::Pallet::<T>::historical_root(index)`\ncompile unchanged. Storage is not touched.\n\n## Review Notes\n\nThe new function mirrors the signature the getter macro generated,\nincluding the `KArg: EncodeLike<SessionIndex>` generic on the map key,\nso calls with explicit type arguments keep working:\n\n```rust\npub fn historical_root<KArg: EncodeLike<SessionIndex>>(\n\tsession: KArg,\n) -> Option<(T::Hash, ValidatorCount)> {\n\tHistoricalSessions::<T>::get(session)\n}\n```\n\nThe existing tests in `historical/mod.rs` already call\n`Historical::historical_root(..)` and pass unchanged (`cargo test -p\npallet-session --features historical`).\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-24T14:01:07Z",
+          "tree_id": "c73ce96d05cf14d6d686d5d02b3b223fedb29c05",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/e7a14dc004d2ad9e4be2faea85d134503c3b04cf"
+        },
+        "date": 1798125961396,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 19623061,
+            "range": "± 174468",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 20672687,
+            "range": "± 203488",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 21436962,
+            "range": "± 171153",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 25496282,
+            "range": "± 232266",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 57807146,
+            "range": "± 1097804",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 325590436,
+            "range": "± 8598735",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2744392379,
+            "range": "± 190091169",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17198229,
+            "range": "± 281590",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 17132723,
+            "range": "± 254445",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 17949394,
+            "range": "± 141186",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 22430547,
+            "range": "± 191627",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 60261931,
+            "range": "± 905376",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 348699866,
+            "range": "± 6310713",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2705501046,
+            "range": "± 39527309",
             "unit": "ns/iter"
           }
         ]
