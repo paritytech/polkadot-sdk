@@ -23,7 +23,7 @@ pub mod bench_utils;
 
 pub mod chain_spec;
 
-use cumulus_client_collator::service::{CollatorService, ServiceInterface};
+use cumulus_client_collator::service::{CollatorService, ServiceInterface, SpecMsgProvider};
 use cumulus_client_consensus_aura::{
 	collators::{
 		lookahead::{self as aura, Params as AuraParams},
@@ -57,7 +57,8 @@ use cumulus_client_service::{
 	DARecoveryProfile, ParachainTracingExecuteBlock, StartRelayChainTasksParams,
 };
 use cumulus_primitives_core::{
-	relay_chain::ValidationCode, GetParachainInfo, ParaId, ParachainBlockData, SchedulingProof,
+	relay_chain::{Hash as RelayHash, ValidationCode},
+	GetParachainInfo, ParaId, ParachainBlockData, SchedulingProof,
 };
 use cumulus_relay_chain_inprocess_interface::RelayChainInProcessInterface;
 use cumulus_relay_chain_interface::{RelayChainError, RelayChainInterface, RelayChainResult};
@@ -187,7 +188,14 @@ impl<S> DroppingCollatorService<S> {
 	}
 }
 
-impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorService<S> {
+#[async_trait::async_trait]
+impl<S: ServiceInterface<Block> + Send + Sync> ServiceInterface<Block>
+	for DroppingCollatorService<S>
+{
+	fn spec_msg(&self) -> Option<&dyn SpecMsgProvider<Block>> {
+		self.inner.spec_msg()
+	}
+
 	fn check_block_status(&self, hash: Hash, header: &Header) -> bool {
 		if self.enabled &&
 			has_runtime_upgrade_digest(header) &&
@@ -202,19 +210,22 @@ impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorSer
 		self.inner.check_block_status(hash, header)
 	}
 
-	fn build_collation(
+	async fn build_collation(
 		&self,
+		relay_parent: RelayHash,
 		parent_header: &Header,
 		block_hash: Hash,
 		candidate: ParachainCandidate<Block>,
 		scheduling_proof: Option<SchedulingProof>,
 	) -> Option<(Collation, ParachainBlockData<Block>)> {
 		self.inner
-			.build_collation(parent_header, block_hash, candidate, scheduling_proof)
+			.build_collation(relay_parent, parent_header, block_hash, candidate, scheduling_proof)
+			.await
 	}
 
-	fn build_multi_block_collation(
+	async fn build_multi_block_collation(
 		&self,
+		relay_parent: RelayHash,
 		parent_header: &Header,
 		blocks: Vec<Block>,
 		proof: StorageProof,
@@ -231,7 +242,14 @@ impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorSer
 			}
 		}
 		self.inner
-			.build_multi_block_collation(parent_header, blocks, proof, scheduling_proof)
+			.build_multi_block_collation(
+				relay_parent,
+				parent_header,
+				blocks,
+				proof,
+				scheduling_proof,
+			)
+			.await
 	}
 
 	fn announce_block(&self, block_hash: Hash, data: Option<Vec<u8>>) {
