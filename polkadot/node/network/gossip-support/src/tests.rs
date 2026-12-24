@@ -1529,6 +1529,54 @@ fn updates_topology_for_all_finalized_blocks() {
 	);
 }
 
+#[test]
+fn authority_refresh_keeps_authorities_of_other_connected_peers() {
+	let shared = AUTHORITIES[0].clone();
+	let other = AUTHORITIES[1].clone();
+	let addr = |peer: PeerId| Multiaddr::empty().with(Protocol::P2p(peer.into()));
+
+	// The stale peer either stops being an authority or keeps only its other authority.
+	for keeps_other in [false, true] {
+		// `connected_authorities` points to the peer that connected last.
+		for stale_connects_last in [false, true] {
+			let (stale, survivor) = (PeerId::random(), PeerId::random());
+			let mock = MockAuthorityDiscovery::new(vec![]);
+			mock.addrs.lock().insert(shared.clone(), HashSet::from([addr(survivor)]));
+			if keeps_other {
+				mock.addrs.lock().insert(other.clone(), HashSet::from([addr(stale)]));
+			}
+			let mut subsystem = make_subsystem_with_authority_discovery(mock);
+
+			let mut peers = [
+				(stale, HashSet::from([shared.clone(), other.clone()])),
+				(survivor, HashSet::from([shared.clone()])),
+			];
+			if stale_connects_last {
+				peers.reverse();
+			}
+			for (peer, authority_ids) in peers {
+				subsystem.handle_connect_disconnect(NetworkBridgeEvent::PeerConnected(
+					peer,
+					ObservedRole::Authority,
+					ValidationVersion::V3.into(),
+					Some(authority_ids),
+				));
+			}
+
+			let (mut sender, _receiver) = test_helpers::sender_receiver();
+			executor::block_on(
+				subsystem.update_authority_ids(&mut sender, vec![shared.clone(), other.clone()]),
+			);
+
+			let mut expected = HashMap::from([(shared.clone(), survivor)]);
+			if keeps_other {
+				expected.insert(other.clone(), stale);
+			}
+			assert_eq!(subsystem.connected_authorities, expected);
+		}
+	}
+}
+
 // note: this test was added at a time where the default `rand::SliceRandom::shuffle`
 // function was used to shuffle authorities for the topology and ensures backwards compatibility.
 //
