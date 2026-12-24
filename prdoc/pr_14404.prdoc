@@ -1,0 +1,10 @@
+title: Remove pallet::getter usage from pallet-session historical
+doc:
+- audience: Runtime Dev
+  description: |-
+    Replaces the `#[pallet::getter]` attribute of `HistoricalSessions` in `pallet-session`'s
+    `historical` module with an explicit public `historical_root()` function on `Pallet<T>`.
+    The signature is unchanged, so no changes are needed downstream.
+crates:
+- name: pallet-session
+  bump: minor
