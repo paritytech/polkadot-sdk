@@ -114,7 +114,7 @@ fn build_overseer(
 		state.candidate_receipts.clone(),
 		state.candidate_events.clone(),
 		Default::default(),
-		0,
+		1,
 		MockRuntimeApiCoreState::Scheduled,
 	);
 	let chain_api_state = ChainApiState { block_headers: state.block_headers.clone() };

@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-use std::collections::{btree_map::Entry, BTreeMap, HashSet};
+use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet};
 
 use futures::channel::oneshot;
 use schnellru::{ByLength, LruMap};
@@ -85,11 +85,17 @@ pub struct Inclusions {
 	/// Keeps track at which block number a candidate was inserted. Used in `remove_up_to_height`.
 	/// Without this tracking we won't be able to remove all candidates before block X.
 	candidates_by_block_number: BTreeMap<BlockNumber, HashSet<CandidateHash>>,
+	/// The session of inclusion.
+	sessions: HashMap<CandidateHash, SessionIndex>,
 }
 
 impl Inclusions {
 	pub fn new() -> Self {
-		Self { inclusions_inner: BTreeMap::new(), candidates_by_block_number: BTreeMap::new() }
+		Self {
+			inclusions_inner: BTreeMap::new(),
+			candidates_by_block_number: BTreeMap::new(),
+			sessions: HashMap::new(),
+		}
 	}
 
 	pub fn insert(
@@ -97,7 +103,10 @@ impl Inclusions {
 		candidate_hash: CandidateHash,
 		block_number: BlockNumber,
 		block_hash: Hash,
+		session: SessionIndex,
 	) {
+		self.sessions.entry(candidate_hash).or_insert(session);
+
 		self.inclusions_inner
 			.entry(candidate_hash)
 			.or_default()
@@ -133,6 +142,7 @@ impl Inclusions {
 					blocks_including = blocks_including.split_off(&height);
 					if blocks_including.is_empty() {
 						e.remove_entry();
+						self.sessions.remove(&candidate);
 					} else {
 						*e.get_mut() = blocks_including;
 					}
@@ -155,6 +165,10 @@ impl Inclusions {
 
 	pub fn contains(&self, candidate: &CandidateHash) -> bool {
 		self.inclusions_inner.get(candidate).is_some()
+	}
+
+	pub fn session(&self, candidate: &CandidateHash) -> Option<SessionIndex> {
+		self.sessions.get(candidate).copied()
 	}
 }
 
@@ -236,6 +250,14 @@ impl ChainScraper {
 		self.backed_candidates.contains(candidate_hash)
 	}
 
+	/// Session in which the candidate was put on chain, `None` if it was not seen.
+	/// A candidate can only be in a single session.
+	pub fn candidate_session(&self, candidate_hash: &CandidateHash) -> Option<SessionIndex> {
+		self.inclusions
+			.session(candidate_hash)
+			.or_else(|| self.backed_candidates.session(candidate_hash))
+	}
+
 	/// Query active leaves for any candidate `CandidateEvent::CandidateIncluded` events.
 	///
 	/// and updates current heads, so we can query candidates for all non finalized blocks.
@@ -271,13 +293,24 @@ impl ChainScraper {
 		for (block_number, block_hash) in block_numbers.zip(block_hashes) {
 			gum::trace!(target: LOG_TARGET, ?block_number, ?block_hash, "In ancestor processing.");
 
-			let receipts_for_block =
-				self.process_candidate_events(sender, block_number, block_hash).await?;
-			scraped_updates.included_receipts.extend(receipts_for_block);
+			// The block is scraped again with the next leaf if the runtime calls below fail.
+			let events = get_candidate_events(sender, block_hash).await?;
+			let Some(votes) = get_on_chain_votes(sender, block_hash).await? else {
+				if !events.is_empty() {
+					gum::warn!(
+						target: LOG_TARGET,
+						?block_number,
+						?block_hash,
+						"Candidate events without on chain votes, skipping block"
+					);
+				}
+				continue;
+			};
 
-			if let Some(votes) = get_on_chain_votes(sender, block_hash).await? {
-				scraped_updates.on_chain_votes.push(votes);
-			}
+			let receipts_for_block =
+				self.process_candidate_events(events, block_number, block_hash, votes.session);
+			scraped_updates.included_receipts.extend(receipts_for_block);
+			scraped_updates.on_chain_votes.push(votes);
 		}
 
 		// for unapplied slashes, we only look at the latest activated hash,
@@ -334,16 +367,13 @@ impl ChainScraper {
 	/// Keep track of all included and backed candidates.
 	///
 	/// Returns freshly included candidate receipts
-	async fn process_candidate_events<Sender>(
+	fn process_candidate_events(
 		&mut self,
-		sender: &mut Sender,
+		events: Vec<CandidateEvent>,
 		block_number: BlockNumber,
 		block_hash: Hash,
-	) -> Result<Vec<CandidateReceipt>>
-	where
-		Sender: overseer::DisputeCoordinatorSenderTrait,
-	{
-		let events = get_candidate_events(sender, block_hash).await?;
+		session: SessionIndex,
+	) -> Vec<CandidateReceipt> {
 		let mut included_receipts: Vec<CandidateReceipt> = Vec::new();
 		// Get included and backed events:
 		for ev in events {
@@ -356,7 +386,7 @@ impl ChainScraper {
 						?block_number,
 						"Processing included event"
 					);
-					self.inclusions.insert(candidate_hash, block_number, block_hash);
+					self.inclusions.insert(candidate_hash, block_number, block_hash, session);
 					included_receipts.push(receipt);
 				},
 				CandidateEvent::CandidateBacked(receipt, _, _, _) => {
@@ -367,14 +397,14 @@ impl ChainScraper {
 						?block_number,
 						"Processing backed event"
 					);
-					self.backed_candidates.insert(block_number, candidate_hash);
+					self.backed_candidates.insert(block_number, candidate_hash, session);
 				},
 				_ => {
 					// skip the rest
 				},
 			}
 		}
-		Ok(included_receipts)
+		included_receipts
 	}
 
 	/// Returns ancestors of `head` in the descending order, stopping

@@ -72,6 +72,8 @@ use self::{
 const COST_INVALID_REQUEST: Rep = Rep::CostMajor("Received message could not be decoded.");
 const COST_INVALID_SIGNATURE: Rep = Rep::Malicious("Signatures were invalid.");
 const COST_NOT_A_VALIDATOR: Rep = Rep::CostMajor("Reporting peer was not a validator.");
+const COST_INVALID_SESSION: Rep =
+	Rep::CostMajor("Dispute session does not match the candidate descriptor.");
 
 /// Invalid imports can be caused by flooding, e.g. by a disabled validator.
 const COST_INVALID_IMPORT: Rep =
@@ -111,7 +113,7 @@ pub struct DisputesReceiver<Sender, AD> {
 	/// Rate limiting queue for each peer (only authorities).
 	peer_queues: PeerQueues,
 
-	/// Currently active batches of imports per candidate.
+	/// Currently active batches of imports per session and candidate.
 	batches: Batches,
 
 	/// Authority discovery service:
@@ -343,11 +345,23 @@ where
 		// For disputes, we need session info from the scheduling context.
 		// Use the transition-safe method to match old backer semantics before V3 is confirmed.
 		let v3_ever_seen = self.v3_ever_seen.load(Ordering::Relaxed);
-		let scheduling_parent = payload
-			.0
-			.candidate_receipt
-			.descriptor
-			.scheduling_parent_for_candidate_validation(v3_ever_seen);
+		let descriptor = &payload.0.candidate_receipt.descriptor;
+
+		// V2/V3: Ensure dispute session matches the scheduling session.
+		// Same for V1 descriptors but in the dispute-coordinator.
+		let expected_session = descriptor.scheduling_session_for_candidate_validation(v3_ever_seen);
+		if expected_session.is_some_and(|session| session != payload.0.session_index) {
+			pending_response
+				.send_outgoing_response(OutgoingResponse {
+					result: Err(()),
+					reputation_changes: vec![COST_INVALID_SESSION],
+					sent_feedback: None,
+				})
+				.map_err(|_| JfyiError::SetPeerReputation(peer))?;
+			return Err(From::from(JfyiError::InvalidSession(peer)));
+		}
+
+		let scheduling_parent = descriptor.scheduling_parent_for_candidate_validation(v3_ever_seen);
 
 		// The scheduling parent may not be a block we have ever seen (e.g. disputes
 		// about candidates on forks we never imported), so we cannot rely on its state
@@ -413,8 +427,9 @@ where
 		};
 
 		let candidate_hash = *valid_vote.0.candidate_hash();
+		let session = valid_vote.0.session_index();
 
-		match self.batches.find_batch(candidate_hash, candidate_receipt)? {
+		match self.batches.find_batch(session, candidate_hash, candidate_receipt)? {
 			FoundBatch::Created(batch) => {
 				// There was no entry yet - start import immediately:
 				gum::trace!(

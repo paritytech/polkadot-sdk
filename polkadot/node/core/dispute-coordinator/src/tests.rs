@@ -57,12 +57,12 @@ use polkadot_node_subsystem_test_helpers::{
 	make_buffered_subsystem_context, mock::new_leaf, TestSubsystemContextHandle,
 };
 use polkadot_primitives::{
-	ApprovalVote, ApprovalVotingParams, BlockNumber, CandidateCommitments, CandidateEvent,
-	CandidateHash, CandidateReceiptV2 as CandidateReceipt, CoalescedApprovalCandidateHashes,
-	CoreIndex, DisputeStatement, GroupIndex, Hash, HeadData, Header, IndexedVec,
-	MultiDisputeStatementSet, MutateDescriptorV2, NodeFeatures, ScrapedOnChainVotes, SessionIndex,
-	SessionInfo, SigningContext, ValidDisputeStatementKind, ValidatorId, ValidatorIndex,
-	ValidatorSignature, ValidityAttestation,
+	ApprovalVoteMultipleCandidates, ApprovalVotingParams, BlockNumber, CandidateCommitments,
+	CandidateEvent, CandidateHash, CandidateReceiptV2 as CandidateReceipt,
+	CoalescedApprovalCandidateHashes, CoreIndex, DisputeStatement, GroupIndex, Hash, HeadData,
+	Header, IndexedVec, MultiDisputeStatementSet, MutateDescriptorV2, NodeFeatures,
+	ScrapedOnChainVotes, SessionIndex, SessionInfo, SigningContext, ValidDisputeStatementKind,
+	ValidatorId, ValidatorIndex, ValidatorSignature, ValidityAttestation,
 };
 use polkadot_primitives_test_helpers::{
 	dummy_candidate_receipt_v2_bad_sig, dummy_digest, dummy_hash,
@@ -532,23 +532,30 @@ impl TestState {
 		candidate_hash: CandidateHash,
 		session: SessionIndex,
 	) -> SignedDisputeStatement {
-		let keystore = self.master_keystore.clone() as KeystorePtr;
-		let validator_id = self.validators[index.0 as usize].public();
-
-		let payload = ApprovalVote(candidate_hash).signing_payload(session);
-		let signature = keystore
-			.sr25519_sign(ValidatorId::ID, &validator_id, &payload)
-			.ok()
-			.flatten()
-			.unwrap();
-
 		SignedDisputeStatement::new_unchecked_from_trusted_source(
 			DisputeStatement::Valid(ValidDisputeStatementKind::ApprovalChecking),
 			candidate_hash,
 			session,
-			validator_id.into(),
-			signature.into(),
+			self.validators[index.0 as usize].public().into(),
+			self.sign_approval_vote(index, &[candidate_hash], session),
 		)
+	}
+
+	fn sign_approval_vote(
+		&self,
+		index: ValidatorIndex,
+		candidate_hashes: &[CandidateHash],
+		session: SessionIndex,
+	) -> ValidatorSignature {
+		let validator_id = self.validators[index.0 as usize].public();
+		let payload = ApprovalVoteMultipleCandidates(candidate_hashes).signing_payload(session);
+
+		self.master_keystore
+			.sr25519_sign(ValidatorId::ID, &validator_id, &payload)
+			.ok()
+			.flatten()
+			.unwrap()
+			.into()
 	}
 
 	fn resume<F>(mut self, test: F) -> Self
@@ -1005,12 +1012,6 @@ fn approval_vote_import_works() {
 			)
 			.await;
 
-			let approval_vote = test_state.issue_approval_vote_with_index(
-				ValidatorIndex(4),
-				candidate_hash1,
-				session,
-			);
-
 			gum::trace!("Before sending `ImportStatements`");
 			virtual_overseer
 				.send(FromOrchestra::Communication {
@@ -1027,15 +1028,22 @@ fn approval_vote_import_works() {
 				.await;
 			gum::trace!("After sending `ImportStatements`");
 
-			let approval_votes = [(
-				ValidatorIndex(4),
-				(
-					vec![candidate_receipt1.hash()].try_into().unwrap(),
-					approval_vote.into_validator_signature(),
-				),
-			)]
+			let other_hash = CandidateHash(Hash::repeat_byte(1));
+			let mut approval_votes: HashMap<_, _> = [
+				(ValidatorIndex(4), vec![candidate_hash1], session),
+				// Already voted invalid, so the dispute stays unconfirmed.
+				(ValidatorIndex(1), vec![other_hash, candidate_hash1], session),
+				// Our own index, but signed for another session.
+				(ValidatorIndex(0), vec![candidate_hash1], session + 1),
+			]
 			.into_iter()
+			.map(|(index, hashes, session)| {
+				let signature = test_state.sign_approval_vote(index, &hashes, session);
+				(index, (hashes.try_into().unwrap(), signature))
+			})
 			.collect();
+			let unknown_index = ValidatorIndex(test_state.validators.len() as u32);
+			approval_votes.insert(unknown_index, approval_votes[&ValidatorIndex(4)].clone());
 
 			handle_disabled_validators_queries(&mut virtual_overseer, Vec::new()).await;
 			handle_approval_vote_request(&mut virtual_overseer, &candidate_hash1, approval_votes)
@@ -1068,10 +1076,15 @@ fn approval_vote_import_works() {
 					.await;
 
 				let (_, _, votes) = rx.await.unwrap().get(0).unwrap().clone();
-				assert_eq!(votes.valid.raw().len(), 2);
+				// The votes from the other session and the unknown validator are not imported.
+				assert_eq!(votes.valid.raw().len(), 3);
 				assert!(
 					votes.valid.raw().get(&ValidatorIndex(4)).is_some(),
 					"Approval vote is missing!"
+				);
+				assert_matches!(
+					votes.valid.raw().get(&ValidatorIndex(1)),
+					Some((ValidDisputeStatementKind::ApprovalCheckingMultipleCandidates(_), _))
 				);
 				assert_eq!(votes.invalid.len(), 1);
 			}
@@ -2350,6 +2363,35 @@ fn resume_dispute_without_local_statement() {
 			// nor the candidate is included. Or in other words - we'll refrain from participation.
 			assert_eq!(confirmation_rx.await, Ok(ImportStatementsResult::ValidImport));
 
+			// Same candidate disputed in the previous session, stored as it's not on chain yet.
+			let (valid_vote, invalid_vote) = generate_opposing_votes_pair(
+				&test_state,
+				ValidatorIndex(1),
+				ValidatorIndex(2),
+				candidate_hash,
+				session - 1,
+				VoteType::Explicit,
+			)
+			.await;
+
+			let (pending_confirmation, confirmation_rx) = oneshot::channel();
+			virtual_overseer
+				.send(FromOrchestra::Communication {
+					msg: DisputeCoordinatorMessage::ImportStatements {
+						candidate_receipt: candidate_receipt.clone(),
+						session: session - 1,
+						statements: vec![
+							(valid_vote, ValidatorIndex(1)),
+							(invalid_vote, ValidatorIndex(2)),
+						],
+						pending_confirmation: Some(pending_confirmation),
+					},
+				})
+				.await;
+			handle_approval_vote_request(&mut virtual_overseer, &candidate_hash, HashMap::new())
+				.await;
+			assert_eq!(confirmation_rx.await, Ok(ImportStatementsResult::ValidImport));
+
 			{
 				let (tx, rx) = oneshot::channel();
 
@@ -2359,7 +2401,7 @@ fn resume_dispute_without_local_statement() {
 					})
 					.await;
 
-				assert_eq!(rx.await.unwrap().len(), 1);
+				assert_eq!(rx.await.unwrap().len(), 2);
 			}
 
 			virtual_overseer.send(FromOrchestra::Signal(OverseerSignal::Conclude)).await;
@@ -2373,7 +2415,7 @@ fn resume_dispute_without_local_statement() {
 	.resume(|mut test_state, mut virtual_overseer| {
 		Box::pin(async move {
 			let candidate_receipt = make_valid_candidate_receipt();
-			// Candidate is now backed:
+			// Candidate is now backed, we should only participate in the session it was backed in:
 			let dispute_messages = test_state
 				.handle_resume_sync_with_events(
 					&mut virtual_overseer,
@@ -2401,6 +2443,7 @@ fn resume_dispute_without_local_statement() {
 					DisputeDistributionMessage::SendDispute(msg)
 				) => {
 					assert_eq!(msg.candidate_receipt().hash(), candidate_hash);
+					assert_eq!(msg.session_index(), session);
 				}
 			);
 
@@ -2443,7 +2486,9 @@ fn resume_dispute_without_local_statement() {
 					})
 					.await;
 
-				assert!(rx.await.unwrap().is_empty());
+				// Only the one we did not participate in is left.
+				let active: Vec<_> = rx.await.unwrap().into_keys().collect();
+				assert_eq!(active, vec![(session - 1, candidate_hash)]);
 			}
 
 			virtual_overseer.send(FromOrchestra::Signal(OverseerSignal::Conclude)).await;
@@ -3793,6 +3838,38 @@ fn participation_for_included_candidates() {
 					vec![make_candidate_included_event(candidate_receipt.clone())],
 				)
 				.await;
+
+			// Statements under a session other than the on-chain one are rejected.
+			let other_session = session - 1;
+			let (valid_vote, invalid_vote) = generate_opposing_votes_pair(
+				&test_state,
+				ValidatorIndex(1),
+				ValidatorIndex(2),
+				candidate_hash,
+				other_session,
+				VoteType::Explicit,
+			)
+			.await;
+
+			let (pending_confirmation, confirmation_rx) = oneshot::channel();
+			virtual_overseer
+				.send(FromOrchestra::Communication {
+					msg: DisputeCoordinatorMessage::ImportStatements {
+						candidate_receipt: candidate_receipt.clone(),
+						session: other_session,
+						statements: vec![
+							(valid_vote, ValidatorIndex(1)),
+							(invalid_vote, ValidatorIndex(2)),
+						],
+						pending_confirmation: Some(pending_confirmation),
+					},
+				})
+				.await;
+
+			assert_matches!(
+				confirmation_rx.timeout(OVERSEER_RECEIVE_TIMEOUT).await,
+				Some(Ok(ImportStatementsResult::InvalidImport))
+			);
 
 			// generate two votes
 			let (valid_vote, invalid_vote) = generate_opposing_votes_pair(

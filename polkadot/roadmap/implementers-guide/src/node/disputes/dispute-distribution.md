@@ -278,10 +278,10 @@ them on as a single batch to the `dispute-coordinator`. To adhere to goal 1 as
 well, we will do the following:
 
 1. For an incoming message, we check whether we have an existing batch for that
-   candidate, if not we import directly to the dispute-coordinator, as we have
-   to assume this is concerning a new dispute.
-2. We open a batch and start collecting incoming messages for that candidate,
-   instead of immediately forwarding.
+   candidate and session, if not we import directly to the dispute-coordinator,
+   as we have to assume this is concerning a new dispute.
+2. We open a batch and start collecting incoming messages for that candidate and
+   session, instead of immediately forwarding.
 3. We keep collecting votes in the batch until we receive less than
    `MIN_KEEP_BATCH_ALIVE_VOTES` unique votes in the last `BATCH_COLLECTING_INTERVAL`. This is
    important to accommodate for goal 5 and also 3.
