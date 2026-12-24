@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Cumulus. If not, see <https://www.gnu.org/licenses/>.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use cumulus_client_collator::service::ServiceInterface as CollatorServiceInterface;
 use cumulus_client_consensus_common::ValidationCodeHashProvider;
@@ -28,8 +28,10 @@ use polkadot_node_primitives::{
 };
 use polkadot_node_subsystem::messages::CollationGenerationMessage;
 use polkadot_overseer::Handle as OverseerHandle;
-use polkadot_primitives::{CandidateDescriptorVersion, CollatorPair, Id as ParaId};
-use sc_utils::mpsc::TracingUnboundedReceiver;
+use polkadot_primitives::{
+	CandidateDescriptorVersion, CollatorPair, CoreIndex, Header as RelayHeader, Id as ParaId,
+};
+use sc_utils::mpsc::{TracingUnboundedReceiver, TracingUnboundedSender};
 use sp_runtime::{
 	traits::{Block as BlockT, Header},
 	BoundedVec,
@@ -37,7 +39,11 @@ use sp_runtime::{
 
 use crate::export_pov_to_path;
 
-use super::message::{CollationParts, CollatorMessage};
+use super::{
+	message::{CollationParts, CollatorMessage},
+	resubmittable_segment::ResubmittableSegment,
+	sibling_task::SiblingRequest,
+};
 
 const LOG_TARGET: &str = "aura::cumulus::collation_task";
 
@@ -55,6 +61,9 @@ pub struct Params<Block: BlockT, RClient, CS, Backend, CHP> {
 	pub collator_service: CS,
 	/// Receiver channel for collation/segment messages from the block builder task.
 	pub collator_receiver: TracingUnboundedReceiver<CollatorMessage<Block>>,
+	/// Sends each submitted V3 segment with a header chain (`relay_parent_offset > 0`) on to the
+	/// sibling task.
+	pub sibling_sender: TracingUnboundedSender<SiblingRequest<Block>>,
 	/// When set, the collator will export every produced `POV` to this folder.
 	pub export_pov: Option<PathBuf>,
 	/// The para client's backend, used to hydrate resubmitted segment entries from the
@@ -78,6 +87,7 @@ pub async fn run_collation_task<Block, RClient, CS, Backend, CHP>(
 		reinitialize,
 		collator_service,
 		mut collator_receiver,
+		sibling_sender,
 		export_pov,
 		para_backend,
 		code_hash_provider,
@@ -102,27 +112,52 @@ pub async fn run_collation_task<Block, RClient, CS, Backend, CHP>(
 	)
 	.await;
 
-	// Read-side handle over the resubmission aux store, used to hydrate the V3 resubmittable
-	// headers off the block-production hot path. Cheap to hold (wraps the backend `Arc`).
-	let resubmission_store = ResubmissionStore::new(para_backend.clone());
-
-	let mut submitter = CollationSubmitter {
-		collator_service,
+	let mut submitter = CollationSubmitter::new(
 		overseer_handle,
+		collator_service,
 		export_pov,
 		para_backend,
 		code_hash_provider,
-		resubmission_store,
-	};
+	);
 
 	while let Some(message) = collator_receiver.next().await {
-		submitter.submit(message).await;
+		match message {
+			CollatorMessage::Collation { core_index, parts } => {
+				submitter.submit_collation(core_index, parts).await;
+			},
+			CollatorMessage::Segment {
+				scheduling_proof,
+				core_index,
+				resubmittable_headers,
+				bundle,
+				sibling_params,
+			} => {
+				// At `relay_parent_offset == 0` there is no SP to swap, so no siblings.
+				let sibling_request = (!scheduling_proof.header_chain.is_empty()).then(|| {
+					SiblingRequest::new(
+						core_index,
+						&resubmittable_headers,
+						bundle.as_ref(),
+						scheduling_proof.clone(),
+						sibling_params,
+					)
+				});
+				let sent = submitter
+					.submit_segment(scheduling_proof, core_index, resubmittable_headers, bundle)
+					.await;
+				if let Some(request) = sibling_request.filter(|_| sent) {
+					if sibling_sender.unbounded_send(request).is_err() {
+						tracing::debug!(target: LOG_TARGET, "Sibling task is gone.");
+					}
+				}
+			},
+		}
 	}
 }
 
 /// Turns [`CollatorMessage`]s into collations and forwards them to the collation-generation
 /// subsystem.
-struct CollationSubmitter<Block: BlockT, CS, Backend, CHP> {
+pub(super) struct CollationSubmitter<Block: BlockT, CS, Backend, CHP> {
 	collator_service: CS,
 	overseer_handle: OverseerHandle,
 	export_pov: Option<PathBuf>,
@@ -140,111 +175,201 @@ where
 	Backend: sc_client_api::Backend<Block>,
 	CHP: ValidationCodeHashProvider<Block::Hash>,
 {
-	/// Build the collation(s) in `message` and submit them via
-	/// [`CollationGenerationMessage::SubmitSegment`]: a `Collation` as a one-element V2 segment, a
-	/// `Segment` as V3.
-	async fn submit(&mut self, message: CollatorMessage<Block>) {
-		match message {
-			CollatorMessage::Collation { core_index, parts } => {
-				// V2: no scheduling proof, scheduling parent is the relay parent.
-				let Some(segment_collation) = self.build_collation(parts, None).await else {
-					return;
-				};
-				let scheduling_parent = segment_collation.relay_parent;
+	pub(super) fn new(
+		overseer_handle: OverseerHandle,
+		collator_service: CS,
+		export_pov: Option<PathBuf>,
+		para_backend: Arc<Backend>,
+		code_hash_provider: CHP,
+	) -> Self {
+		Self {
+			collator_service,
+			overseer_handle,
+			export_pov,
+			resubmission_store: ResubmissionStore::new(para_backend.clone()),
+			para_backend,
+			code_hash_provider,
+		}
+	}
 
-				tracing::debug!(target: LOG_TARGET, ?core_index, ?scheduling_parent, "Submitting collation for core.");
+	/// Submit a single collation as a one-element V2 segment: no scheduling proof, the scheduling
+	/// parent is the relay parent.
+	async fn submit_collation(&mut self, core_index: CoreIndex, parts: CollationParts<Block>) {
+		let Some(segment_collation) = self.build_collation(parts, None).await else {
+			return;
+		};
+		let scheduling_parent = segment_collation.relay_parent;
 
-				self.overseer_handle
-					.send_msg(
-						CollationGenerationMessage::SubmitSegment(SubmitSegmentParams {
-							scheduling_parent,
-							core_index,
-							candidates_descriptor_version: CandidateDescriptorVersion::V2,
-							collations: BoundedVec::truncate_from(vec![segment_collation]),
-						}),
-						"SubmitSegment",
-					)
-					.await;
-			},
-			CollatorMessage::Segment {
-				scheduling_proof,
-				core_index,
-				resubmittable_headers,
-				bundle,
-			} => {
-				// V3: scheduling parent comes from the proof.
-				let scheduling_parent = scheduling_proof.scheduling_parent();
+		tracing::debug!(
+			target: LOG_TARGET,
+			?core_index,
+			?scheduling_parent,
+			"Submitting collation for core.",
+		);
 
-				// Hydrate the resubmitted headers here (proof/body reads), off the block-production
-				// hot path, then prepend them (oldest first) to the freshly-built bundle.
-				let mut all_parts =
-					super::resubmittable_segment::ResubmittableSegment::new(resubmittable_headers)
-						.hydrate(
-							&*self.para_backend,
-							&self.code_hash_provider,
-							&self.resubmission_store,
-						);
-				let resubmitted = all_parts.len();
-				// `bundle` holds at most one freshly-built block.
-				let fresh = usize::from(bundle.is_some());
-				all_parts.extend(bundle);
-				let total = resubmitted + fresh;
+		self.overseer_handle
+			.send_msg(
+				CollationGenerationMessage::SubmitSegment(SubmitSegmentParams {
+					scheduling_parent,
+					core_index,
+					candidates_descriptor_version: CandidateDescriptorVersion::V2,
+					collations: BoundedVec::truncate_from(vec![segment_collation]),
+				}),
+				"SubmitSegment",
+			)
+			.await;
+	}
 
-				// Parts that fail to build or whose session lookup fails are skipped — they do not
-				// abort the whole segment.
-				let mut collations = Vec::with_capacity(all_parts.len());
-				for parts in all_parts {
-					if let Some(collation) =
-						self.build_collation(parts, Some(scheduling_proof.clone())).await
-					{
-						collations.push(collation);
-					}
-				}
+	/// Submit a V3 segment; returns whether anything was sent.
+	async fn submit_segment(
+		&mut self,
+		scheduling_proof: SchedulingProof,
+		core_index: CoreIndex,
+		resubmittable_headers: Vec<Block::Header>,
+		bundle: Option<CollationParts<Block>>,
+	) -> bool {
+		// Hydrate the resubmitted headers here (proof/body reads), off the block-production hot
+		// path, then prepend them (oldest first) to the freshly-built bundle.
+		let mut all_parts = ResubmittableSegment::new(resubmittable_headers).hydrate(
+			&*self.para_backend,
+			&self.code_hash_provider,
+			&self.resubmission_store,
+		);
+		let resubmitted = all_parts.len();
+		// `bundle` holds at most one freshly-built bundle.
+		let fresh = usize::from(bundle.is_some());
+		all_parts.extend(bundle);
 
-				if collations.is_empty() {
+		self.send_segment(all_parts, scheduling_proof, core_index, None, resubmitted, fresh)
+			.await
+	}
+
+	/// Rebuild a submitted segment from the resubmission store and submit it under each of
+	/// `header_chains`. Bundles are written to the store at import; if any is missing, no sibling
+	/// copy is sent.
+	pub(super) async fn submit_to_siblings(
+		&mut self,
+		request: SiblingRequest<Block>,
+		header_chains: Vec<Vec<RelayHeader>>,
+	) {
+		let SiblingRequest { core_index, headers, proof, fresh, params } = request;
+		let Some(mut parts) = ResubmittableSegment::new(headers).hydrate_whole(
+			&*self.para_backend,
+			&self.code_hash_provider,
+			&self.resubmission_store,
+		) else {
+			tracing::debug!(target: LOG_TARGET, ?core_index, "Segment not rebuilt for siblings.");
+			return;
+		};
+		let resubmitted = parts.len().saturating_sub(fresh);
+		let valid_until = Some(params.valid_until);
+		let mut chains = header_chains.into_iter().peekable();
+		while let Some(header_chain) = chains.next() {
+			// Parts can be several MiB: move them into the last copy.
+			let parts =
+				if chains.peek().is_some() { parts.clone() } else { std::mem::take(&mut parts) };
+			let proof = SchedulingProof { header_chain, ..proof.clone() };
+			self.send_segment(parts, proof, core_index, valid_until, resubmitted, fresh)
+				.await;
+		}
+	}
+
+	/// Build `all_parts` under `scheduling_proof` and submit them for `core_index`; returns whether
+	/// anything was sent. Parts that fail to build are skipped, not fatal to the segment, except in
+	/// a sibling copy (`sibling_valid_until` set): sent whole before its deadline, or not at all.
+	/// `resubmitted` and `fresh` only feed the logs.
+	async fn send_segment(
+		&mut self,
+		all_parts: Vec<CollationParts<Block>>,
+		scheduling_proof: SchedulingProof,
+		core_index: CoreIndex,
+		sibling_valid_until: Option<Instant>,
+		resubmitted: usize,
+		fresh: usize,
+	) -> bool {
+		// Logged on every submission so a rejected one can be traced to its scheduling parent.
+		let scheduling_parent = scheduling_proof.scheduling_parent();
+		let total = resubmitted + fresh;
+		let sibling = sibling_valid_until.is_some();
+		let expired =
+			|| sibling_valid_until.is_some_and(|valid_until| Instant::now() >= valid_until);
+
+		let mut collations = Vec::with_capacity(all_parts.len());
+		for parts in all_parts {
+			let built = if expired() {
+				None
+			} else {
+				self.build_collation(parts, Some(scheduling_proof.clone())).await
+			};
+			match built {
+				Some(collation) => collations.push(collation),
+				None if sibling => {
 					tracing::debug!(
 						target: LOG_TARGET,
 						?core_index,
-						resubmitted,
-						fresh,
-						"No collations built for segment; nothing submitted for core.",
+						?scheduling_parent,
+						expired = expired(),
+						"Sibling copy incomplete; nothing submitted.",
 					);
-					return;
-				}
-
-				if collations.len() > MAX_SEGMENT_LEN as usize {
-					tracing::warn!(
-						target: LOG_TARGET,
-						?core_index,
-						segment_len = collations.len(),
-						max = MAX_SEGMENT_LEN,
-						"Segment exceeds MAX_SEGMENT_LEN; truncating.",
-					);
-				}
-
-				tracing::debug!(
-					target: LOG_TARGET,
-					?core_index,
-					segment_len = collations.len(),
-					resubmitted,
-					fresh,
-					dropped = total.saturating_sub(collations.len()),
-					"Submitting segment for core.",
-				);
-
-				self.overseer_handle
-					.send_msg(
-						CollationGenerationMessage::SubmitSegment(SubmitSegmentParams {
-							scheduling_parent,
-							core_index,
-							candidates_descriptor_version: CandidateDescriptorVersion::V3,
-							collations: BoundedVec::truncate_from(collations),
-						}),
-						"SubmitSegment",
-					)
-					.await;
-			},
+					return false;
+				},
+				None => {},
+			}
 		}
+		if expired() {
+			tracing::debug!(target: LOG_TARGET, ?core_index, "Sibling copy built too late.");
+			return false;
+		}
+
+		if collations.is_empty() {
+			tracing::debug!(
+				target: LOG_TARGET,
+				?core_index,
+				?scheduling_parent,
+				sibling,
+				resubmitted,
+				fresh,
+				"No collations built for segment; nothing submitted for core.",
+			);
+			return false;
+		}
+
+		if collations.len() > MAX_SEGMENT_LEN as usize {
+			tracing::warn!(
+				target: LOG_TARGET,
+				?core_index,
+				?scheduling_parent,
+				sibling,
+				segment_len = collations.len(),
+				max = MAX_SEGMENT_LEN,
+				"Segment exceeds MAX_SEGMENT_LEN; truncating.",
+			);
+		}
+
+		tracing::debug!(
+			target: LOG_TARGET,
+			?core_index,
+			?scheduling_parent,
+			sibling,
+			segment_len = collations.len(),
+			resubmitted,
+			fresh,
+			dropped = total.saturating_sub(collations.len()),
+			"Submitting segment for core.",
+		);
+
+		self.overseer_handle
+			.send_msg(
+				CollationGenerationMessage::SubmitSegment(SubmitSegmentParams {
+					scheduling_parent,
+					core_index,
+					candidates_descriptor_version: CandidateDescriptorVersion::V3,
+					collations: BoundedVec::truncate_from(collations),
+				}),
+				"SubmitSegment",
+			)
+			.await;
+		true
 	}
 }
 
