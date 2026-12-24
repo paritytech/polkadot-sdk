@@ -741,7 +741,9 @@ pub mod pallet {
 		#[pallet::call_index(1)]
 		#[pallet::weight(
 			T::WeightInfo::execute_overweight_page_updated().max(
-			T::WeightInfo::execute_overweight_page_removed()).saturating_add(*weight_limit)
+				T::WeightInfo::execute_overweight_page_removed()
+					.saturating_add(T::WeightInfo::ready_ring_unknit())
+			).saturating_add(*weight_limit)
 		)]
 		pub fn execute_overweight(
 			origin: OriginFor<T>,
@@ -1125,9 +1127,18 @@ impl<T: Config> Pallet<T> {
 					Pages::<T>::remove(&origin, page_index);
 					debug_assert!(book_state.count >= 1, "page exists, so book must have pages");
 					book_state.count.saturating_dec();
-					T::WeightInfo::execute_overweight_page_removed()
-				// no need to consider .first or ready ring since processing an overweight page
-				// would not alter that state.
+					let mut page_weight = T::WeightInfo::execute_overweight_page_removed();
+					if page_index == book_state.begin {
+						book_state.begin.saturating_inc();
+						if book_state.begin >= book_state.end {
+							if let Some(neighbours) = book_state.ready_neighbours.take() {
+								Self::ready_ring_unknit(&origin, neighbours);
+								page_weight =
+									page_weight.saturating_add(T::WeightInfo::ready_ring_unknit());
+							}
+						}
+					}
+					page_weight
 				} else {
 					Pages::<T>::insert(&origin, page_index, page);
 					T::WeightInfo::execute_overweight_page_updated()
@@ -1758,6 +1769,7 @@ impl<T: Config> ServiceQueues for Pallet<T> {
 		if weight
 			.try_consume(
 				T::WeightInfo::execute_overweight_page_removed()
+					.saturating_add(T::WeightInfo::ready_ring_unknit())
 					.max(T::WeightInfo::execute_overweight_page_updated()),
 			)
 			.is_err()
