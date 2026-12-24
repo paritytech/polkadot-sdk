@@ -154,7 +154,7 @@ impl Inclusions {
 	}
 
 	pub fn contains(&self, candidate: &CandidateHash) -> bool {
-		self.inclusions_inner.get(candidate).is_some()
+		self.inclusions_inner.contains_key(candidate)
 	}
 }
 

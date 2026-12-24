@@ -554,7 +554,7 @@ impl<T: MinerConfig> Miner<T> {
 				.filter(|(_, support)| support.voters.len() > max_backers_per_winner)
 				.for_each(|(target, ref mut support)| {
 					// first sort by support stake, lowest at the tail.
-					support.voters.sort_by(|a, b| b.1.cmp(&a.1));
+					support.voters.sort_by_key(|a| core::cmp::Reverse(a.1));
 
 					// filter out lowest stake edge in this support.
 					// optimization note: collects edge voters to remove from assignments into a

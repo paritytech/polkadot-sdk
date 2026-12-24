@@ -344,11 +344,10 @@ impl<T: Config> TransientStorage<T> {
 mod tests {
 	use super::*;
 	use crate::{Error, test_utils::*, tests::Test};
-	use core::u32::MAX;
 
 	// Calculate the allocation size for the given entry.
 	fn allocation_size(account: &AccountIdOf<Test>, key: &Key, value: Option<Vec<u8>>) -> u32 {
-		let mut storage: TransientStorage<Test> = TransientStorage::<Test>::new(MAX);
+		let mut storage: TransientStorage<Test> = TransientStorage::<Test>::new(u32::MAX);
 		storage
 			.write(account, key, value, false)
 			.expect("Could not write to transient storage.");

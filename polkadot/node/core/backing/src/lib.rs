@@ -1372,7 +1372,7 @@ async fn handle_can_second_request<Context>(
 	tx: oneshot::Sender<bool>,
 ) {
 	let scheduling_parent = request.candidate_scheduling_parent;
-	let response = if state.per_scheduling_parent.get(&scheduling_parent).is_some() {
+	let response = if state.per_scheduling_parent.contains_key(&scheduling_parent) {
 		let hypothetical_candidate = HypotheticalCandidate::Incomplete {
 			candidate_hash: request.candidate_hash,
 			candidate_para: request.candidate_para_id,

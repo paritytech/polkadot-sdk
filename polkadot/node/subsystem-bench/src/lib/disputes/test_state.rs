@@ -91,9 +91,7 @@ impl TestState {
 				)
 			})
 			.collect();
-		let dispute_requests = candidate_receipts
-			.iter()
-			.flat_map(|(_, receipts)| {
+		let dispute_requests = candidate_receipts.values().flat_map(|receipts| {
 				receipts.iter().map(|receipt| {
 					let valid = issue_explicit_statement(
 						test_authorities.keyring.local_keystore(),

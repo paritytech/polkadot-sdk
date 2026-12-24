@@ -169,7 +169,7 @@
 //!
 //! ## Next steps
 //!
-//! Continue with the [guides](crate::guides) for step-by-step tutorials on XCM,
-//! or jump to the [cookbook](crate::cookbook) to see examples.
+//! Continue with the [guides] for step-by-step tutorials on XCM,
+//! or jump to the [cookbook] to see examples.
 //!
-//! The [glossary](crate::glossary) can be useful if some of the terms are confusing.
+//! The [glossary] can be useful if some of the terms are confusing.

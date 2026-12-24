@@ -3693,7 +3693,7 @@ mod tests {
 			peer: &PeerId,
 		) -> Option<Box<dyn sc_network::service::traits::MessageSink>> {
 			self.sinks_available
-				.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+				.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
 				.ok()?;
 			Some(Box::new(TestMessageSink {
 				peer: *peer,

@@ -928,7 +928,7 @@ where
 	fn handle_external_request(&mut self, request: ExternalRequest) {
 		match request {
 			ExternalRequest::WaitForActivation { hash, response_channel } => {
-				if self.active_leaves.get(&hash).is_some() {
+				if self.active_leaves.contains_key(&hash) {
 					gum::trace!(
 						target: LOG_TARGET,
 						relay_parent = ?hash,

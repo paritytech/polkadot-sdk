@@ -230,10 +230,9 @@ pub fn go_to_block(n: u64, s: u64) {
 
 /// Slots will grow accordingly to blocks
 pub fn progress_to_block(n: u64) {
-	let mut slot = u64::from(CurrentSlot::<Test>::get()) + 1;
-	for i in System::block_number() + 1..=n {
+	let first_slot = u64::from(CurrentSlot::<Test>::get()) + 1;
+	for (slot, i) in (first_slot..).zip(System::block_number() + 1..=n) {
 		go_to_block(i, slot);
-		slot += 1;
 	}
 }
 

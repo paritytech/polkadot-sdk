@@ -464,8 +464,9 @@ pub async fn benchmark_availability_write(
 		// send them from the emulated peers to the subsystem.
 		// TODO: Implement topology.
 		let messages = state.signed_bitfields.get(&relay_block_hash).expect("pregenerated").clone();
-		for index in 1..config.n_validators {
-			let from_peer = &authorities.validator_authority_id[index];
+		for (index, from_peer) in
+			authorities.validator_authority_id.iter().enumerate().take(config.n_validators).skip(1)
+		{
 			let message = messages.get(index).expect("pregenerated").clone();
 
 			// Send the action from peer only if it is connected to our node.

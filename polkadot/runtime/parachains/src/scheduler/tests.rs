@@ -255,7 +255,7 @@ fn assignments_stay_stable_when_pushed_back() {
 		);
 
 		// Core 1 should have been popped normally
-		assert!(popped.get(&CoreIndex(1)).is_some(), "Core 1 should have been popped");
+		assert!(popped.contains_key(&CoreIndex(1)), "Core 1 should have been popped");
 
 		// Now check the claim queue after the advance with blocking
 		let claim_queue_after_block = scheduler::Pallet::<Test>::claim_queue();

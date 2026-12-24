@@ -1130,7 +1130,7 @@ mod legacy {
 			let function = Decode::decode(input)?;
 
 			if let Some((before_length, after_length)) =
-				input.remaining_len()?.and_then(|a| before_length.map(|b| (b, a)))
+				before_length.zip(input.remaining_len()?)
 			{
 				let length = before_length.saturating_sub(after_length);
 

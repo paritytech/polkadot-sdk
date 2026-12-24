@@ -40,11 +40,11 @@
 //!
 //! ## Pallet Overview
 //!
-//! This example pallet contains a single storage item [`Value`](pallet::Value), which may be set by
+//! This example pallet contains a single storage item [`Value`], which may be set by
 //! any signed origin by calling the [`set_value`](crate::Call::set_value) extrinsic.
 //!
 //! For the purposes of this exercise, we imagine that in [`StorageVersion`] V0 of this pallet
-//! [`Value`](pallet::Value) is a `u32`, and this what is currently stored on-chain.
+//! [`Value`] is a `u32`, and this what is currently stored on-chain.
 //!
 //! ```ignore
 //! // (Old) Storage Version V0 representation of `Value`
@@ -54,7 +54,7 @@
 //!
 //! In [`StorageVersion`] V1 of the pallet a new struct [`CurrentAndPreviousValue`] is introduced:
 #![doc = docify::embed!("src/lib.rs", CurrentAndPreviousValue)]
-//! and [`Value`](pallet::Value) is updated to store this new struct instead of a `u32`:
+//! and [`Value`] is updated to store this new struct instead of a `u32`:
 #![doc = docify::embed!("src/lib.rs", Value)]
 //! In StorageVersion V1 of the pallet when [`set_value`](crate::Call::set_value) is called, the
 //! new value is stored in the `current` field of [`CurrentAndPreviousValue`], and the previous

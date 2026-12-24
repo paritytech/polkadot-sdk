@@ -1115,7 +1115,7 @@ mod tests {
 
 		subs.unpin_blocks(&id_second, vec![hash]).unwrap();
 		// Block unregistered from the memory.
-		assert!(subs.global_blocks.get(&hash).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash));
 	}
 
 	#[test]
@@ -1147,13 +1147,13 @@ mod tests {
 
 		subs.remove_subscription(&id_1);
 
-		assert!(subs.global_blocks.get(&hash_1).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash_1));
 		assert_eq!(*subs.global_blocks.get(&hash_2).unwrap(), 1);
-		assert!(subs.global_blocks.get(&hash_3).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash_3));
 
 		subs.remove_subscription(&id_2);
 
-		assert!(subs.global_blocks.get(&hash_2).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash_2));
 		assert_eq!(subs.global_blocks.len(), 0);
 	}
 
@@ -1196,9 +1196,9 @@ mod tests {
 		let err = subs.lock_block(&id_2, hash_1, 1).unwrap_err();
 		assert_eq!(err, SubscriptionManagementError::SubscriptionAbsent);
 
-		assert!(subs.global_blocks.get(&hash_1).is_none());
-		assert!(subs.global_blocks.get(&hash_2).is_none());
-		assert!(subs.global_blocks.get(&hash_3).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash_1));
+		assert!(!subs.global_blocks.contains_key(&hash_2));
+		assert!(!subs.global_blocks.contains_key(&hash_3));
 		assert_eq!(subs.global_blocks.len(), 0);
 	}
 
@@ -1241,8 +1241,8 @@ mod tests {
 		let _block_guard = subs.lock_block(&id_2, hash_1, 1).unwrap();
 
 		assert_eq!(*subs.global_blocks.get(&hash_1).unwrap(), 1);
-		assert!(subs.global_blocks.get(&hash_2).is_none());
-		assert!(subs.global_blocks.get(&hash_3).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash_2));
+		assert!(!subs.global_blocks.contains_key(&hash_3));
 		assert_eq!(subs.global_blocks.len(), 1);
 
 		// Force second subscription to get terminated.
@@ -1250,9 +1250,9 @@ mod tests {
 		let err = subs.pin_block(&id_2, hash_3).unwrap_err();
 		assert_eq!(err, SubscriptionManagementError::ExceededLimits);
 
-		assert!(subs.global_blocks.get(&hash_1).is_none());
-		assert!(subs.global_blocks.get(&hash_2).is_none());
-		assert!(subs.global_blocks.get(&hash_3).is_none());
+		assert!(!subs.global_blocks.contains_key(&hash_1));
+		assert!(!subs.global_blocks.contains_key(&hash_2));
+		assert!(!subs.global_blocks.contains_key(&hash_3));
 		assert_eq!(subs.global_blocks.len(), 0);
 	}
 

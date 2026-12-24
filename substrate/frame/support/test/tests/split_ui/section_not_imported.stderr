@@ -1,8 +1,11 @@
-error[E0433]: failed to resolve: use of undeclared type `MyStorageMap`
+error[E0433]: cannot find type `MyStorageMap` in this scope
   --> tests/split_ui/section_not_imported.rs:44:4
    |
 44 |             MyStorageMap::<T>::insert(1, 2);
-   |             ^^^^^^^^^^^^
-   |             |
-   |             use of undeclared type `MyStorageMap`
-   |             help: a struct with a similar name exists: `StorageMap`
+   |             ^^^^^^^^^^^^ use of undeclared type `MyStorageMap`
+   |
+help: a struct with a similar name exists
+   |
+44 -             MyStorageMap::<T>::insert(1, 2);
+44 +             StorageMap::<T>::insert(1, 2);
+   |

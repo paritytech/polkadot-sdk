@@ -79,11 +79,7 @@ impl<Runtime: crate::Config> OutXcmpChannelStatusProvider<Runtime> {
 		// or have sent signals.
 
 		const MAX_QUEUED_PAGES_BEFORE_DEACTIVATION: u16 = 4;
-		if queued_pages > MAX_QUEUED_PAGES_BEFORE_DEACTIVATION {
-			return true;
-		}
-
-		false
+		queued_pages > MAX_QUEUED_PAGES_BEFORE_DEACTIVATION
 	}
 }
 
