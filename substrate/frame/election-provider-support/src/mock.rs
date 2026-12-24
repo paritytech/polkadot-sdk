@@ -160,7 +160,7 @@ where
 {
 	let cache = generate_cache(voters.iter().map(|(id, _, _)| *id));
 	move |who| {
-		if cache.get(who).is_none() {
+		if !cache.contains_key(who) {
 			println!("WARNING: voter {} will raise InvalidIndex", who);
 		}
 		cache.get(who).cloned().and_then(|i| i.try_into().ok())
@@ -176,7 +176,7 @@ where
 {
 	let cache = generate_cache(candidates.iter().cloned());
 	move |who| {
-		if cache.get(who).is_none() {
+		if !cache.contains_key(who) {
 			println!("WARNING: target {} will raise InvalidIndex", who);
 		}
 		cache.get(who).cloned().and_then(|i| i.try_into().ok())

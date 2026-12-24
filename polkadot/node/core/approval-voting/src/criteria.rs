@@ -657,7 +657,7 @@ mod tests {
 		// Note that alice is in group 0, which was the backing group for core 1.
 		// Alice should have self-assigned to check core 0 but not 1.
 		assert_eq!(assignments.len(), 1);
-		assert!(assignments.get(&CoreIndex(0)).is_some());
+		assert!(assignments.contains_key(&CoreIndex(0)));
 	}
 
 	#[test]
@@ -690,7 +690,7 @@ mod tests {
 		);
 
 		assert_eq!(assignments.len(), 1);
-		assert!(assignments.get(&CoreIndex(1)).is_some());
+		assert!(assignments.contains_key(&CoreIndex(1)));
 	}
 
 	#[test]

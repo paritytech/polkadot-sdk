@@ -452,7 +452,7 @@ impl From<TraceEvent> for sp_rpc::tracing::Event {
 
 impl From<SpanDatum> for sp_rpc::tracing::Span {
 	fn from(span_datum: SpanDatum) -> Self {
-		let wasm = span_datum.values.bool_values.get("wasm").is_some();
+		let wasm = span_datum.values.bool_values.contains_key("wasm");
 		sp_rpc::tracing::Span {
 			id: span_datum.id.into_u64(),
 			parent_id: span_datum.parent_id.map(|id| id.into_u64()),

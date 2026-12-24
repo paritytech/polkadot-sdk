@@ -107,7 +107,7 @@ impl<Header: HeaderT> AncestryChain<Header> {
 
 			current_hash = match self.parent_hash_of(&current_hash) {
 				Some(parent_hash) => {
-					let is_visited_before = self.unvisited.get(&current_hash).is_none();
+					let is_visited_before = !self.unvisited.contains(&current_hash);
 					if is_visited_before {
 						// If the current header has been visited in a previous call, it is a
 						// descendent of `base` (we assume that the previous call was successful).
