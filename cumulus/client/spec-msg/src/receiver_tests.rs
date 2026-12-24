@@ -662,6 +662,42 @@ fn payloads_survive_a_best_cursor_that_a_reorg_drops() {
 }
 
 #[test]
+fn consumed_payloads_stay_within_the_buffer_limit_while_finality_stalls() {
+	for size in [MAX_SPECULATIVE_MESSAGE_LEN as usize, 1] {
+		let limit = MAX_BUFFERED_PAYLOADS.min((MAX_BUFFERED_BYTES as usize).div_ceil(size));
+		let sender = Sender::new();
+		let receiver = receiver(&sender, Budget::default());
+		let mut sent = Vec::new();
+		let at = |sent: &[Vec<u8>], cursor| {
+			let mut wants = lanes(1, false);
+			wants.channels.insert(in_id(0), frontier_at(sent, cursor));
+			wants
+		};
+		let mut root = StreamsRoot::default();
+		for tag in 0..3 {
+			let cursor = sent.len();
+			let more = vec![vec![tag; size]; limit];
+			sent.extend(more.clone());
+			root = sender.author(vec![(lane(0), more)]);
+			block_on(receiver.on_root(source(), root, &at(&sent, cursor)));
+		}
+
+		// The last round ran at `2 * limit`.
+		assert!(receiver.is_settled(&source(), &root, &at(&sent, limit)));
+		assert!(!receiver.is_settled(&source(), &root, &at(&sent, limit - 1)));
+
+		// A rollback past the kept payloads fetches them again.
+		let zero = at(&sent, 0);
+		block_on(receiver.on_root(source(), root, &zero));
+		assert!(receiver.is_settled(&source(), &root, &zero));
+		let data = offer(&receiver, &view_of(zero));
+		let offered = &data.channels[&in_id(0)];
+		assert!(!offered.is_empty() && sent.starts_with(offered));
+		assert_requires(&receiver, &[Chain::default().enact(&data)], root);
+	}
+}
+
+#[test]
 fn a_receiver_rollback_refetches_the_prefix_of_the_surviving_sender_fork() {
 	let sender = Sender::new();
 	let receiver = receiver(&sender, Budget::default());
