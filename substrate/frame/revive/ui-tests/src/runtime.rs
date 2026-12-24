@@ -18,7 +18,6 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
-use alloc::vec::Vec;
 use frame_support::derive_impl;
 
 type Block = frame_system::mocking::MockBlock<Runtime>;
