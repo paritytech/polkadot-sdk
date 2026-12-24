@@ -131,6 +131,10 @@ pub const EVM_STACK_LIMIT: u32 = 1024;
 /// This limit can be increased later without breaking existing contracts
 /// as it is only enforced at code upload time. Code already uploaded
 /// will not be affected by those limits.
+///
+/// [`BLOB_SECTIONS`](code::BLOB_SECTIONS) and [`BLOB_EXPORTS`](code::BLOB_EXPORTS) are the
+/// exception: they also apply to code that is already stored, whenever it is run. They can be
+/// increased as well, but must never be decreased.
 pub mod code {
 	use super::PAGE_SIZE;
 	use crate::{Config, Error, LOG_TARGET};
@@ -165,6 +169,30 @@ pub mod code {
 	/// This means tuning this number affects the call stack depth.
 	pub const BASELINE_MEMORY_LIMIT: u32 = BLOB_BYTES + 512 * 1024;
 
+	/// The maximum number of sections of a code blob.
+	///
+	/// The blob format defines ten kinds of sections: the memory configuration, the read-only
+	/// data, the read-write data, the imports, the exports, the code, three kinds of debug
+	/// information and the metadata hash. A blob holds each of them at most once. PolkaVM also
+	/// accepts any number of further optional sections and steps over them one at a time whenever
+	/// it parses the blob, which happens for every frame that runs the code. The limit keeps that
+	/// work independent of the blob.
+	///
+	/// It is enforced on upload and again whenever stored code is parsed, see
+	/// [`parse_pvm_code`].
+	pub const BLOB_SECTIONS: u32 = 10;
+
+	/// The maximum number of exports of a code blob.
+	///
+	/// The pallet only ever runs the `deploy` and the `call` export. It looks them up by name
+	/// among all exports of the blob for every frame that runs the code. The limit keeps that
+	/// lookup independent of the blob. It leaves room for exports that a contract carries without
+	/// the pallet calling them.
+	///
+	/// It is enforced on upload and again whenever stored code is parsed, see
+	/// [`parse_pvm_code`].
+	pub const BLOB_EXPORTS: u32 = 16;
+
 	/// Why [`check_pvm_code`] rejected a code blob.
 	///
 	/// The limits that were exceeded are reported alongside the measured value. They are not
@@ -182,6 +210,11 @@ pub mod code {
 		BaselineMemoryTooLarge { size: u32, limit: u32 },
 		/// The program contains an instruction that contracts are not allowed to use.
 		InvalidInstruction,
+		/// The blob has more sections than allowed. The sections are only counted up to the
+		/// limit, so their number is not reported.
+		TooManySections { limit: u32 },
+		/// The blob declares more exports than allowed.
+		TooManyExports { size: u32, limit: u32 },
 		/// The blob failed to parse, is a 32 bit program, uses the wrong instruction set, or
 		/// contains a malformed or unknown import.
 		Malformed,
@@ -197,9 +230,91 @@ pub mod code {
 					Error::<T>::StaticMemoryTooLarge
 				},
 				Self::InvalidInstruction => Error::<T>::InvalidInstruction,
-				Self::Malformed => Error::<T>::CodeRejected,
+				Self::TooManySections { .. } | Self::TooManyExports { .. } | Self::Malformed => {
+					Error::<T>::CodeRejected
+				},
 			}
 		}
+	}
+
+	/// Parses a PVM code blob that has no more sections and exports than allowed.
+	///
+	/// Every PVM code blob is parsed through this function: on upload, and for stored code
+	/// whenever a frame is created for it. The work it does is bounded by [`BLOB_SECTIONS`] and
+	/// does not depend on the contents of the blob. The program it returns has no more than
+	/// [`BLOB_EXPORTS`] exports, which bounds the lookup of an export in it.
+	pub fn parse_pvm_code(code: polkavm::ArcBytes) -> Result<polkavm::ProgramBlob, CodeRejection> {
+		check_sections(&code)?;
+		polkavm::ProgramBlob::parse(code).map_err(|err| {
+			log::debug!(target: LOG_TARGET, "failed to parse polkavm blob: {err:?}");
+			CodeRejection::Malformed
+		})
+	}
+
+	/// Checks that the blob has no more than [`BLOB_SECTIONS`] sections, and that its exports
+	/// section declares no more than [`BLOB_EXPORTS`] exports.
+	///
+	/// It follows the section headers the way the parser does, but stops at the limit. The
+	/// exports are not decoded: their section starts with their number, and the program yields
+	/// no more exports than that. A header or a number of exports that is cut short or runs past
+	/// the end of the blob is not reported here: the parser stops at the same place and either
+	/// rejects the blob or finds no exports.
+	fn check_sections(blob: &[u8]) -> Result<(), CodeRejection> {
+		use polkavm_common::program::{
+			BLOB_LEN_OFFSET, BLOB_LEN_SIZE, SECTION_END_OF_FILE, SECTION_EXPORTS,
+		};
+
+		// The sections follow the magic bytes, the version and the length of the blob.
+		let mut position = BLOB_LEN_OFFSET + BLOB_LEN_SIZE;
+		for _ in 0..BLOB_SECTIONS {
+			let kind = match blob.get(position) {
+				None | Some(&SECTION_END_OF_FILE) => return Ok(()),
+				Some(kind) => *kind,
+			};
+			// A section is its kind, the length of its contents as a varint, and its contents.
+			let Some((varint_len, contents_len)) =
+				blob.get(position.saturating_add(1)..).and_then(read_varint)
+			else {
+				return Ok(());
+			};
+			let contents = position.saturating_add(1).saturating_add(varint_len);
+			position = contents.saturating_add(contents_len as usize);
+
+			if kind == SECTION_EXPORTS {
+				let exports = blob.get(contents..position).and_then(read_varint);
+				if let Some((_, size)) = exports.filter(|(_, size)| *size > BLOB_EXPORTS) {
+					log::debug!(target: LOG_TARGET, "contract blob has too many exports: {size} limit: {BLOB_EXPORTS}");
+					return Err(CodeRejection::TooManyExports { size, limit: BLOB_EXPORTS });
+				}
+			}
+		}
+
+		match blob.get(position) {
+			None | Some(&SECTION_END_OF_FILE) => Ok(()),
+			Some(_) => {
+				log::debug!(target: LOG_TARGET, "contract blob has too many sections. limit: {BLOB_SECTIONS}");
+				Err(CodeRejection::TooManySections { limit: BLOB_SECTIONS })
+			},
+		}
+	}
+
+	/// Reads a varint of the blob format from the start of `input` and returns its encoded
+	/// length and its value.
+	///
+	/// The number of leading one bits of the first byte is the number of bytes that follow it.
+	/// They hold the low bits of the value in little endian order. The other bits of the first
+	/// byte are its high bits. Returns `None` for an encoding that the parser rejects as cut
+	/// short or too long. It accepts an encoding that is longer than its value needs, which the
+	/// parser rejects.
+	fn read_varint(input: &[u8]) -> Option<(usize, u32)> {
+		let (first, rest) = input.split_first()?;
+		let following = first.leading_ones() as usize;
+		let mut low = [0u8; 4];
+		low.get_mut(..following)?.copy_from_slice(rest.get(..following)?);
+		// `following` is at most 4 here, so the shifts stay in range.
+		let high = u64::from(first & (0xff >> following)) << (8 * following);
+		let value = high | u64::from(u32::from_le_bytes(low));
+		Some((1 + following, u32::try_from(value).ok()?))
 	}
 
 	/// Make sure that the various program parts are within the defined limits.
@@ -222,10 +337,7 @@ pub mod code {
 
 		let available_syscalls = crate::vm::pvm::env::list_syscalls();
 
-		let program = polkavm::ProgramBlob::parse(pvm_blob.into()).map_err(|err| {
-			log::debug!(target: LOG_TARGET, "failed to parse polkavm blob: {err:?}");
-			CodeRejection::Malformed
-		})?;
+		let program = parse_pvm_code(pvm_blob.into())?;
 
 		if !program.is_64_bit() {
 			log::debug!(target: LOG_TARGET, "32bit programs are not supported.");
@@ -384,7 +496,7 @@ pub mod code {
 
 	#[cfg(test)]
 	mod tests {
-		use super::CodeRejection;
+		use super::{CodeRejection, read_varint};
 		use crate::{Error, tests::Test};
 		use sp_runtime::DispatchError;
 
@@ -427,6 +539,49 @@ pub mod code {
 		#[test]
 		fn malformed_maps_to_code_rejected() {
 			assert_eq!(to_error(CodeRejection::Malformed), Error::<Test>::CodeRejected.into());
+		}
+
+		#[test]
+		fn too_many_sections_maps_to_code_rejected() {
+			let rejection = CodeRejection::TooManySections { limit: 1 };
+			assert_eq!(to_error(rejection), Error::<Test>::CodeRejected.into());
+		}
+
+		#[test]
+		fn too_many_exports_maps_to_code_rejected() {
+			let rejection = CodeRejection::TooManyExports { size: 2, limit: 1 };
+			assert_eq!(to_error(rejection), Error::<Test>::CodeRejected.into());
+		}
+
+		#[test]
+		fn varints_are_read_as_polkavm_writes_them() {
+			use polkavm_common::varint::{MAX_VARINT_LENGTH, write_varint};
+
+			// The smallest and the largest value of every encoded length.
+			let values = [
+				0,
+				0x7f,
+				0x80,
+				0x3fff,
+				0x4000,
+				0x1f_ffff,
+				0x20_0000,
+				0x0fff_ffff,
+				0x1000_0000,
+				u32::MAX,
+			];
+			for value in values {
+				// What follows the varint is not part of it.
+				let mut buffer = [0xff; MAX_VARINT_LENGTH + 1];
+				let len = write_varint(value, &mut buffer);
+				assert_eq!(read_varint(&buffer), Some((len, value)));
+				assert_eq!(read_varint(&buffer[..len - 1]), None, "cut short, value = {value}");
+			}
+
+			// More bytes than the largest value takes, and a value that is too large.
+			assert_eq!(read_varint(&[0xf8, 0, 0, 0, 0, 0]), None);
+			assert_eq!(read_varint(&[0xff; 9]), None);
+			assert_eq!(read_varint(&[0xf1, 0, 0, 0, 0]), None);
 		}
 	}
 }
