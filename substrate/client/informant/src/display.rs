@@ -83,10 +83,12 @@ impl<B: BlockT> InformantDisplay<B> {
 
 		let diff_bytes_inbound = total_bytes_inbound - self.last_total_bytes_inbound;
 		let diff_bytes_outbound = total_bytes_outbound - self.last_total_bytes_outbound;
-		let (avg_bytes_per_sec_inbound, avg_bytes_per_sec_outbound) = if elapsed > 0 {
+		let (avg_bytes_per_sec_inbound, avg_bytes_per_sec_outbound) = if let (Some(inbound), Some(outbound)) =
+			(diff_bytes_inbound.checked_div(elapsed), diff_bytes_outbound.checked_div(elapsed))
+		{
 			self.last_total_bytes_inbound = total_bytes_inbound;
 			self.last_total_bytes_outbound = total_bytes_outbound;
-			(diff_bytes_inbound / elapsed, diff_bytes_outbound / elapsed)
+			(inbound, outbound)
 		} else {
 			(diff_bytes_inbound, diff_bytes_outbound)
 		};

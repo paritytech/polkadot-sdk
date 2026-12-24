@@ -478,11 +478,11 @@ pub mod v5 {
 				// current index is that plus one. The bootstrap sale in `do_start_sales` is index
 				// 0, so the first stored sale is index 1. Counted in timeslices, which are
 				// exact.
-				let completed_regions = if region_length > 0 {
-					old_sale.region_begin.saturating_sub(first_region_begin) / region_length
-				} else {
-					0
-				};
+				let completed_regions = old_sale
+					.region_begin
+					.saturating_sub(first_region_begin)
+					.checked_div(region_length)
+					.unwrap_or(0);
 				let sale_index: SaleIndex = completed_regions.saturating_add(1);
 
 				log::info!(
