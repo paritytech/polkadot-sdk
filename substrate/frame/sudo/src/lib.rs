@@ -112,7 +112,7 @@
 //! error.
 //!
 //! Once an origin is verified, sudo calls use `dispatch_bypass_filter` from the
-//! [`UnfilteredDispatchable`](frame_support::traits::UnfilteredDispatchable) trait to allow call
+//! [`UnfilteredDispatchable`] trait to allow call
 //! execution without enforcing any further origin checks.
 
 #![deny(missing_docs)]

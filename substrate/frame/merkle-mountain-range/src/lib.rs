@@ -180,9 +180,9 @@ pub mod pallet {
 
 		/// Data stored in the leaf nodes.
 		///
-		/// The [LeafData](primitives::LeafDataProvider) is responsible for returning the entire
+		/// The [`LeafDataProvider`] is responsible for returning the entire
 		/// leaf data that will be inserted to the MMR.
-		/// [LeafDataProvider](primitives::LeafDataProvider)s can be composed into tuples to put
+		/// [`LeafDataProvider`]s can be composed into tuples to put
 		/// multiple elements into the tree. In such a case it might be worth using
 		/// [primitives::Compact] to make MMR proof for one element of the tuple leaner.
 		///
