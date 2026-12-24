@@ -1,0 +1,17 @@
+title: 'take_outbound_messages(): account for the PoV size'
+doc:
+- audience: Runtime Dev
+  description: 'take_outbound_messages(): account for the PoV size'
+crates:
+- name: cumulus-pallet-parachain-system
+  bump: major
+- name: cumulus-pallet-xcmp-queue
+  bump: major
+- name: bridge-hub-rococo-runtime
+  bump: major
+- name: bridge-hub-westend-runtime
+  bump: major
+- name: parachains-runtimes-test-utils
+  bump: major
+- name: cumulus-primitives-core
+  bump: major

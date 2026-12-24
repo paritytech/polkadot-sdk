@@ -889,7 +889,7 @@ fn send_xcm_nested_works() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(send_xcm::<XcmpQueue>(dest.into(), good.clone()));
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(usize::MAX, &[]),
+			XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX),
 			vec![(
 				HRMP_PARA_ID.into(),
 				(XcmpMessageFormat::ConcatenatedVersionedXcm, VersionedXcm::from(good.clone()))
@@ -902,7 +902,7 @@ fn send_xcm_nested_works() {
 	let bad = Xcm(vec![SetAppendix(good)]);
 	new_test_ext().execute_with(|| {
 		assert_err!(send_xcm::<XcmpQueue>(dest.into(), bad), SendError::ExceedsMaxMessageSize);
-		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX).is_empty());
 	});
 }
 
@@ -935,7 +935,7 @@ fn hrmp_signals_are_prioritized() {
 			},
 		);
 
-		let taken = XcmpQueue::take_outbound_messages(130, &[]);
+		let taken = XcmpQueue::take_outbound_messages(130, &[], u64::MAX);
 		assert_eq!(taken, vec![]);
 
 		// Enqueue some messages
@@ -952,14 +952,14 @@ fn hrmp_signals_are_prioritized() {
 		}
 
 		hypothetically!({
-			let taken = XcmpQueue::take_outbound_messages(usize::MAX, &[]);
+			let taken = XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX);
 			assert_eq!(taken, vec![(sibling_para_id.into(), expected_msg,)]);
 		});
 
 		// But a signal gets prioritized instead of the messages:
 		assert_ok!(XcmpQueue::send_signal(sibling_para_id.into(), ChannelSignal::Suspend));
 
-		let taken = XcmpQueue::take_outbound_messages(130, &[]);
+		let taken = XcmpQueue::take_outbound_messages(130, &[], u64::MAX);
 		assert_eq!(
 			taken,
 			vec![(
@@ -993,7 +993,7 @@ fn messages_page_is_sent_only_if_it_fits() {
 		let status = <Test as Config>::ChannelInfo::get_channel_status(peer);
 		assert!(matches!(status, ChannelStatus::Ready(now, _) if now == page.len() - 1));
 
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 		assert_eq!(&OutboundXcmpMessages::<Test>::get(peer, 0)[..], page.as_slice());
 		let after = get_outbound_status(peer).expect("open channel remains");
 		assert_eq!((after.first_index, after.last_index), (0, 1));
@@ -1004,7 +1004,7 @@ fn messages_page_is_sent_only_if_it_fits() {
 		let status = <Test as Config>::ChannelInfo::get_channel_status(peer);
 		assert!(matches!(status, ChannelStatus::Ready(now, _) if now == page.len()));
 
-		assert_eq!(XcmpQueue::take_outbound_messages(1, &[]), vec![(peer, page)]);
+		assert_eq!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX), vec![(peer, page)]);
 		assert!(OutboundXcmpMessages::<Test>::get(peer, 0).is_empty());
 		let after = get_outbound_status(peer).expect("open channel remains");
 		assert_eq!((after.first_index, after.last_index), (0, 0));
@@ -1026,7 +1026,9 @@ fn signals_page_is_sent_only_if_it_fits() {
 
 		// Signals are expected to always fit, so this triggers a defensive failure, which panics
 		// only when debug assertions are enabled.
-		if let Ok(res) = std::panic::catch_unwind(|| XcmpQueue::take_outbound_messages(1, &[])) {
+		if let Ok(res) =
+			std::panic::catch_unwind(|| XcmpQueue::take_outbound_messages(1, &[], u64::MAX))
+		{
 			assert_eq!(res, vec![]);
 		}
 		let after = get_outbound_status(peer).expect("open channel remains");
@@ -1037,10 +1039,123 @@ fn signals_page_is_sent_only_if_it_fits() {
 		let status = <Test as Config>::ChannelInfo::get_channel_status(peer);
 		assert!(matches!(status, ChannelStatus::Ready(now, _) if now == signal_page.len()));
 
-		assert_eq!(XcmpQueue::take_outbound_messages(1, &[]), vec![(peer, signal_page)]);
+		assert_eq!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX), vec![(peer, signal_page)]);
 		assert!(SignalMessages::<Test>::get(peer).is_empty());
 		let after = get_outbound_status(peer).expect("open channel remains");
 		assert!(!after.signals_exist);
+	});
+}
+
+/// The PoV size that a page read may use at most.
+fn worst_case_page_read_pov_size() -> u64 {
+	let max_page_size: u32 = <Test as Config>::MaxPageSize::get();
+	STORAGE_READ_POV_OVERHEAD + u64::from(max_page_size)
+}
+
+/// The PoV size accounted for reading a page of `page_len` bytes.
+fn page_read_pov_size(page_len: usize) -> u64 {
+	STORAGE_READ_POV_OVERHEAD + page_len as u64
+}
+
+/// The recipients of the pages taken with a PoV size budget of `pov_size`.
+fn take_outbound_recipients(pov_size: u64) -> Vec<ParaId> {
+	XcmpQueue::take_outbound_messages(usize::MAX, &[], pov_size)
+		.into_iter()
+		.map(|(recipient, _page)| recipient)
+		.collect()
+}
+
+#[test]
+fn messages_pages_respect_pov_size_budget() {
+	new_test_ext().execute_with(|| {
+		let peers = [ParaId::from(1000), ParaId::from(1001)];
+		ParachainSystem::open_outbound_hrmp_channels_for_benchmarks_or_tests(&peers);
+		for peer in peers {
+			let destination: Location = (Parent, Parachain(peer.into())).into();
+			assert_ok!(send_xcm::<XcmpQueue>(destination, Xcm(vec![ClearOrigin])));
+		}
+		// Otherwise the opaque notification would be sent once a channel has no page left.
+		OutboundXcmpStatus::<Test>::mutate(|statuses| {
+			for status in statuses.iter_mut() {
+				status.flags.notice_concatenated_opaque_versioned_xcm_notification_sent();
+			}
+		});
+		let page_len = OutboundXcmpMessages::<Test>::get(peers[0], 0).len();
+		assert!(page_len > 0);
+		for peer in peers {
+			assert_eq!(OutboundXcmpMessages::<Test>::get(peer, 0).len(), page_len);
+		}
+
+		// A page is only read if a worst-case page read still fits into the budget, and each
+		// page read uses the trie proof overhead plus the page itself.
+		let worst = worst_case_page_read_pov_size();
+		let read = page_read_pov_size(page_len);
+		for (pov_size, expected) in [
+			// No budget at all: nothing is read.
+			(0, &peers[..0]),
+			// One byte short of a worst-case read: nothing is read.
+			(worst - 1, &peers[..0]),
+			// Exactly one worst-case read fits: the first page is sent.
+			(worst, &peers[..1]),
+			// After the first read, one byte short of another worst-case read: still one page.
+			(read + worst - 1, &peers[..1]),
+			// After the first read, exactly another worst-case read fits: both pages.
+			(read + worst, &peers[..]),
+			// Unlimited budget: all pages are sent.
+			(u64::MAX, &peers[..]),
+		] {
+			hypothetically!({
+				assert_eq!(take_outbound_recipients(pov_size), expected, "pov_size: {pov_size}");
+			});
+		}
+
+		// The pages left out because of the budget stay queued.
+		assert_eq!(take_outbound_recipients(worst), &peers[..1]);
+		assert_eq!(take_outbound_recipients(u64::MAX), &peers[1..]);
+		assert!(take_outbound_recipients(u64::MAX).is_empty());
+	});
+}
+
+#[test]
+fn signals_pages_respect_pov_size_budget() {
+	new_test_ext().execute_with(|| {
+		let peers = [ParaId::from(1000), ParaId::from(1001)];
+		ParachainSystem::open_outbound_hrmp_channels_for_benchmarks_or_tests(&peers);
+		for peer in peers {
+			assert_ok!(XcmpQueue::send_signal(peer, ChannelSignal::Suspend));
+		}
+		let page_len = SignalMessages::<Test>::get(peers[0]).len();
+		assert!(page_len > 0);
+		assert_eq!(SignalMessages::<Test>::get(peers[1]).len(), page_len);
+
+		// Signals are not exempt from the budget.
+		let worst = worst_case_page_read_pov_size();
+		let read = page_read_pov_size(page_len);
+		for (pov_size, expected) in [
+			// No budget at all: no signal is read.
+			(0, &peers[..0]),
+			// One byte short of a worst-case read: no signal is read.
+			(worst - 1, &peers[..0]),
+			// Exactly one worst-case read fits: the first signal is sent.
+			(worst, &peers[..1]),
+			// After the first read, one byte short of another worst-case read: still one signal.
+			(read + worst - 1, &peers[..1]),
+			// After the first read, exactly another worst-case read fits: both signals.
+			(read + worst, &peers[..]),
+		] {
+			hypothetically!({
+				assert_eq!(take_outbound_recipients(pov_size), expected, "pov_size: {pov_size}");
+			});
+		}
+
+		// The signals left out because of the budget stay queued.
+		assert!(take_outbound_recipients(worst - 1).is_empty());
+		for peer in peers {
+			assert!(get_outbound_status(peer).expect("open channel remains").signals_exist);
+		}
+		assert_eq!(take_outbound_recipients(worst), &peers[..1]);
+		assert!(!get_outbound_status(peers[0]).expect("open channel remains").signals_exist);
+		assert!(get_outbound_status(peers[1]).expect("open channel remains").signals_exist);
 	});
 }
 
@@ -1276,13 +1391,13 @@ fn xcmp_queue_send_xcm_works() {
 		ParachainSystem::open_outbound_hrmp_channel_for_benchmarks_or_tests(sibling_para_id);
 
 		// check empty outbound queue
-		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX).is_empty());
 
 		// now send works
 		assert_ok!(send_xcm::<XcmpQueue>(dest, msg));
 
 		// check outbound queue contains message/page for sibling_para_id
-		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[])
+		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX)
 			.iter()
 			.any(|(para_id, _)| para_id == &sibling_para_id));
 	})
@@ -1320,7 +1435,7 @@ fn xcmp_queue_send_too_big_xcm_fails() {
 		assert_eq!(encoded_message_size, max_message_size as usize - versioned_size);
 
 		// check empty outbound queue
-		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX).is_empty());
 
 		// Message is too big because after adding the VersionedXcm enum, it would reach
 		// `max_message_size` Then, adding the format, which is the worst case scenario in which a
@@ -1328,7 +1443,7 @@ fn xcmp_queue_send_too_big_xcm_fails() {
 		assert_eq!(send_xcm::<XcmpQueue>(dest, message), Err(SendError::Transport("TooBig")),);
 
 		// outbound queue is still empty
-		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX).is_empty());
 	});
 }
 
@@ -1359,7 +1474,7 @@ fn opaque_notification_waits_without_byte_capacity() {
 		assert!(matches!(status, ChannelStatus::Ready(0, 32)));
 		assert_ok!(OutboundXcmpStatus::<Test>::try_append(OutboundChannelDetails::new(peer)));
 
-		let output = XcmpQueue::take_outbound_messages(1, &[]);
+		let output = XcmpQueue::take_outbound_messages(1, &[], u64::MAX);
 		let flags = get_outbound_status(peer).expect("open channel remains").flags;
 		let sent = flags.contains(OPAQUE_NOTIFICATION_SENT);
 		assert!(output.is_empty(), "byte-full channel exported {output:?}, SENT = {sent}");
@@ -1368,12 +1483,12 @@ fn opaque_notification_waits_without_byte_capacity() {
 
 		open_opaque_notification_test_channel(peer, 32, 0);
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(1, &[]),
+			XcmpQueue::take_outbound_messages(1, &[], u64::MAX),
 			vec![(peer, ConcatenatedOpaqueVersionedXcm.encode())],
 		);
 		let flags = get_outbound_status(peer).expect("open channel remains").flags;
 		assert!(flags.contains(OPAQUE_NOTIFICATION_SENT));
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 	});
 }
 
@@ -1389,16 +1504,16 @@ fn opaque_notification_sends_on_exact_fit_only_once() {
 		assert!(matches!(status, ChannelStatus::Ready(now, 32) if now == exact_fit));
 		assert_ok!(OutboundXcmpStatus::<Test>::try_append(OutboundChannelDetails::new(peer)));
 
-		assert_eq!(XcmpQueue::take_outbound_messages(1, &[]), vec![(peer, notification)]);
+		assert_eq!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX), vec![(peer, notification)]);
 		let flags = get_outbound_status(peer).expect("open channel remains").flags;
 		assert!(flags.contains(OPAQUE_NOTIFICATION_SENT));
 		assert!(!flags.should_send_concatenated_opaque_versioned_xcm_notification());
 
 		open_opaque_notification_test_channel(peer, 32, 0);
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 		let flags = get_outbound_status(peer).expect("open channel remains").flags;
 		assert!(flags.contains(OPAQUE_NOTIFICATION_SENT));
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 	});
 }
 
@@ -1412,19 +1527,19 @@ fn opaque_notification_waits_when_message_slots_are_full() {
 		assert!(matches!(status, ChannelStatus::Full));
 		assert_ok!(OutboundXcmpStatus::<Test>::try_append(OutboundChannelDetails::new(peer)));
 
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 		let flags = get_outbound_status(peer).expect("open channel remains").flags;
 		assert!(!flags.contains(OPAQUE_NOTIFICATION_SENT));
 		assert!(flags.should_send_concatenated_opaque_versioned_xcm_notification());
 
 		open_opaque_notification_test_channel(peer, 32, 0);
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(1, &[]),
+			XcmpQueue::take_outbound_messages(1, &[], u64::MAX),
 			vec![(peer, ConcatenatedOpaqueVersionedXcm.encode())],
 		);
 		let flags = get_outbound_status(peer).expect("open channel remains").flags;
 		assert!(flags.contains(OPAQUE_NOTIFICATION_SENT));
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 	});
 }
 
@@ -1448,7 +1563,7 @@ fn opaque_notification_waits_when_queued_page_does_not_fit() {
 		});
 		let sent = OutboundChannelFlags::CONCATENATED_OPAQUE_VERSIONED_XCM_NOTIFICATION_SENT;
 
-		let output = XcmpQueue::take_outbound_messages(1, &[]);
+		let output = XcmpQueue::take_outbound_messages(1, &[], u64::MAX);
 		assert!(output.is_empty(), "byte-full channel exported {output:?}");
 		let after = get_outbound_status(peer).expect("open channel remains");
 		assert!(!after.flags.contains(sent));
@@ -1458,15 +1573,15 @@ fn opaque_notification_waits_when_queued_page_does_not_fit() {
 
 		// With capacity restored, the queued page must go first.
 		open_opaque_notification_test_channel(peer, 32, 0);
-		assert_eq!(XcmpQueue::take_outbound_messages(1, &[]), vec![(peer, page)]);
+		assert_eq!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX), vec![(peer, page)]);
 		let after = get_outbound_status(peer).expect("open channel remains");
 		assert!(!after.flags.contains(sent));
 
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(1, &[]),
+			XcmpQueue::take_outbound_messages(1, &[], u64::MAX),
 			vec![(peer, ConcatenatedOpaqueVersionedXcm.encode())],
 		);
-		assert!(XcmpQueue::take_outbound_messages(1, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty());
 	});
 }
 
@@ -1483,7 +1598,7 @@ fn concatenated_opaque_version_xcm_negotiation_works() {
 		// If there is a message in the queue, the notification is not sent
 		assert_ok!(send_xcm::<XcmpQueue>(dest.clone(), msg.clone()));
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(usize::MAX, &[]),
+			XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX),
 			vec![(
 				sibling_para_id,
 				[ConcatenatedVersionedXcm.encode(), VersionedXcm::V5(msg.clone()).encode()]
@@ -1493,12 +1608,12 @@ fn concatenated_opaque_version_xcm_negotiation_works() {
 
 		// The queue is empty. The notification should be sent.
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(usize::MAX, &[]),
+			XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX),
 			vec![(sibling_para_id, ConcatenatedOpaqueVersionedXcm.encode())]
 		);
 
 		// The notification should not be sent again
-		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[]).is_empty());
+		assert!(XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX).is_empty());
 
 		// The recipient parachain still uses the `ConcatenatedVersionedXcm`.
 		let page = generate_mock_xcm_page(0, 1, XcmEncoding::Simple);
@@ -1506,7 +1621,7 @@ fn concatenated_opaque_version_xcm_negotiation_works() {
 		// The next message is still sent using the `ConcatenatedVersionedXcm` format.
 		assert_ok!(send_xcm::<XcmpQueue>(dest.clone(), msg.clone()));
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(usize::MAX, &[]),
+			XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX),
 			vec![(
 				sibling_para_id,
 				[ConcatenatedVersionedXcm.encode(), VersionedXcm::V5(msg.clone()).encode()]
@@ -1520,7 +1635,7 @@ fn concatenated_opaque_version_xcm_negotiation_works() {
 		// The next message is sent using the `ConcatenatedOpaqueVersionedXcm` format.
 		assert_ok!(send_xcm::<XcmpQueue>(dest, msg.clone()));
 		assert_eq!(
-			XcmpQueue::take_outbound_messages(usize::MAX, &[]),
+			XcmpQueue::take_outbound_messages(usize::MAX, &[], u64::MAX),
 			vec![(
 				sibling_para_id,
 				[ConcatenatedOpaqueVersionedXcm.encode(), VersionedXcm::V5(msg).encode().encode()]
@@ -1599,10 +1714,10 @@ fn verify_fee_factor_increase_and_decrease() {
 		// Fee factor only decreases in `take_outbound_messages`
 		for _ in 0..5 {
 			// We take 5 100 byte pages
-			XcmpQueue::take_outbound_messages(1, &[]);
+			XcmpQueue::take_outbound_messages(1, &[], u64::MAX);
 		}
 		assert!(DeliveryFeeFactor::<Test>::get(sibling_para_id) < FixedU128::from_float(1.72));
-		XcmpQueue::take_outbound_messages(1, &[]);
+		XcmpQueue::take_outbound_messages(1, &[], u64::MAX);
 		assert!(DeliveryFeeFactor::<Test>::get(sibling_para_id) < FixedU128::from_float(1.63));
 	});
 }
@@ -1702,7 +1817,7 @@ fn queued_bytes_tracks_send_and_take() {
 			assert_eq!(status.queued_bytes, actual_queued_bytes(sibling, &status));
 		}
 
-		while !XcmpQueue::take_outbound_messages(1, &[]).is_empty() {
+		while !XcmpQueue::take_outbound_messages(1, &[], u64::MAX).is_empty() {
 			if let Some(status) =
 				OutboundXcmpStatus::<Test>::get().into_iter().find(|s| s.recipient == sibling)
 			{

@@ -206,6 +206,7 @@ pub trait XcmpMessageSource {
 	fn take_outbound_messages(
 		maximum_channels: usize,
 		excluded_recipients: &[ParaId],
+		pov_size: u64,
 	) -> Vec<(ParaId, Vec<u8>)>;
 }
 
@@ -213,6 +214,7 @@ impl XcmpMessageSource for () {
 	fn take_outbound_messages(
 		_maximum_channels: usize,
 		_excluded_recipients: &[ParaId],
+		_pov_size: u64,
 	) -> Vec<(ParaId, Vec<u8>)> {
 		Vec::new()
 	}
