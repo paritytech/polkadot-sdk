@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797907847493,
+  "lastUpdate": 1798126677806,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "49718502+alexggh@users.noreply.github.com",
-            "name": "Alexandru Gheorghe",
-            "username": "alexggh"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "563c6e582c27cd7d73e5d6465abe71c51a2ed6fe",
-          "message": "approval-voting: removed unused v1 version (#12450)\n\nIt has been 2.5 years since validators on all networks were switched to\nusing v2 version of approval voting, so remove version 1, since no-one\nis using it and it is not needed anymore.\n\n---------\n\nSigned-off-by: Alexandru Gheorghe <alexandru.gheorghe@parity.io>",
-          "timestamp": "2026-07-03T07:50:48Z",
-          "tree_id": "a039961d020d56e4d3153eb46ca3c35ebbe754d8",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/563c6e582c27cd7d73e5d6465abe71c51a2ed6fe"
-        },
-        "date": 1783071338737,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025704127199999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.011152826639999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009471756099999989,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "dispute-distribution",
             "value": 0.009597773179999977,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "zoheb_391@hotmail.com",
+            "name": "Zoheb Salam",
+            "username": "zoheb391"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e7a14dc004d2ad9e4be2faea85d134503c3b04cf",
+          "message": "Remove pallet::getter usage from pallet-session historical (#14404)\n\n# Description\n\nRemoves the `#[pallet::getter(fn historical_root)]` attribute from the\n`HistoricalSessions` storage item in `pallet-session`'s `historical`\nmodule and replaces it with an explicit public function on `Pallet<T>`.\n\nAdvances #223\n\n## Integration\n\nNo action needed. `historical_root()` keeps its name, generic parameter\nand return type, so existing callers such as\n`pallet_session::historical::Pallet::<T>::historical_root(index)`\ncompile unchanged. Storage is not touched.\n\n## Review Notes\n\nThe new function mirrors the signature the getter macro generated,\nincluding the `KArg: EncodeLike<SessionIndex>` generic on the map key,\nso calls with explicit type arguments keep working:\n\n```rust\npub fn historical_root<KArg: EncodeLike<SessionIndex>>(\n\tsession: KArg,\n) -> Option<(T::Hash, ValidatorCount)> {\n\tHistoricalSessions::<T>::get(session)\n}\n```\n\nThe existing tests in `historical/mod.rs` already call\n`Historical::historical_root(..)` and pass unchanged (`cargo test -p\npallet-session --features historical`).\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-24T14:01:07Z",
+          "tree_id": "c73ce96d05cf14d6d686d5d02b3b223fedb29c05",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/e7a14dc004d2ad9e4be2faea85d134503c3b04cf"
+        },
+        "date": 1798126642600,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.00946604549999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011258047560000003,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025845658599999988,
             "unit": "seconds"
           }
         ]
