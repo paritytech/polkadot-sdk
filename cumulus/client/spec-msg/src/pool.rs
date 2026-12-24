@@ -17,6 +17,7 @@
 
 //! The receiver caches verified channel payloads, `Ack` heads and lift proofs per source.
 
+use crate::receiver::buffer_full;
 use cumulus_primitives_spec_messaging::{MmrExtensionProof, MmrFrontier, StreamId, StreamsRoot};
 use cumulus_primitives_spec_messaging_protocol::HeadResponse;
 pub use cumulus_primitives_spec_messaging_protocol::Lift as Binding;
@@ -131,10 +132,25 @@ impl SourcePool {
 			.map(|((_, payload), _)| payload)
 	}
 
-	/// Drop the payloads of `stream` below `cursor`: consumed on a finalized block.
+	/// Drop the payloads of `stream` below `cursor`.
 	pub fn prune_payloads(&mut self, stream: &StreamId, cursor: u64) {
 		if let Some(stored) = self.payloads.get_mut(stream) {
 			*stored = stored.split_off(&cursor);
+		}
+	}
+
+	/// Keep only the newest payloads of `stream` below `cursor`, up to the buffer limit, as
+	/// finality can stall. A rollback past them fetches again.
+	pub fn trim_consumed(&mut self, stream: &StreamId, cursor: u64) {
+		let Some(stored) = self.payloads.get(stream) else { return };
+		let (mut count, mut bytes) = (0, 0);
+		let oldest = stored.range(..cursor).rev().find(|(_, payload)| {
+			count += 1;
+			bytes += payload.len() as u64;
+			buffer_full(count, bytes)
+		});
+		if let Some((&oldest, _)) = oldest {
+			self.prune_payloads(stream, oldest);
 		}
 	}
 

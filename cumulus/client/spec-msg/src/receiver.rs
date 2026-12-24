@@ -275,6 +275,7 @@ where
 		let Some(pool) = state.sources.get_mut(&source) else {
 			return Some((stored.clone(), 0));
 		};
+		pool.trim_consumed(stream, cursor);
 		let head = cached.and_then(|root| {
 			pool.bindings_above(stream, cursor, &root)
 				.find_map(|(at, b)| (at == b.extension.leaf_count).then_some((root, at)))
@@ -479,8 +480,8 @@ where
 	}
 
 	/// Drop the material that blocks built on `finalized`, the view at the finalized block, can no
-	/// longer use. The pool keeps every payload from the cursors there, since the best chain may
-	/// still sit on an earlier fork's cursor.
+	/// longer use. Payloads from the cursors there on stay, up to the buffer limit, since the best
+	/// chain may still sit on an earlier fork's cursor.
 	pub fn on_finalized(&self, finalized: &ChainView) {
 		let mut state = self.state.lock();
 		for (source, pool) in state.sources.iter_mut() {
@@ -658,7 +659,7 @@ fn rotated<T>(items: &[T], offset: usize) -> impl Iterator<Item = &T> {
 	rest.iter().chain(first)
 }
 
-fn buffer_full(count: u64, bytes: u64) -> bool {
+pub(crate) fn buffer_full(count: u64, bytes: u64) -> bool {
 	count >= MAX_BUFFERED_PAYLOADS as u64 || bytes >= MAX_BUFFERED_BYTES
 }
 
