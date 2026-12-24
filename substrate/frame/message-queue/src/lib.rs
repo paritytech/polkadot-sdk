@@ -1518,7 +1518,7 @@ impl<T: Config> Pallet<T> {
 		for (origin, book_state) in BookStateFor::<T>::iter() {
 			let mut queue = format!("queue {:?}:\n", &origin);
 			let mut pages = Pages::<T>::iter_prefix(&origin).collect::<Vec<_>>();
-			pages.sort_by(|(a, _), (b, _)| a.cmp(b));
+			pages.sort_by_key(|(a, _)| *a);
 			for (page_index, mut page) in pages.into_iter() {
 				let page_info = if book_state.begin == page_index { ">" } else { " " };
 				let mut page_info = format!(

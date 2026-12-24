@@ -310,8 +310,8 @@ mod tests {
 			assert_eq!(v0::AvailabilityBitfields::<Test>::iter().next(), None);
 
 			let mut actual = V1PendingAvailability::<Test>::iter().collect::<Vec<_>>();
-			actual.sort_by(|(id1, _), (id2, _)| id1.cmp(id2));
-			expected.sort_by(|(id1, _), (id2, _)| id1.cmp(id2));
+			actual.sort_by_key(|(id1, _)| *id1);
+			expected.sort_by_key(|(id1, _)| *id1);
 
 			assert_eq!(actual, expected);
 		});

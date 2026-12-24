@@ -6676,7 +6676,7 @@ fn test_validator_exposure_is_backward_compatible_with_non_paged_rewards_payout(
 			},
 		);
 		let mut clipped_exposure = expected_individual_exposures.clone();
-		clipped_exposure.sort_by(|a, b| b.who.cmp(&a.who));
+		clipped_exposure.sort_by_key(|a| core::cmp::Reverse(a.who));
 		clipped_exposure.truncate(10);
 		<ErasStakersClipped<Test>>::insert(
 			1,

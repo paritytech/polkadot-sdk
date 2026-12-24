@@ -826,7 +826,7 @@ fn take_candidate_slot_works() {
 		let candidate_5 = CandidateInfo { who: 5, deposit: 10 };
 		let mut actual_candidates =
 			CandidateList::<Test>::get().iter().cloned().collect::<Vec<_>>();
-		actual_candidates.sort_by(|info_1, info_2| info_1.deposit.cmp(&info_2.deposit));
+		actual_candidates.sort_by_key(|info_1| info_1.deposit);
 		assert_eq!(
 			CandidateList::<Test>::get().iter().cloned().collect::<Vec<_>>(),
 			vec![candidate_5, candidate_3, candidate_6]

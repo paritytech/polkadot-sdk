@@ -1235,7 +1235,7 @@ impl<T: Config> Pallet<T> {
 	fn try_state_runners_up() -> Result<(), TryRuntimeError> {
 		let mut sorted = RunnersUp::<T>::get();
 		// worst stake first
-		sorted.sort_by(|a, b| a.stake.cmp(&b.stake));
+		sorted.sort_by_key(|a| a.stake);
 
 		if RunnersUp::<T>::get() == sorted {
 			Ok(())

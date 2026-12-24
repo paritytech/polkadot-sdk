@@ -951,7 +951,7 @@ impl<T: paras_inherent::Config> BenchBuilder<T> {
 		let mut occupied_cores = inclusion::Pallet::<T>::get_occupied_cores()
 			.map(|(core, candidate)| (core, candidate.candidate_descriptor().para_id()))
 			.collect::<Vec<_>>();
-		occupied_cores.sort_by(|(core_a, _), (core_b, _)| core_a.0.cmp(&core_b.0));
+		occupied_cores.sort_by_key(|(core_a, _)| core_a.0);
 
 		let mut expected_cores = all_paras
 			.iter()
@@ -966,7 +966,7 @@ impl<T: paras_inherent::Config> BenchBuilder<T> {
 			})
 			.collect::<Vec<_>>();
 
-		expected_cores.sort_by(|(core_a, _), (core_b, _)| core_a.0.cmp(&core_b.0));
+		expected_cores.sort_by_key(|(core_a, _)| core_a.0);
 
 		assert_eq!(expected_cores, occupied_cores);
 
