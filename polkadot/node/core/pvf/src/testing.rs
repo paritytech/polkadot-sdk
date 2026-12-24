@@ -27,7 +27,7 @@ use polkadot_node_core_pvf_common::pvf::PvfPrepData;
 use polkadot_node_primitives::NODE_VERSION;
 use polkadot_primitives::ExecutorParams;
 use std::{
-	path::PathBuf,
+	path::{Path, PathBuf},
 	sync::{Mutex, OnceLock},
 };
 
@@ -93,9 +93,16 @@ pub fn build_workers_and_get_paths() -> (PathBuf, PathBuf) {
 	}
 
 	let mutex = WORKER_PATHS.get_or_init(|| {
-		let mut workers_path = std::env::current_exe().unwrap();
-		workers_path.pop();
-		workers_path.pop();
+		// The workers are built in the profile's output directory (e.g. `target/debug`) and test
+		// binaries are below it: in `deps/`, or in `build/<package>/<hash>/out/` with the build
+		// directory layout of newer Cargo versions.
+		let exe_path = std::env::current_exe().unwrap();
+		let workers_path = exe_path
+			.ancestors()
+			.find(|dir| matches!(dir.file_name().and_then(|name| name.to_str()), Some("deps" | "build")))
+			.and_then(Path::parent)
+			.unwrap_or_else(|| exe_path.parent().and_then(Path::parent).unwrap_or(&exe_path))
+			.to_path_buf();
 		let mut prepare_worker_path = workers_path.clone();
 		prepare_worker_path.push(PREPARE_BINARY_NAME);
 		let mut execute_worker_path = workers_path.clone();
