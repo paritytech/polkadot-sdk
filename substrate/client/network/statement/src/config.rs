@@ -79,6 +79,13 @@ pub const AFFINITY_UPDATES_BURST: NonZeroU32 =
 	NonZeroU32::new(AFFINITY_UPDATES_PER_SECOND.get() * STATEMENTS_BURST_COEFFICIENT)
 		.expect("non-zero rate times non-zero coefficient; qed");
 
+/// Maximum announce requests per minute from one peer before rate limiting kicks in.
+pub const ANNOUNCE_REQUESTS_PER_MINUTE: NonZeroU32 = NonZeroU32::new(6).expect("6 is non-zero");
+
+/// Maximum short hashes per second that this node announces to one peer.
+pub const ANNOUNCED_HASHES_PER_SECOND: NonZeroU32 =
+	NonZeroU32::new(50_000).expect("50_000 is non-zero");
+
 /// Default and lowest accepted false-positive rate for an affinity bloom filter built from a
 /// local topic list. Lower rates inflate the filter's size and hash count toward the wire limits
 /// peers enforce at decode, with no practical gain in routing precision.
