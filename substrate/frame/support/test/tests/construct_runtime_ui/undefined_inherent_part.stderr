@@ -11,23 +11,20 @@ error: `Pallet` does not have #[pallet::inherent] defined, perhaps you should re
 ...  |
 72 | | }
    | |_- in this macro invocation
-   |
-   = note: this error originates in the macro `pallet::__substrate_inherent_check::is_inherent_part_defined` which comes from the expansion of the macro `construct_runtime` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0599]: no function or associated item named `create_inherent` found for struct `pallet::Pallet<T>` in the current scope
+error[E0599]: no associated function or constant named `create_inherent` found for struct `pallet::Pallet<T>` in the current scope
   --> tests/construct_runtime_ui/undefined_inherent_part.rs:66:1
    |
 28 |       pub struct Pallet<T>(_);
-   |       -------------------- function or associated item `create_inherent` not found for this struct
+   |       -------------------- associated function or constant `create_inherent` not found for this struct
 ...
-66 |   construct_runtime! {
-   |  _^
+66 | / construct_runtime! {
 67 | |     pub struct Runtime
 68 | |     {
 69 | |         System: frame_system expanded::{}::{Pallet, Call, Storage, Config<T>, Event<T>},
 ...  |
 72 | | }
-   | |_^ function or associated item not found in `pallet::Pallet<Runtime>`
+   | |_^ associated function or constant not found in `pallet::Pallet<Runtime>`
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following traits define an item `create_inherent`, perhaps you need to implement one of them:
@@ -35,33 +32,19 @@ error[E0599]: no function or associated item named `create_inherent` found for s
            candidate #2: `ProvideInherent`
    = note: this error originates in the macro `construct_runtime` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0282]: type annotations needed
+error[E0599]: no associated function or constant named `is_inherent` found for struct `pallet::Pallet<T>` in the current scope
   --> tests/construct_runtime_ui/undefined_inherent_part.rs:66:1
    |
+28 |       pub struct Pallet<T>(_);
+   |       -------------------- associated function or constant `is_inherent` not found for this struct
+...
 66 | / construct_runtime! {
 67 | |     pub struct Runtime
 68 | |     {
 69 | |         System: frame_system expanded::{}::{Pallet, Call, Storage, Config<T>, Event<T>},
 ...  |
 72 | | }
-   | |_^ cannot infer type
-   |
-   = note: this error originates in the macro `construct_runtime` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0599]: no function or associated item named `is_inherent` found for struct `pallet::Pallet<T>` in the current scope
-  --> tests/construct_runtime_ui/undefined_inherent_part.rs:66:1
-   |
-28 |       pub struct Pallet<T>(_);
-   |       -------------------- function or associated item `is_inherent` not found for this struct
-...
-66 |   construct_runtime! {
-   |  _^
-67 | |     pub struct Runtime
-68 | |     {
-69 | |         System: frame_system expanded::{}::{Pallet, Call, Storage, Config<T>, Event<T>},
-...  |
-72 | | }
-   | |_^ function or associated item not found in `pallet::Pallet<Runtime>`
+   | |_^ associated function or constant not found in `pallet::Pallet<Runtime>`
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following traits define an item `is_inherent`, perhaps you need to implement one of them:
@@ -69,60 +52,57 @@ error[E0599]: no function or associated item named `is_inherent` found for struc
            candidate #2: `ProvideInherent`
    = note: this error originates in the macro `construct_runtime` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0599]: no function or associated item named `check_inherent` found for struct `pallet::Pallet<T>` in the current scope
+error[E0599]: no associated function or constant named `check_inherent` found for struct `pallet::Pallet<T>` in the current scope
   --> tests/construct_runtime_ui/undefined_inherent_part.rs:66:1
    |
 28 |       pub struct Pallet<T>(_);
-   |       -------------------- function or associated item `check_inherent` not found for this struct
+   |       -------------------- associated function or constant `check_inherent` not found for this struct
 ...
-66 |   construct_runtime! {
-   |  _^
+66 | / construct_runtime! {
 67 | |     pub struct Runtime
 68 | |     {
 69 | |         System: frame_system expanded::{}::{Pallet, Call, Storage, Config<T>, Event<T>},
 ...  |
 72 | | }
-   | |_^ function or associated item not found in `pallet::Pallet<Runtime>`
+   | |_^ associated function or constant not found in `pallet::Pallet<Runtime>`
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following trait defines an item `check_inherent`, perhaps you need to implement it:
            candidate #1: `ProvideInherent`
    = note: this error originates in the macro `construct_runtime` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0599]: no associated item named `INHERENT_IDENTIFIER` found for struct `pallet::Pallet<T>` in the current scope
+error[E0599]: no associated function or constant named `INHERENT_IDENTIFIER` found for struct `pallet::Pallet<T>` in the current scope
   --> tests/construct_runtime_ui/undefined_inherent_part.rs:66:1
    |
 28 |       pub struct Pallet<T>(_);
-   |       -------------------- associated item `INHERENT_IDENTIFIER` not found for this struct
+   |       -------------------- associated function or constant `INHERENT_IDENTIFIER` not found for this struct
 ...
-66 |   construct_runtime! {
-   |  _^
+66 | / construct_runtime! {
 67 | |     pub struct Runtime
 68 | |     {
 69 | |         System: frame_system expanded::{}::{Pallet, Call, Storage, Config<T>, Event<T>},
 ...  |
 72 | | }
-   | |_^ associated item not found in `pallet::Pallet<Runtime>`
+   | |_^ associated function or constant not found in `pallet::Pallet<Runtime>`
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following trait defines an item `INHERENT_IDENTIFIER`, perhaps you need to implement it:
            candidate #1: `ProvideInherent`
    = note: this error originates in the macro `construct_runtime` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0599]: no function or associated item named `is_inherent_required` found for struct `pallet::Pallet<T>` in the current scope
+error[E0599]: no associated function or constant named `is_inherent_required` found for struct `pallet::Pallet<T>` in the current scope
   --> tests/construct_runtime_ui/undefined_inherent_part.rs:66:1
    |
 28 |       pub struct Pallet<T>(_);
-   |       -------------------- function or associated item `is_inherent_required` not found for this struct
+   |       -------------------- associated function or constant `is_inherent_required` not found for this struct
 ...
-66 |   construct_runtime! {
-   |  _^
+66 | / construct_runtime! {
 67 | |     pub struct Runtime
 68 | |     {
 69 | |         System: frame_system expanded::{}::{Pallet, Call, Storage, Config<T>, Event<T>},
 ...  |
 72 | | }
-   | |_^ function or associated item not found in `pallet::Pallet<Runtime>`
+   | |_^ associated function or constant not found in `pallet::Pallet<Runtime>`
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following trait defines an item `is_inherent_required`, perhaps you need to implement it:

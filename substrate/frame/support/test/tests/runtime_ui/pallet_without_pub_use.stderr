@@ -11,7 +11,7 @@ help: consider importing this module instead
 30 + crate::my_pallet::pallet::pallet_definition_exported_by_frame_macro_if_not_found_add_pub_use_pallet_glob as _
    |
 
-error[E0433]: failed to resolve: could not find `tt_default_parts_v2` in `my_pallet`
+error[E0433]: cannot find `tt_default_parts_v2` in `my_pallet`
   --> tests/runtime_ui/pallet_without_pub_use.rs:30:1
    |
 30 | #[frame_support::runtime]

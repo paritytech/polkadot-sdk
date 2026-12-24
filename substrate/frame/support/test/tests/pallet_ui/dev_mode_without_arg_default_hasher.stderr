@@ -8,4 +8,9 @@ error[E0432]: unresolved import `pallet`
   --> tests/pallet_ui/dev_mode_without_arg_default_hasher.rs:20:9
    |
 20 | pub use pallet::*;
-   |         ^^^^^^ help: a similar path exists: `test_pallet::pallet`
+   |         ^^^^^^
+   |
+help: a similar path exists
+   |
+20 | pub use test_pallet::pallet::*;
+   |         +++++++++++++
