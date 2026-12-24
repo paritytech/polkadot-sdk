@@ -103,12 +103,16 @@ fn no_skip_type_params() {
 	#[stored(no_skip_type_params)]
 	pub struct NoSkip<T>(T);
 
+	// The `TypeId` of `u8` differs between compiler versions, so it is not hard-coded.
+	let u8_type_id = format!("{:?}", scale_info::meta_type::<u8>());
 	assert_eq!(
 		format!("{:?}", NoSkip::<u8>::type_info()),
-		"Type { \
-		path: Path { segments: [\"stored\", \"NoSkip\"] }, \
-		type_params: [TypeParameter { name: \"T\", ty: Some(TypeId(0x0596b48cc04376e64d5c788c2aa46bdb)) }], \
-		type_def: Composite(TypeDefComposite { fields: [Field { name: None, ty: TypeId(0x0596b48cc04376e64d5c788c2aa46bdb), type_name: Some(\"T\"), docs: [] }] }), \
-		docs: [] }"
+		format!(
+			"Type {{ \
+			path: Path {{ segments: [\"stored\", \"NoSkip\"] }}, \
+			type_params: [TypeParameter {{ name: \"T\", ty: Some({u8_type_id}) }}], \
+			type_def: Composite(TypeDefComposite {{ fields: [Field {{ name: None, ty: {u8_type_id}, type_name: Some(\"T\"), docs: [] }}] }}), \
+			docs: [] }}"
+		)
 	);
 }
