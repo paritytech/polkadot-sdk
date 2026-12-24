@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797907653222,
+  "lastUpdate": 1798126432226,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "58e88cf5ed5f6ad0cb7b7e247bf283a0b454db0d",
-          "message": "Remove deprecated BlockAnnounceValidator type alias (#12501)\n\n## Summary\nRemoves the deprecated `BlockAnnounceValidator` type alias from\n`cumulus-client-network`. Use `RequireSecondedInBlockAnnounce` directly.\nPart of #11561\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-07-07T11:08:38Z",
-          "tree_id": "366ad5e7f87d15c53ce7dc6ac8dbd264d099d29c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/58e88cf5ed5f6ad0cb7b7e247bf283a0b454db0d"
-        },
-        "date": 1783429234925,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.674757686200003,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.14105528583333335,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12969409673333332,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "zoheb_391@hotmail.com",
+            "name": "Zoheb Salam",
+            "username": "zoheb391"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e7a14dc004d2ad9e4be2faea85d134503c3b04cf",
+          "message": "Remove pallet::getter usage from pallet-session historical (#14404)\n\n# Description\n\nRemoves the `#[pallet::getter(fn historical_root)]` attribute from the\n`HistoricalSessions` storage item in `pallet-session`'s `historical`\nmodule and replaces it with an explicit public function on `Pallet<T>`.\n\nAdvances #223\n\n## Integration\n\nNo action needed. `historical_root()` keeps its name, generic parameter\nand return type, so existing callers such as\n`pallet_session::historical::Pallet::<T>::historical_root(index)`\ncompile unchanged. Storage is not touched.\n\n## Review Notes\n\nThe new function mirrors the signature the getter macro generated,\nincluding the `KArg: EncodeLike<SessionIndex>` generic on the map key,\nso calls with explicit type arguments keep working:\n\n```rust\npub fn historical_root<KArg: EncodeLike<SessionIndex>>(\n\tsession: KArg,\n) -> Option<(T::Hash, ValidatorCount)> {\n\tHistoricalSessions::<T>::get(session)\n}\n```\n\nThe existing tests in `historical/mod.rs` already call\n`Historical::historical_root(..)` and pass unchanged (`cargo test -p\npallet-session --features historical`).\n\n# Checklist\n\n* [x] My PR includes a detailed description as outlined in the\n\"Description\" and its two subsections above.\n* [x] My PR follows the [labeling requirements](\n\nhttps://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md#Process\n) of this project (at minimum one label for `T` required)\n* [x] I have made corresponding changes to the documentation (if\napplicable)\n* [x] I have added tests that prove my fix is effective or that my\nfeature works (if applicable)\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-24T14:01:07Z",
+          "tree_id": "c73ce96d05cf14d6d686d5d02b3b223fedb29c05",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/e7a14dc004d2ad9e4be2faea85d134503c3b04cf"
+        },
+        "date": 1798126393445,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.13121447716666665,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 10.9106366032,
             "unit": "seconds"
           }
         ]
