@@ -1,0 +1,11 @@
+title: 'pallet-membership: check in `try_state` that `Members` is sorted'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `try_state` now fails when `Members` is not sorted. The pallet looks members up with
+    `binary_search`, so unsorted storage, for example from a faulty migration, breaks
+    membership checks. Equal neighbours are allowed because `reset_members` does not remove
+    duplicates.
+crates:
+- name: pallet-membership
+  bump: patch
