@@ -1,0 +1,11 @@
+title: 'ranked-collective: report broken IdToIndex/IndexToId pair in try_state instead of panicking'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `try_state_index` unwrapped the `IndexToId` lookup whose absence the check exists to
+    detect, so a broken `IdToIndex`/`IndexToId` pair panicked the try-state hook instead of
+    being reported. It now returns a `TryRuntimeError` naming the broken pair. No behavior
+    change outside try-state error reporting.
+crates:
+- name: pallet-ranked-collective
+  bump: patch
