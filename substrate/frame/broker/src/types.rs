@@ -23,7 +23,7 @@ use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::traits::fungible::Inspect;
 use frame_system::Config as SConfig;
 use scale_info::TypeInfo;
-use sp_arithmetic::Perbill;
+use sp_arithmetic::{traits::Zero, Perbill};
 use sp_core::ConstU32;
 use sp_runtime::BoundedVec;
 
@@ -290,7 +290,7 @@ where
 {
 	/// Check the config for basic validity constraints.
 	pub(crate) fn validate(&self) -> Result<(), ()> {
-		if self.leadin_length.is_zero() || self.region_length == 0 {
+		if self.leadin_length.is_zero() || self.region_length.is_zero() {
 			return Err(());
 		}
 
