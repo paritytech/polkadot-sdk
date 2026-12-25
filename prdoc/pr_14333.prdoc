@@ -1,0 +1,10 @@
+title: 'pallet-alliance: clear RetiringMembers when kicking a member'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `kick_member` now removes the member's `RetiringMembers` entry. Before, kicking a member who had
+    already given retirement notice left the entry behind, so `RetiringMembers` no longer matched
+    `Members<Retiring>` and the pallet's `try_state` failed.
+crates:
+- name: pallet-alliance
+  bump: patch
