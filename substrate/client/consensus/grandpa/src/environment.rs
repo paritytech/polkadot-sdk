@@ -608,6 +608,20 @@ where
 	) -> Result<Vec<Block::Hash>, GrandpaError> {
 		ancestry(&self.client, base, block)
 	}
+
+	fn block_number(&self, hash: Block::Hash) -> Option<NumberFor<Block>> {
+		block_number(&self.client, hash)
+	}
+}
+
+pub(crate) fn block_number<Block: BlockT, Client>(
+	client: &Arc<Client>,
+	hash: Block::Hash,
+) -> Option<NumberFor<Block>>
+where
+	Client: HeaderMetadata<Block, Error = sp_blockchain::Error>,
+{
+	client.header_metadata(hash).ok().map(|header| header.number)
 }
 
 pub(crate) fn ancestry<Block: BlockT, Client>(
