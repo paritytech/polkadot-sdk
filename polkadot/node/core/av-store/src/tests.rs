@@ -1364,3 +1364,358 @@ fn query_chunk_size_works() {
 		virtual_overseer
 	});
 }
+
+/// Upper bound for how long an access that is expected to be blocked is waited for.
+const RACE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// A flag that other threads can wait for.
+#[derive(Default)]
+struct Latch(std::sync::Mutex<bool>, std::sync::Condvar);
+
+impl Latch {
+	fn open(&self) {
+		*self.0.lock().unwrap() = true;
+		self.1.notify_all();
+	}
+
+	fn is_open(&self) -> bool {
+		*self.0.lock().unwrap()
+	}
+
+	/// Block the thread until the latch is open or `timeout` has passed.
+	fn wait(&self, timeout: Duration) {
+		let _ = self
+			.1
+			.wait_timeout_while(self.0.lock().unwrap(), timeout, |open| !*open)
+			.unwrap();
+	}
+
+	/// Wait until the latch is open without blocking the thread, which also runs the subsystem.
+	async fn opened(&self) {
+		let poll = async {
+			while !self.is_open() {
+				Delay::new(Duration::from_millis(5)).await
+			}
+		};
+		poll.timeout(Duration::from_secs(10)).await.expect("latch is never opened");
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DbAccess {
+	/// The pruning keys have been read.
+	ReadPruningKeys,
+	/// The metadata of a candidate has been read.
+	ReadMeta,
+	/// A transaction has been committed.
+	Write,
+}
+
+/// A database calling `hook` after each [`DbAccess`], which can block to force an interleaving of
+/// the pruning thread and the main loop. The first argument is `true` on the pruning thread.
+struct HookedDb<F> {
+	inner: Arc<dyn Database>,
+	main_thread: std::thread::ThreadId,
+	hook: F,
+}
+
+impl<F: Fn(bool, DbAccess) + Send + Sync + 'static> HookedDb<F> {
+	/// Has to be called on the thread that runs the subsystem.
+	fn new(inner: Arc<dyn Database>, hook: F) -> Arc<dyn Database> {
+		Arc::new(Self { inner, main_thread: std::thread::current().id(), hook })
+	}
+
+	fn accessed(&self, access: DbAccess) {
+		(self.hook)(std::thread::current().id() != self.main_thread, access)
+	}
+}
+
+impl<F: Fn(bool, DbAccess) + Send + Sync + 'static> util::database::KeyValueDB for HookedDb<F> {
+	fn get(&self, col: u32, key: &[u8]) -> io::Result<Option<util::database::DBValue>> {
+		let value = self.inner.get(col, key);
+		if col == columns::META && key.starts_with(META_PREFIX) {
+			self.accessed(DbAccess::ReadMeta);
+		}
+		value
+	}
+
+	fn get_by_prefix(
+		&self,
+		col: u32,
+		prefix: &[u8],
+	) -> io::Result<Option<util::database::DBValue>> {
+		self.inner.get_by_prefix(col, prefix)
+	}
+
+	fn write(&self, transaction: DBTransaction) -> io::Result<()> {
+		let result = self.inner.write(transaction);
+		self.accessed(DbAccess::Write);
+		result
+	}
+
+	fn iter<'a>(
+		&'a self,
+		col: u32,
+	) -> Box<dyn Iterator<Item = io::Result<util::database::DBKeyValue>> + 'a> {
+		self.inner.iter(col)
+	}
+
+	fn iter_with_prefix<'a>(
+		&'a self,
+		col: u32,
+		prefix: &'a [u8],
+	) -> Box<dyn Iterator<Item = io::Result<util::database::DBKeyValue>> + 'a> {
+		// Like the production databases, iterate over a snapshot.
+		let entries: Vec<_> = self.inner.iter_with_prefix(col, prefix).collect();
+		if prefix.starts_with(PRUNE_BY_TIME_PREFIX) {
+			self.accessed(DbAccess::ReadPruningKeys);
+		}
+		Box::new(entries.into_iter())
+	}
+}
+
+impl<F: Fn(bool, DbAccess) + Send + Sync + 'static> Database for HookedDb<F> {
+	fn is_indexed_column(&self, col: u32) -> bool {
+		self.inner.is_indexed_column(col)
+	}
+}
+
+const RACE_VALIDATORS: u32 = 10;
+
+fn race_chunk() -> ErasureChunk {
+	ErasureChunk {
+		chunk: vec![1, 2, 3],
+		index: ChunkIndex(5),
+		proof: Proof::try_from(vec![vec![3, 4, 5]]).unwrap(),
+	}
+}
+
+/// Note `candidate` as backed and let its retention period pass.
+fn back_and_expire(store: &Arc<dyn Database>, state: &TestState, candidate: &CandidateReceipt) {
+	with_tx(store, |tx| {
+		note_block_backed(
+			store,
+			tx,
+			&TEST_CONFIG,
+			&state.pruning_config,
+			state.clock.duration_since_epoch(),
+			RACE_VALIDATORS as usize,
+			candidate.clone(),
+		)
+		.unwrap()
+	});
+	state.clock.advance(state.pruning_config.keep_unavailable_for);
+}
+
+/// Wait until pruning has removed everything that is stored for the candidate.
+async fn assert_fully_pruned(store: &Arc<dyn Database>, candidate_hash: CandidateHash) {
+	let no_meta = async {
+		while store.iter(columns::META).next().is_some() {
+			Delay::new(Duration::from_millis(10)).await
+		}
+	};
+	no_meta
+		.timeout(Duration::from_secs(5))
+		.await
+		.expect("the metadata of an expired candidate is never pruned");
+
+	assert!(load_available_data(store, &TEST_CONFIG, &candidate_hash).unwrap().is_none());
+	for i in 0..RACE_VALIDATORS {
+		let chunk = load_chunk(store, &TEST_CONFIG, &candidate_hash, ValidatorIndex(i)).unwrap();
+		assert!(chunk.is_none(), "chunk {i} of an expired candidate is never pruned");
+	}
+}
+
+/// Prune the candidate after the main loop has read its metadata to handle the message returned by
+/// `message`, but before the main loop has committed the update.
+fn prune_during_update(
+	message: impl FnOnce(&TestState, CandidateHash) -> AvailabilityStoreMessage,
+) {
+	let store = test_store();
+	let state = TestState::default();
+	let candidate = TestCandidateBuilder::default().build();
+	let candidate_hash = candidate.hash();
+	back_and_expire(&store, &state, &candidate);
+
+	let pruning_started = Arc::new(Latch::default());
+	let update_started = Latch::default();
+	let pruned = Latch::default();
+	let hooked = HookedDb::new(store.clone(), {
+		let pruning_started = pruning_started.clone();
+		move |is_pruning, access| match (is_pruning, access) {
+			(true, DbAccess::ReadPruningKeys) => {
+				pruning_started.open();
+				update_started.wait(Duration::from_secs(10));
+			},
+			(true, DbAccess::Write) => pruned.open(),
+			(false, DbAccess::ReadMeta) => {
+				update_started.open();
+				pruned.wait(RACE_TIMEOUT);
+			},
+			_ => {},
+		}
+	});
+
+	test_harness(state.clone(), hooked, |mut virtual_overseer| async move {
+		pruning_started.opened().await;
+		let msg = message(&state, candidate_hash);
+		virtual_overseer.send(FromOrchestra::Communication { msg }).await;
+
+		assert_fully_pruned(&store, candidate_hash).await;
+		virtual_overseer
+	});
+}
+
+#[test]
+fn pruning_while_storing_chunk_leaves_nothing_behind() {
+	prune_during_update(|_, candidate_hash| AvailabilityStoreMessage::StoreChunk {
+		candidate_hash,
+		validator_index: ValidatorIndex(2),
+		chunk: race_chunk(),
+		tx: oneshot::channel().0,
+	});
+}
+
+#[test]
+fn pruning_while_storing_available_data_leaves_nothing_behind() {
+	prune_during_update(|state, candidate_hash| {
+		let available_data = AvailableData {
+			pov: Arc::new(PoV { block_data: BlockData(vec![4, 5, 6]) }),
+			validation_data: state.persisted_validation_data.clone(),
+		};
+		let chunks =
+			polkadot_erasure_coding::obtain_chunks_v1(RACE_VALIDATORS as _, &available_data)
+				.unwrap();
+
+		AvailabilityStoreMessage::StoreAvailableData {
+			candidate_hash,
+			n_validators: RACE_VALIDATORS,
+			expected_erasure_root: polkadot_erasure_coding::branches(chunks.as_ref()).root(),
+			available_data,
+			core_index: CoreIndex(1),
+			node_features: NodeFeatures::EMPTY,
+			tx: oneshot::channel().0,
+		}
+	});
+}
+
+// The opposite order: the chunk is stored after pruning has read which chunks it has to delete.
+#[test]
+fn storing_chunk_while_pruning_leaves_nothing_behind() {
+	let store = test_store();
+	let state = TestState::default();
+	let candidate = TestCandidateBuilder::default().build();
+	let candidate_hash = candidate.hash();
+	back_and_expire(&store, &state, &candidate);
+
+	let pruning_started = Arc::new(Latch::default());
+	let chunk_stored = Latch::default();
+	let hooked = HookedDb::new(store.clone(), {
+		let pruning_started = pruning_started.clone();
+		move |is_pruning, access| match (is_pruning, access) {
+			(true, DbAccess::ReadMeta) => {
+				pruning_started.open();
+				chunk_stored.wait(RACE_TIMEOUT);
+			},
+			(false, DbAccess::Write) => chunk_stored.open(),
+			_ => {},
+		}
+	});
+
+	test_harness(state.clone(), hooked, |mut virtual_overseer| async move {
+		pruning_started.opened().await;
+		let msg = AvailabilityStoreMessage::StoreChunk {
+			candidate_hash,
+			validator_index: ValidatorIndex(2),
+			chunk: race_chunk(),
+			tx: oneshot::channel().0,
+		};
+		virtual_overseer.send(FromOrchestra::Communication { msg }).await;
+
+		assert_fully_pruned(&store, candidate_hash).await;
+		virtual_overseer
+	});
+}
+
+/// Include an expired candidate, for which a chunk is stored, while it is about to be pruned.
+/// `hook` is called with the latches for "pruning started" and "inclusion committed".
+fn include_during_pruning(hook: impl Fn(&Latch, &Latch, bool, DbAccess) + Send + Sync + 'static) {
+	let store = test_store();
+	let state = TestState::default();
+	let candidate = TestCandidateBuilder::default().build();
+	let candidate_hash = candidate.hash();
+	let validator_index = ValidatorIndex(2);
+	back_and_expire(&store, &state, &candidate);
+	with_tx(&store, |tx| {
+		let mut meta = load_meta(&store, &TEST_CONFIG, &candidate_hash).unwrap().unwrap();
+		meta.chunks_stored.set(validator_index.0 as usize, true);
+		write_chunk(tx, &TEST_CONFIG, &candidate_hash, validator_index, &race_chunk());
+		write_meta(tx, &TEST_CONFIG, &candidate_hash, &meta);
+	});
+
+	let pruning_started = Arc::new(Latch::default());
+	let included = Latch::default();
+	let hooked = HookedDb::new(store.clone(), {
+		let pruning_started = pruning_started.clone();
+		move |is_pruning, access| hook(&pruning_started, &included, is_pruning, access)
+	});
+
+	test_harness(state.clone(), hooked, |mut virtual_overseer| async move {
+		pruning_started.opened().await;
+		import_leaf(
+			&mut virtual_overseer,
+			Hash::repeat_byte(2),
+			10,
+			vec![candidate_included(candidate)],
+			vec![Sr25519Keyring::Alice.public().into(); RACE_VALIDATORS as usize],
+		)
+		.await;
+		state.wait_for_pruning().await;
+
+		let meta = load_meta(&store, &TEST_CONFIG, &candidate_hash).unwrap();
+		assert_matches!(meta, Some(CandidateMeta { state: State::Unfinalized(..), .. }));
+		assert_eq!(
+			query_chunk(&mut virtual_overseer, candidate_hash, validator_index).await,
+			Some(race_chunk()),
+		);
+		virtual_overseer
+	});
+}
+
+// The candidate is included after pruning has read the expired keys, but before it has looked at
+// the candidate.
+#[test]
+fn candidate_included_while_pruning_is_kept() {
+	include_during_pruning(|pruning_started, included, is_pruning, access| {
+		match (is_pruning, access) {
+			(true, DbAccess::ReadPruningKeys) => {
+				pruning_started.open();
+				included.wait(Duration::from_secs(10));
+			},
+			(false, DbAccess::Write) => included.open(),
+			_ => {},
+		}
+	});
+}
+
+// Pruning handles the candidate after the main loop has read its metadata to note the inclusion,
+// but before the main loop has committed the inclusion.
+#[test]
+fn pruning_while_including_candidate_keeps_it() {
+	let inclusion_started = Latch::default();
+	let pruned = Latch::default();
+	include_during_pruning(move |pruning_started, _, is_pruning, access| {
+		match (is_pruning, access) {
+			(true, DbAccess::ReadPruningKeys) => {
+				pruning_started.open();
+				inclusion_started.wait(Duration::from_secs(10));
+			},
+			(true, DbAccess::Write) => pruned.open(),
+			(false, DbAccess::ReadMeta) => {
+				inclusion_started.open();
+				pruned.wait(RACE_TIMEOUT);
+			},
+			_ => {},
+		}
+	});
+}
