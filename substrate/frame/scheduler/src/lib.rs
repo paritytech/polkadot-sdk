@@ -1103,6 +1103,8 @@ impl<T: Config> Pallet<T> {
 			Self::deposit_event(Event::Canceled { when, index });
 			Ok(())
 		} else {
+			// `try_mutate` stores the default value for a missing agenda, so remove it again.
+			Self::cleanup_agenda(when);
 			return Err(Error::<T>::NotFound.into());
 		}
 	}
