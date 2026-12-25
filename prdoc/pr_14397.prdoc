@@ -1,0 +1,46 @@
+title: 'parachain-system: add a separate experimental validation macro for spec-msg'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Remove `type ConsumptionRecordSource = ();` from the parachain-system configuration.
+    Runtimes that do not consume speculative messages keep using `register_validate_block!`.
+
+    To consume speculative messages, enable `experimental-spec-msg` on
+    `cumulus-pallet-parachain-system` and use `register_validate_block_with_spec_msg!`
+    with an explicit `ConsumptionRecordSource`. The macro implements
+    `RegisteredConsumptionSource` for the runtime, which a consuming pallet can require in its
+    `Config`. The new macro and the `ProvideConsumptionRecord` and `RegisteredConsumptionSource`
+    traits are experimental and may change without deprecation. Both macros still derive
+    `Provides` from SPMS digests.
+crates:
+- name: cumulus-pallet-parachain-system
+  bump: major
+  validate: false
+- name: cumulus-pallet-parachain-system-proc-macro
+  bump: minor
+- name: cumulus-primitives-spec-messaging
+  bump: minor
+- name: cumulus-pallet-aura-ext
+  bump: patch
+- name: cumulus-pallet-xcmp-queue
+  bump: patch
+- name: asset-hub-rococo-runtime
+  bump: patch
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: bridge-hub-rococo-runtime
+  bump: patch
+- name: bridge-hub-westend-runtime
+  bump: patch
+- name: collectives-westend-runtime
+  bump: patch
+- name: coretime-westend-runtime
+  bump: patch
+- name: glutton-westend-runtime
+  bump: patch
+- name: people-westend-runtime
+  bump: patch
+- name: penpal-runtime
+  bump: patch
+- name: yet-another-parachain-runtime
+  bump: patch

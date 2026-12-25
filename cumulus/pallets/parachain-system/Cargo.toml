@@ -153,3 +153,8 @@ try-runtime = [
 #
 # Note: The parachain collator software is expected to use/include `transaction_index::HostFunctions`.
 transaction-index = []
+
+# Enable the experimental `register_validate_block_with_spec_msg!` macro.
+experimental-spec-msg = [
+	"cumulus-pallet-parachain-system-proc-macro/experimental-spec-msg",
+]
