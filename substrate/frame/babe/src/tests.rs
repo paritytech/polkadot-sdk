@@ -321,6 +321,53 @@ fn can_enact_next_config() {
 }
 
 #[test]
+fn plan_config_change_rejects_invalid_primary_probability() {
+	build_and_execute(1, || {
+		for (c, allowed_slots) in [
+			((1, 1), AllowedSlots::PrimaryAndSecondaryPlainSlots),
+			((2, 1), AllowedSlots::PrimaryAndSecondaryPlainSlots),
+			((u64::MAX, 1), AllowedSlots::PrimarySlots),
+			((1, 0), AllowedSlots::PrimaryAndSecondaryVRFSlots),
+			((0, 0), AllowedSlots::PrimaryAndSecondaryPlainSlots),
+			((0, 4), AllowedSlots::PrimarySlots),
+		] {
+			assert_noop!(
+				Babe::plan_config_change(
+					RuntimeOrigin::root(),
+					NextConfigDescriptor::V1 { c, allowed_slots },
+				),
+				Error::<Test>::InvalidConfiguration,
+			);
+		}
+
+		for (c, allowed_slots) in [
+			((1, 4), AllowedSlots::PrimarySlots),
+			((u64::MAX - 1, u64::MAX), AllowedSlots::PrimarySlots),
+			((0, 4), AllowedSlots::PrimaryAndSecondaryPlainSlots),
+		] {
+			let config = NextConfigDescriptor::V1 { c, allowed_slots };
+			assert_ok!(Babe::plan_config_change(RuntimeOrigin::root(), config.clone()));
+			assert_eq!(PendingEpochConfigChange::<Test>::get(), Some(config));
+		}
+	});
+}
+
+#[test]
+#[should_panic(expected = "invalid BABE epoch configuration")]
+fn genesis_rejects_invalid_epoch_config() {
+	use sp_runtime::BuildStorage;
+
+	let _ = GenesisConfig::<Test> {
+		epoch_config: BabeEpochConfiguration {
+			c: (1, 1),
+			allowed_slots: AllowedSlots::PrimarySlots,
+		},
+		..Default::default()
+	}
+	.build_storage();
+}
+
+#[test]
 fn only_root_can_enact_config_change() {
 	use sp_runtime::DispatchError;
 
