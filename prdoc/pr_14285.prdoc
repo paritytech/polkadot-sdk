@@ -1,0 +1,10 @@
+title: 'collator-protocol: serve collation fetches only to advertised peers'
+doc:
+- audience: Node Dev
+  description: |-
+    A request (`/req_collation`) is served only if we advertised a segment to the requester at that
+    scheduling parent, as honest validators only fetch what they were advertised. Other requesters
+    are dropped unanswered and charged a major reputation cost.
+crates:
+- name: polkadot-collator-protocol
+  bump: patch

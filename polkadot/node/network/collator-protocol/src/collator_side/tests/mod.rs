@@ -691,6 +691,33 @@ fn decode_collation_response_v3(bytes: &[u8]) -> (CandidateReceipt, PoV, HeadDat
 	}
 }
 
+/// Sends a v3 fetch request for `output_head_data_hash` at the test scheduling parent.
+async fn send_v3_request(
+	req_v3_cfg: &mut sc_network::config::RequestResponseConfig,
+	test_state: &TestState,
+	peer: PeerId,
+	output_head_data_hash: Hash,
+) -> oneshot::Receiver<sc_network::config::OutgoingResponse> {
+	let (pending_response, rx) = oneshot::channel();
+	req_v3_cfg
+		.inbound_queue
+		.as_mut()
+		.unwrap()
+		.send(RawIncomingRequest {
+			peer,
+			payload: request_v3::CollationFetchingRequest {
+				scheduling_parent: test_state.scheduling_parent,
+				para_id: test_state.para_id,
+				output_head_data_hash,
+			}
+			.encode(),
+			pending_response,
+		})
+		.await
+		.unwrap();
+	rx
+}
+
 // Test that connecting on v1 results in disconnect.
 #[test]
 fn v1_protocol_rejected() {
@@ -753,9 +780,11 @@ fn v1_protocol_rejected() {
 /// A V4 peer is advertised a segment and fetches a NON-TIP entry by output head
 /// via the v3 request/response protocol. Non-tip entries are unreachable via the
 /// hash-keyed v2 protocol once candidates are built on demand, so this is the
-/// core capability the v3 protocol exists for.
+/// core capability the v3 protocol exists for. The output head is public, so only peers
+/// we advertised to are served, even after disconnecting; anyone else, backing group
+/// members included, is charged and gets no answer.
 #[test]
-fn v3_fetch_by_output_head_is_served() {
+fn v3_fetch_by_output_head_is_served_only_to_advertised_peers() {
 	let test_state = TestState::default();
 	let local_peer_id = test_state.local_peer_id;
 	let collator_pair = test_state.collator_pair.clone();
@@ -823,34 +852,50 @@ fn v3_fetch_by_output_head_is_served() {
 				&mut virtual_overseer,
 				&[peer],
 				test_state.scheduling_parent,
-				expected_output_heads,
+				expected_output_heads.clone(),
 			)
 			.await;
 
 			// Fetch the OLDEST (non-tip) entry of the segment by its output head.
 			let candidate = &distributed_collations[0].candidate;
 			let pov_block = &distributed_collations[0].pov_block;
+			let output_head = candidate.descriptor.para_head();
 
-			let (pending_response, rx) = oneshot::channel();
-			req_v3_cfg
-				.inbound_queue
-				.as_mut()
-				.unwrap()
-				.send(RawIncomingRequest {
-					peer,
-					payload: request_v3::CollationFetchingRequest {
-						scheduling_parent: test_state.scheduling_parent,
-						para_id: test_state.para_id,
-						output_head_data_hash: candidate.descriptor.para_head(),
+			// An unknown peer and a backer we have not advertised to yet are charged and dropped
+			// unanswered.
+			let unadvertised_backer = test_state.current_group_validator_peer_ids()[1];
+			for outsider in [PeerId::random(), unadvertised_backer] {
+				let rx = send_v3_request(&mut req_v3_cfg, &test_state, outsider, output_head).await;
+				assert_matches!(
+					overseer_recv(&mut virtual_overseer).await,
+					AllMessages::NetworkBridgeTx(NetworkBridgeTxMessage::ReportPeer(
+						ReportPeerMessage::Single(reported, rep),
+					)) => {
+						assert_eq!(reported, outsider);
+						assert_eq!(rep, COST_UNADVERTISED_REQUEST.into());
 					}
-					.encode(),
-					pending_response,
-				})
-				.await
-				.unwrap();
+				);
+				rx.await.unwrap_err();
+			}
 
+			// A backer we advertised to is served after its disconnect. Awaiting an advert to
+			// another backer ensures the disconnect is processed before the fetch.
+			disconnect_peer(&mut virtual_overseer, peer).await;
+			send_peer_view_change(
+				&mut virtual_overseer,
+				&unadvertised_backer,
+				vec![test_state.scheduling_parent],
+			)
+			.await;
+			expect_advertise_segment_msg(
+				&mut virtual_overseer,
+				&[unadvertised_backer],
+				test_state.scheduling_parent,
+				expected_output_heads,
+			)
+			.await;
 			assert_matches!(
-					rx.await,
+					send_v3_request(&mut req_v3_cfg, &test_state, peer, output_head).await.await,
 					Ok(full_response) => {
 							let (receipt, pov, parent_head_data) = decode_collation_response_v3(
 									full_response.result.expect("We should have a proper answer").as_ref(),
@@ -868,7 +913,8 @@ fn v3_fetch_by_output_head_is_served() {
 
 /// A v3 fetch request for an output head we never distributed is dropped without
 /// a response (no decline variant by design): the requester observes the request
-/// channel closing, times out, and applies its slash on the requesting side.
+/// channel closing, times out, and applies its slash on the requesting side. A peer we
+/// advertised to is not charged for it.
 #[test]
 fn v3_fetch_unknown_output_head_is_not_answered() {
 	let test_state = TestState::default();
@@ -904,7 +950,7 @@ fn v3_fetch_unknown_output_head_is_not_answered() {
 
 			// Distribute something so the scheduling parent is known and populated —
 			// the request must fail on the unknown output head, not on an unknown SP.
-			let _distributed_collations = distribute_segment(
+			let distributed_collations = distribute_segment(
 				&mut virtual_overseer,
 				test_state.current_group_validator_authority_ids(),
 				&test_state,
@@ -916,26 +962,122 @@ fn v3_fetch_unknown_output_head_is_not_answered() {
 			.await;
 
 			let peer = test_state.current_group_validator_peer_ids()[0];
-			let (pending_response, rx) = oneshot::channel();
-			req_v3_cfg
-				.inbound_queue
-				.as_mut()
-				.unwrap()
-				.send(RawIncomingRequest {
-					peer,
-					payload: request_v3::CollationFetchingRequest {
-						scheduling_parent: test_state.scheduling_parent,
-						para_id: test_state.para_id,
-						output_head_data_hash: Hash::random(),
-					}
-					.encode(),
-					pending_response,
-				})
-				.await
-				.unwrap();
+			let authority = test_state.current_group_validator_authority_ids()[0].clone();
+			connect_peer(&mut virtual_overseer, peer, CollationVersion::V4, Some(authority)).await;
+			send_peer_view_change(&mut virtual_overseer, &peer, vec![test_state.scheduling_parent])
+				.await;
+			let output_heads = distributed_collations
+				.iter()
+				.map(|d| d.candidate.descriptor.para_head())
+				.collect();
+			expect_advertise_segment_msg(
+				&mut virtual_overseer,
+				&[peer],
+				test_state.scheduling_parent,
+				output_heads,
+			)
+			.await;
 
-			// The request is dropped without a response.
-			rx.await.unwrap_err();
+			// The request is dropped without a response or a reputation change.
+			send_v3_request(&mut req_v3_cfg, &test_state, peer, Hash::random())
+				.await
+				.await
+				.unwrap_err();
+			assert!(overseer_recv_with_timeout(&mut virtual_overseer, Duration::from_millis(100))
+				.await
+				.is_none());
+
+			TestHarness { virtual_overseer, req_v2_cfg, req_v3_cfg }
+		},
+	);
+}
+
+/// The same output head distributed on two cores at one scheduling parent is stored once,
+/// under the first core, but advertised to both groups. A backer of the second core
+/// fetching it was advertised to, so it is served and not charged.
+#[test]
+fn v3_fetch_of_head_shared_by_two_cores_is_served() {
+	let mut test_state = TestState::default();
+	let para_id = test_state.para_id;
+	test_state.claim_queue.insert(CoreIndex(1), [para_id].into_iter().collect());
+	let local_peer_id = test_state.local_peer_id;
+	let collator_pair = test_state.collator_pair.clone();
+
+	test_harness(
+		local_peer_id,
+		collator_pair,
+		ReputationAggregator::new(|_| true),
+		|test_harness| async move {
+			let mut virtual_overseer = test_harness.virtual_overseer;
+			let req_v2_cfg = test_harness.req_v2_cfg;
+			let mut req_v3_cfg = test_harness.req_v3_cfg;
+
+			overseer_send(&mut virtual_overseer, CollatorProtocolMessage::ConnectToBackingGroups)
+				.await;
+			overseer_send(&mut virtual_overseer, CollatorProtocolMessage::CollateOn(para_id)).await;
+
+			let mut all_validators = test_state.validator_authority_ids_for_core(CoreIndex(0));
+			all_validators.extend(test_state.validator_authority_ids_for_core(CoreIndex(1)));
+			update_view(
+				Some(all_validators.clone()),
+				&test_state,
+				&mut virtual_overseer,
+				vec![(test_state.scheduling_parent, 10)],
+				1,
+			)
+			.await;
+
+			let distributed = distribute_segment(
+				&mut virtual_overseer,
+				all_validators.clone(),
+				&test_state,
+				test_state.scheduling_parent,
+				test_state.scheduling_parent,
+				CoreIndex(0),
+				1,
+			)
+			.await;
+			let candidate = distributed[0].candidate.clone();
+			let pov_block = distributed[0].pov_block.clone();
+			let output_head = candidate.descriptor.para_head();
+			let scheduling_session = candidate.descriptor().scheduling_session().unwrap();
+			distribute_segment_with_receipts(
+				&mut virtual_overseer,
+				all_validators,
+				vec![(candidate.clone(), pov_block.clone(), Hash::zero())],
+				test_state.scheduling_parent,
+				CoreIndex(1),
+				CandidateDescriptorVersion::V3,
+				para_id,
+				scheduling_session,
+			)
+			.await;
+
+			// A backer of core 1 only, so it gets core 1's segment.
+			let idx = test_state.validator_indices_for_core(CoreIndex(1))[0].0 as usize;
+			let peer = test_state.validator_peer_id[idx];
+			let authority = test_state.session_info.discovery_keys[idx].clone();
+			connect_peer(&mut virtual_overseer, peer, CollationVersion::V4, Some(authority)).await;
+			send_peer_view_change(&mut virtual_overseer, &peer, vec![test_state.scheduling_parent])
+				.await;
+			expect_advertise_segment_msg(
+				&mut virtual_overseer,
+				&[peer],
+				test_state.scheduling_parent,
+				vec![output_head],
+			)
+			.await;
+
+			assert_matches!(
+				send_v3_request(&mut req_v3_cfg, &test_state, peer, output_head).await.await,
+				Ok(full_response) => {
+					let (receipt, pov, _) = decode_collation_response_v3(
+						full_response.result.expect("We should have a proper answer").as_ref(),
+					);
+					assert_eq!(receipt, candidate);
+					assert_eq!(pov, pov_block);
+				}
+			);
 
 			TestHarness { virtual_overseer, req_v2_cfg, req_v3_cfg }
 		},

@@ -82,6 +82,8 @@ const COST_INVALID_REQUEST: Rep = Rep::CostMajor("Peer sent unparsable request")
 const COST_UNEXPECTED_MESSAGE: Rep = Rep::CostMinor("An unexpected message");
 const COST_APPARENT_FLOOD: Rep =
 	Rep::CostMinor("Message received when previous one was still being processed");
+const COST_UNADVERTISED_REQUEST: Rep =
+	Rep::CostMajor("Requested a collation without being advertised to");
 
 /// Time after starting an upload to a validator we will start another one to the next validator,
 /// even if the upload was not finished yet.
@@ -269,6 +271,8 @@ struct PerSchedulingParent {
 	session_index: SessionIndex,
 	/// Current segment per core, used for validator advertisements.
 	segments: HashMap<CoreIndex, StoredSegment>,
+	/// Peers advertised any core's segment here (heads repeat across cores); only they may fetch.
+	advertised_peer_ids: HashSet<PeerId>,
 }
 
 impl PerSchedulingParent {
@@ -308,6 +312,7 @@ impl PerSchedulingParent {
 			block_number,
 			session_index,
 			segments,
+			advertised_peer_ids: HashSet::new(),
 		})
 	}
 
@@ -1067,6 +1072,7 @@ async fn advertise_segment<Context>(
 	}
 
 	validator_group.segment_advertised_to_peer(peer_ids, peer);
+	per_scheduling_parent.advertised_peer_ids.insert(*peer);
 	metrics.on_advertisement_made();
 }
 
@@ -1320,6 +1326,24 @@ async fn handle_incoming_request<Context>(
 						return Ok(());
 					},
 				};
+
+			// Request keys are public; honest validators only fetch what we advertised to them.
+			if !per_scheduling_parent.advertised_peer_ids.contains(&peer_id) {
+				gum::debug!(
+					target: LOG_TARGET,
+					?peer_id,
+					%scheduling_parent,
+					"Dropping collation request from a peer we did not advertise to",
+				);
+				modify_reputation(
+					&mut state.reputation,
+					ctx.sender(),
+					peer_id,
+					COST_UNADVERTISED_REQUEST,
+				)
+				.await;
+				return Ok(());
+			}
 
 			let collation_with_core = per_scheduling_parent.collation_for_request_mut(&req);
 			let (receipt, pov, parent_head_data) =
