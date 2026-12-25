@@ -270,6 +270,21 @@ impl Subscription {
 		self.0.closed().await
 	}
 
+	/// Whether the subscription is closed.
+	pub fn is_closed(&self) -> bool {
+		self.0.is_closed()
+	}
+
+	/// Completes when at most `max_queued` messages wait to be sent on the connection, or when
+	/// the subscription is closed.
+	pub async fn queued_at_most(&self, max_queued: usize) {
+		// jsonrpsee does not notify when its queue drains.
+		const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(25);
+		while self.0.max_capacity() - self.0.capacity() > max_queued && !self.0.is_closed() {
+			tokio::time::sleep(POLL_INTERVAL).await;
+		}
+	}
+
 	/// Convert a result to a subscription message.
 	fn to_sub_message(&self, result: &impl Serialize) -> SubscriptionMessage {
 		SubscriptionMessage::new(self.0.method_name(), self.0.subscription_id(), result)
