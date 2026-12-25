@@ -57,7 +57,13 @@ pub trait Key {
 	type Value;
 
 	/// An opaque representation of `Self::Value`.
-	type WrappedValue: Into<Self::Value>;
+	type WrappedValue;
+
+	/// Unwrap the opaque representation.
+	///
+	/// This is not an `Into` bound since the compiler rejects an `Into` or `From` implementation
+	/// for a `Self::Value` that is written as an associated type, like most `AccountId` aliases.
+	fn unwrap_value(wrapped: Self::WrappedValue) -> Self::Value;
 }
 
 /// The aggregated key-value type of a dynamic parameter store.

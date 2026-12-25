@@ -368,6 +368,10 @@ impl ToTokens for DynamicPalletParamAttr {
 					impl #scrate::traits::dynamic_params::Key for #key_names {
 						type Value = #value_types;
 						type WrappedValue = #key_values;
+
+						fn unwrap_value(wrapped: Self::WrappedValue) -> Self::Value {
+							wrapped.0
+						}
 					}
 
 					impl From<#key_names> for #key_ident {
@@ -422,12 +426,6 @@ impl ToTokens for DynamicPalletParamAttr {
 								#value_ident::#key_names(value) => Ok(#key_values(value)),
 								_ => Err(()),
 							}
-						}
-					}
-
-					impl From<#key_values> for #value_types {
-						fn from(value: #key_values) -> Self {
-							value.0
 						}
 					}
 				)*

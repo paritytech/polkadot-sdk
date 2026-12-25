@@ -1,0 +1,21 @@
+title: 'dynamic_params: support AccountId and Option<AccountId> parameters'
+doc:
+- audience: Runtime Dev
+  description: |-
+    A `dynamic_params` parameter can now have the type `AccountId` or `Option<AccountId>` when
+    `AccountId` is the usual runtime alias over the signature type. This used to fail to compile
+    with a conflicting `From` implementation. Runtimes that only use the macros need no changes.
+
+    Manual implementations of `frame_support::traits::dynamic_params::Key` have to add the new
+    method `unwrap_value`, which turns `WrappedValue` into `Value`. `WrappedValue` no longer has to
+    implement `Into<Value>`.
+
+    The generated `<Parameter>Value` types no longer convert into the value with `into()`. Read
+    their public field instead, for example `wrapped.0`.
+crates:
+- name: frame-support
+  bump: major
+- name: frame-support-procedural
+  bump: major
+- name: pallet-parameters
+  bump: patch
