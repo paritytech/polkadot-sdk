@@ -1,0 +1,14 @@
+title: Benchmark `decode_extrinsic` only over lengths where the batch of remarks stays dense
+doc:
+- audience: Runtime Dev
+  description: |-
+    The `decode_extrinsic` benchmark of `frame_system_extensions` now runs over lengths up to 10,000 bytes instead of 100,000.
+
+    The benchmark batches as many empty remarks as fit `DEFAULT_MAX_CALL_SIZE`. With a large `RuntimeCall`, as on bridge-hub-westend, that limit was reached within the old range, so the measured time stopped following the length and the linear fit produced a constant term of more than a millisecond, booked for every extrinsic, together with a slope below the worst case per byte.
+
+    Runtimes whose `decode_extrinsic` weight has a constant term far above its minimum execution time should benchmark `frame_system_extensions` again. The weights of bridge-hub-westend are refreshed.
+crates:
+- name: frame-system-benchmarking
+  bump: patch
+- name: bridge-hub-westend-runtime
+  bump: patch
