@@ -189,6 +189,61 @@ fn construct_extrinsic_with_nonce(
 	)
 }
 
+/// Returns the extrinsics of a block with a `proxy.proxy` call nested `depth` times.
+///
+/// Alice and Bob add each other as proxy, then Alice sends the nested call, alternating the real
+/// account between Bob and Alice.
+fn nested_proxy_calls(depth: u32, genesis_hash: H256) -> Vec<sp_runtime::OpaqueExtrinsic> {
+	use Sr25519Keyring::{Alice, Bob};
+
+	let add_proxy = |delegate: Sr25519Keyring| {
+		RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+			delegate: delegate.to_account_id().into(),
+			proxy_type: asset_hub_westend_runtime::ProxyType::Any,
+			delay: 0,
+		})
+	};
+
+	let mut call = RuntimeCall::System(frame_system::Call::remark_with_event { remark: vec![1] });
+	for level in (0..depth).rev() {
+		let real = if level % 2 == 0 { Bob } else { Alice };
+		call = RuntimeCall::Proxy(pallet_proxy::Call::proxy {
+			real: real.to_account_id().into(),
+			force_proxy_type: None,
+			call: Box::new(call),
+		});
+	}
+
+	// Signing reads the genesis hash from the state.
+	sp_io::TestExternalities::default().execute_with(|| {
+		frame_system::BlockHash::<Runtime>::insert(0, genesis_hash);
+
+		[
+			construct_extrinsic_with_nonce(Alice, add_proxy(Bob), 0),
+			construct_extrinsic_with_nonce(Bob, add_proxy(Alice), 0),
+			construct_extrinsic_with_nonce(Alice, call, 1),
+		]
+		.iter()
+		.map(|extrinsic| {
+			sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(&extrinsic.encode())
+				.expect("Valid extrinsic")
+		})
+		.collect()
+	})
+}
+
+#[test]
+fn block_building_limits_leave_enough_stack_for_validate_block() {
+	sp_tracing::try_init_simple();
+
+	cumulus_test_block_building_limits::assert_stack_margin::<asset_hub_westend_runtime::RuntimeApi>(
+		asset_hub_westend_runtime::WASM_BINARY.expect("WASM binary is built"),
+		sp_genesis_builder::DEV_RUNTIME_PRESET,
+		1000,
+		nested_proxy_calls,
+	);
+}
+
 #[test]
 fn test_buy_and_refund_weight_in_native() {
 	ExtBuilder::<Runtime>::default()

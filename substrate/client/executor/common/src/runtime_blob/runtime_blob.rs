@@ -22,6 +22,14 @@ use wasm_instrument::parity_wasm::elements::{
 	deserialize_buffer, serialize, ExportEntry, External, Internal, MemorySection, MemoryType,
 	Module, Section,
 };
+use wasmparser::{BinaryReader, Name, NameSectionReader};
+
+/// Name under which [`RuntimeBlob::inject_stack_depth_metering`] exports the stack pointer.
+pub const STACK_POINTER_EXPORT: &str = "__sc_executor_stack_pointer";
+
+/// Name under which [`RuntimeBlob::inject_stack_depth_metering`] exports the counter of the
+/// stack depth metering.
+pub const STACK_HEIGHT_EXPORT: &str = "__sc_executor_stack_height";
 
 /// A program blob containing a Substrate runtime.
 #[derive(Clone)]
@@ -77,15 +85,47 @@ impl RuntimeBlob {
 	/// The stack cost of a function is computed based on how much locals there are and the maximum
 	/// depth of the wasm operand stack.
 	///
+	/// To support [`StackLimits`](crate::wasm_runtime::StackLimits), it exports the counter as
+	/// [`STACK_HEIGHT_EXPORT`] and the stack pointer as [`STACK_POINTER_EXPORT`]. The stack
+	/// pointer is the global that the name section names `__stack_pointer`. Without such a global,
+	/// the stack pointer is not exported.
+	///
 	/// Only valid for WASM programs; will return an error if the blob is a PolkaVM program.
-	pub fn inject_stack_depth_metering(self, stack_depth_limit: u32) -> Result<Self, WasmError> {
-		let injected_module =
+	pub fn inject_stack_depth_metering(
+		mut self,
+		stack_depth_limit: u32,
+	) -> Result<Self, WasmError> {
+		if let Some(index) = self.find_global_index_in_name_section("__stack_pointer") {
+			push_export(
+				self.as_webassembly_blob_mut()?,
+				ExportEntry::new(STACK_POINTER_EXPORT.into(), Internal::Global(index)),
+			);
+		}
+
+		let global_count =
+			|module: &Module| module.global_section().map_or(0, |globals| globals.entries().len());
+		let index = global_count(self.as_webassembly_blob()?);
+
+		let mut module =
 			wasm_instrument::inject_stack_limiter(self.into_webassembly_blob()?, stack_depth_limit)
 				.map_err(|e| {
 					WasmError::Other(format!("cannot inject the stack limiter: {:?}", e))
 				})?;
 
-		Ok(Self(BlobKind::WebAssembly(injected_module)))
+		// The metering appends its counter as the last entry of the global section. Its code refers
+		// to the counter by the position of that entry, ignoring imported globals, so the counter
+		// is exported under the same index.
+		if global_count(&module) != index + 1 {
+			return Err(WasmError::Other(
+				"the stack limiter did not append its counter to the global section".into(),
+			));
+		}
+		push_export(
+			&mut module,
+			ExportEntry::new(STACK_HEIGHT_EXPORT.into(), Internal::Global(index as u32)),
+		);
+
+		Ok(Self(BlobKind::WebAssembly(module)))
 	}
 
 	/// Converts a WASM memory import into a memory section and exports it.
@@ -122,18 +162,7 @@ impl RuntimeBlob {
 				))
 				})?;
 
-			if raw_module.export_section_mut().is_none() {
-				// A module without an export section is somewhat unrealistic, but let's do this
-				// just in case to cover all of our bases.
-				raw_module
-					.insert_section(Section::Export(Default::default()))
-					.expect("an export section can be always inserted if it doesn't exist; qed");
-			}
-			raw_module
-				.export_section_mut()
-				.expect("export section already existed or we just added it above, so it always exists; qed")
-				.entries_mut()
-				.push(ExportEntry::new(memory_name, Internal::Memory(0)));
+			push_export(raw_module, ExportEntry::new(memory_name, Internal::Memory(0)));
 
 			break;
 		}
@@ -192,6 +221,19 @@ impl RuntimeBlob {
 		Ok(())
 	}
 
+	/// Returns the index of the global that the name section names `name`.
+	fn find_global_index_in_name_section(&self, name: &str) -> Option<u32> {
+		let names = self.custom_section_contents("name")?;
+		NameSectionReader::new(BinaryReader::new(names, 0))
+			.into_iter()
+			.find_map(|subsection| {
+				let Name::Global(globals) = subsection.ok()? else { return None };
+				globals.into_iter().find_map(|global| {
+					global.ok().filter(|global| global.name == name).map(|global| global.index)
+				})
+			})
+	}
+
 	/// Scans the wasm blob for the first section with the name that matches the given. Returns the
 	/// contents of the custom section if found or `None` otherwise.
 	///
@@ -248,4 +290,22 @@ impl RuntimeBlob {
 			BlobKind::PolkaVM((ref blob, _)) => Some(blob),
 		}
 	}
+}
+
+/// Adds `export` to the export section of `module`.
+fn push_export(module: &mut Module, export: ExportEntry) {
+	if module.export_section_mut().is_none() {
+		// A module without an export section is somewhat unrealistic, but let's do this
+		// just in case to cover all of our bases.
+		module
+			.insert_section(Section::Export(Default::default()))
+			.expect("an export section can be always inserted if it doesn't exist; qed");
+	}
+	module
+		.export_section_mut()
+		.expect(
+			"export section already existed or we just added it above, so it always exists; qed",
+		)
+		.entries_mut()
+		.push(export);
 }
