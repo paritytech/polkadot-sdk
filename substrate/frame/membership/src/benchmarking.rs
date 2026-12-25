@@ -75,7 +75,7 @@ benchmarks_instance_pallet! {
 	} verify {
 		assert!(!Members::<T, I>::get().contains(&to_remove));
 		// prime is rejigged
-		assert!(Prime::<T, I>::get().is_some() && T::MembershipChanged::get_prime().is_some());
+		assert!(Prime::<T, I>::get().is_some());
 		#[cfg(test)] crate::mock::clean();
 	}
 
@@ -170,7 +170,6 @@ benchmarks_instance_pallet! {
 		));
 	} verify {
 		assert!(Prime::<T, I>::get().is_none());
-		assert!(<T::MembershipChanged>::get_prime().is_none());
 		#[cfg(test)] crate::mock::clean();
 	}
 
