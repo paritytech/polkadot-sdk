@@ -968,10 +968,15 @@ fn process_revenue_ignores_revenue_for_known_timeslice() {
 		);
 
 		// `until` of 10 maps to timeslice 10 / 2 - 1 = 4.
+		mint_to_pot(10);
 		RevenueInbox::<Test>::put(OnDemandRevenueRecord { until: 10, amount: 10 });
-		assert!(Broker::process_revenue());
+		let (when, amount) = Broker::take_revenue_report().expect("revenue record is in the inbox");
+		Broker::process_revenue_amount(when, amount);
 
 		System::assert_last_event(Event::HistoryIgnored { when: 4, revenue: 10 }.into());
+		// Nothing is paid out: the pot and revenue are unchanged.
+		assert_eq!(pot(), 10);
+		assert_eq!(revenue(), 0);
 		// The existing record is left untouched.
 		assert_eq!(
 			InstaPoolHistory::<Test>::get(4),
@@ -998,7 +1003,8 @@ fn process_revenue_drops_zero_revenue() {
 		);
 
 		RevenueInbox::<Test>::put(OnDemandRevenueRecord { until: 10, amount: 0 });
-		assert!(Broker::process_revenue());
+		let (when, amount) = Broker::take_revenue_report().expect("revenue record is in the inbox");
+		Broker::process_revenue_amount(when, amount);
 
 		System::assert_last_event(Event::HistoryDropped { when: 4, revenue: 0 }.into());
 		assert_eq!(InstaPoolHistory::<Test>::get(4), None);
@@ -1020,7 +1026,8 @@ fn process_revenue_drops_when_only_system_contributed() {
 		mint_to_pot(10);
 
 		RevenueInbox::<Test>::put(OnDemandRevenueRecord { until: 10, amount: 10 });
-		assert!(Broker::process_revenue());
+		let (when, amount) = Broker::take_revenue_report().expect("revenue record is in the inbox");
+		Broker::process_revenue_amount(when, amount);
 
 		// Everything went to the system payout, so nothing is left for private claims.
 		System::assert_last_event(Event::HistoryDropped { when: 4, revenue: 0 }.into());
