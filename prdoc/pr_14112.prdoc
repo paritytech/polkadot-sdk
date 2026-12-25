@@ -1,0 +1,15 @@
+title: 'pallet-scheduler: drop noted preimage when scheduling fails'
+doc:
+- audience: Runtime User
+  description: |-
+    Fix a state-bloat leak in `pallet-scheduler`: `StorePreimage::bound` notes a preimage for
+    oversized calls before the scheduler runs its fallible checks. When `do_schedule` or
+    `do_schedule_named` failed afterwards (target block in the past, duplicate task name or a
+    full agenda), the noted preimage was never dropped, leaving an unowned, system-requested
+    preimage in storage. Both functions now drop the bounded call's preimage on every failure
+    path, mirroring the cleanup already done on cancellation. No storage migration is needed;
+    preimages already leaked by this bug are system-requested and ownerless, so they can only
+    be removed by the manager origin (root/governance) via `unrequest_preimage`.
+crates:
+- name: pallet-scheduler
+  bump: patch
