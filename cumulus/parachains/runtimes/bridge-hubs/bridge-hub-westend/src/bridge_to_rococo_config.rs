@@ -18,7 +18,7 @@
 
 use crate::{
 	bridge_common_config::BridgeRelayersInstance, weights, xcm_config::UniversalLocation,
-	AccountId, Balance, Balances, BridgeRococoMessages, PolkadotXcm, Runtime, RuntimeEvent,
+	AccountId, Balances, BridgeRococoMessages, PolkadotXcm, Runtime, RuntimeEvent,
 	RuntimeHoldReason, XcmOverBridgeHubRococo, XcmRouter, XcmpQueue,
 };
 use bp_messages::{
@@ -31,7 +31,7 @@ use pallet_xcm_bridge_hub::{BridgeId, XcmAsPlainPayload};
 
 use frame_support::{
 	parameter_types,
-	traits::{ConstU32, PalletInfoAccess},
+	traits::{ConstU128, ConstU32, PalletInfoAccess},
 };
 use frame_system::{EnsureNever, EnsureRoot};
 use pallet_bridge_messages::LaneIdOf;
@@ -40,7 +40,6 @@ use pallet_bridge_relayers::extension::{
 };
 use parachains_common::xcm_config::{AllSiblingSystemParachains, RelayOrOtherSystemParachains};
 use polkadot_parachain_primitives::primitives::Sibling;
-use testnet_parachains_constants::westend::currency::UNITS as WND;
 use xcm::{
 	latest::{prelude::*, ROCOCO_GENESIS_HASH},
 	prelude::{InteriorLocation, NetworkId},
@@ -75,7 +74,6 @@ parameter_types! {
 		]
 	);
 
-	pub storage BridgeDeposit: Balance = 10 * WND;
 	pub storage DeliveryRewardInBalance: u64 = 1_000_000;
 }
 
@@ -178,7 +176,9 @@ impl pallet_xcm_bridge_hub::Config<XcmOverBridgeHubRococoInstance> for Runtime {
 	type BridgeOriginAccountIdConverter =
 		(ParentIsPreset<AccountId>, SiblingParachainConvertsVia<Sibling, AccountId>);
 
-	type BridgeDeposit = BridgeDeposit;
+	// We do not allow creating bridges here (see `T::OpenBridgeOrigin` above), so there is no need
+	// to set a deposit.
+	type BridgeDeposit = ConstU128<0>;
 	type Currency = Balances;
 	type RuntimeHoldReason = RuntimeHoldReason;
 	// Do not require deposit from system parachains or relay chain
@@ -277,6 +277,7 @@ where
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::Balance;
 	use bridge_runtime_common::{
 		assert_complete_bridge_types,
 		integrity::{
@@ -284,6 +285,7 @@ mod tests {
 			AssertChainConstants, AssertCompleteBridgeConstants,
 		},
 	};
+	use testnet_parachains_constants::westend::currency::UNITS as WND;
 
 	/// Every additional message in the message delivery transaction boosts its priority.
 	/// So the priority of transaction with `N+1` messages is larger than priority of

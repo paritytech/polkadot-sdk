@@ -24,12 +24,11 @@ use bridge_hub_common::DenyExportMessageFrom;
 use frame_support::{
 	parameter_types,
 	traits::{
-		fungible::HoldConsideration, tokens::imbalance::ResolveTo, ConstU32, ConstU8, Equals,
-		Everything, EverythingBut, LinearStoragePrice, Nothing,
+		fungible::HoldConsideration, tokens::imbalance::ResolveTo, ConstU32, ConstU8, Contains,
+		Equals, Everything, EverythingBut, LinearStoragePrice, Nothing,
 	},
 };
 use frame_system::EnsureRoot;
-use pallet_collator_selection::StakingPotAccountId;
 use pallet_xcm::{AuthorizedAliasers, XcmPassthrough};
 use parachains_common::xcm_config::{
 	AllSiblingSystemParachains, ConcreteAssetFromSystem, ParentRelayOrSiblingParachains,
@@ -40,6 +39,7 @@ use polkadot_runtime_common::xcm_sender::ExponentialPrice;
 use testnet_parachains_constants::westend::{
 	locations::AssetHubLocation, snowbridge::EthereumNetwork,
 };
+use westend_runtime_constants::system_parachain::ASSET_HUB_ID;
 use xcm::latest::{prelude::*, WESTEND_GENESIS_HASH};
 use xcm_builder::{
 	AccountId32Aliases, AliasChildLocation, AllowExplicitUnpaidExecutionFrom,
@@ -89,6 +89,14 @@ pub type LocationToAccountId = (
 	// Different global consensus locations sovereign accounts.
 	ExternalConsensusLocationsConverterFor<UniversalLocation, AccountId>,
 );
+
+/// `Contains` implementation for the Asset Hub location pluralities (e.g. the `StakingAdmin`).
+pub struct AssetHubPlurality;
+impl Contains<Location> for AssetHubPlurality {
+	fn contains(loc: &Location) -> bool {
+		matches!(loc.unpack(), (1, [Parachain(ASSET_HUB_ID), Plurality { .. }]))
+	}
+}
 
 /// Means for transacting the native currency on this chain.
 pub type FungibleTransactor = FungibleAdapter<
@@ -151,13 +159,15 @@ pub type Barrier = TrailingSetTopicAsId<
 					// If the message is one that immediately attempts to pay for execution, then
 					// allow it.
 					AllowTopLevelPaidExecutionFrom<Everything>,
-					// Parent and sibling system parachains get free execution.
+					// Parent, sibling system parachains and Asset Hub pluralities (i.e. governance
+					// bodies) get free execution.
 					AllowExplicitUnpaidExecutionFrom<
 						(
 							IsParentsOnly<ConstU8<1>>,
 							RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
 							Equals<SnowbridgeFrontendLocation>,
 							Equals<GovernanceLocation>,
+							AssetHubPlurality,
 						),
 						CheapTrustedAliasers,
 					>,
@@ -219,15 +229,13 @@ impl xcm_executor::Config for XcmConfig {
 		RuntimeCall,
 		MaxInstructions,
 	>;
-	// TODO: once DAP allocates collator budgets, redirect XCM execution fees to the accumulation
-	// account instead of StakingPot (use crate::DealWithFeesAccumulate as the OnUnbalanced
-	// handler).
+	// XCM execution fees go to the DAP, via the accumulation account.
 	type Trader = UsingComponents<
 		WeightToFee,
 		WestendLocation,
 		AccountId,
 		Balances,
-		ResolveTo<StakingPotAccountId<Runtime>, Balances>,
+		ResolveTo<AccumulateAccount, Balances>,
 	>;
 	type ResponseHandler = PolkadotXcm;
 	type AssetTrap = PolkadotXcm;

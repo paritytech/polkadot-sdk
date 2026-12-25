@@ -191,6 +191,7 @@ parameter_types! {
 				frame_support::dispatch::DispatchClass::Normal,
 				|m| { *m = polkadot_runtime_common::NORMAL_DISPATCH_RATIO * *m },
 			)
+			.max_header_size(100 * 1024)
 			.build();
 }
 
@@ -462,7 +463,7 @@ parameter_types! {
 	pub const OperationalFeeMultiplier: u8 = 5;
 	/// Percentage of fees that go to the accumulation account.
 	/// The remainder goes to block author. Tips always go 100% to author.
-	pub const AccumulateForwardFeePercent: Percent = Percent::from_percent(100);
+	pub const AccumulateForwardFeePercent: Percent = Percent::from_percent(80);
 }
 
 /// Fee handler that splits fees between the accumulation account and block author.
@@ -662,8 +663,8 @@ impl ah_client::Config for Runtime {
 	type PointsPerBlock = ConstU32<20>;
 	type MaxOffenceBatchSize = ConstU32<50>;
 	type Fallback = ();
-	type MaximumValidatorsWithPoints = ConstU32<{ MaxActiveValidators::get() * 4 }>;
-	type MaxSessionReportRetries = ConstU32<5>;
+	type MaximumValidatorsWithPoints = ConstU32<{ MaxActiveValidators::get() * 2 }>;
+	type MaxSessionReportRetries = ConstU32<64>;
 }
 
 parameter_types! {
@@ -962,7 +963,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				RuntimeCall::Session(..) |
 				RuntimeCall::Grandpa(..) |
 				RuntimeCall::Utility(..) |
-				RuntimeCall::Identity(..) |
+				// Specifically omitting the entire Identity pallet, which lives on People
 				RuntimeCall::Vesting(pallet_vesting::Call::vest{..}) |
 				RuntimeCall::Vesting(pallet_vesting::Call::vest_other{..}) |
 				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`
@@ -970,10 +971,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				// Specifically omitting Sudo pallet
 				RuntimeCall::Proxy(..) |
 				RuntimeCall::Multisig(..) |
-				RuntimeCall::Registrar(paras_registrar::Call::register{..}) |
-				RuntimeCall::Registrar(paras_registrar::Call::deregister{..}) |
-				// Specifically omitting Registrar `swap`
-				RuntimeCall::Registrar(paras_registrar::Call::reserve{..}) |
+				// Specifically omitting the entire Registrar pallet
 				RuntimeCall::Crowdloan(..) |
 				RuntimeCall::Slots(..) |
 				RuntimeCall::Auctions(..) // Specifically omitting the entire XCM Pallet
@@ -997,7 +995,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility(..)
 			),
 			ProxyType::CancelProxy => {
-				matches!(c, RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }))
+				matches!(
+					c,
+					RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement { .. }) |
+						RuntimeCall::Utility { .. } |
+						RuntimeCall::Multisig { .. }
+				)
 			},
 			ProxyType::Auction => matches!(
 				c,
@@ -1022,6 +1025,16 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
+			// `NonTransfer` omits the `Registrar` calls that `Auction` and `ParaRegistration`
+			// admit, the `Sudo` calls that `SudoBalances` admits and the `Identity` calls that
+			// `IdentityJudgement` admits.
+			(
+				ProxyType::NonTransfer,
+				ProxyType::Auction |
+				ProxyType::ParaRegistration |
+				ProxyType::SudoBalances |
+				ProxyType::IdentityJudgement,
+			) => false,
 			(ProxyType::NonTransfer, _) => true,
 			_ => false,
 		}
@@ -1149,7 +1162,12 @@ parameter_types! {
 impl parachains_hrmp::Config for Runtime {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
-	type ChannelManager = EnsureRoot<AccountId>;
+	type ChannelManager = frame_support::traits::EitherOfDiverse<
+		EnsureRoot<AccountId>,
+		pallet_xcm::EnsureXcm<
+			pallet_xcm::IsVoiceOfBody<xcm_config::AssetHub, xcm_config::GeneralAdminBodyId>,
+		>,
+	>;
 	type Currency = Balances;
 	type DepositProvider = Hrmp;
 	type DefaultChannelSizeAndCapacityWithSystem = ActiveConfigHrmpChannelSizeAndCapacityRatio<
@@ -1179,7 +1197,7 @@ impl parachains_scheduler::Config for Runtime {}
 parameter_types! {
 	pub const BrokerId: u32 = BROKER_ID;
 	pub const BrokerPalletId: PalletId = PalletId(*b"py/broke");
-	pub MaxXcmTransactWeight: Weight = Weight::from_parts(200_000_000, 20_000);
+	pub MaxXcmTransactWeight: Weight = Weight::from_parts(250_000_000, 20 * 1024);
 }
 
 pub struct BrokerPot;
@@ -1403,7 +1421,7 @@ impl pallet_migrations::Config for Runtime {
 	type CursorMaxLen = ConstU32<65_536>;
 	type IdentifierMaxLen = ConstU32<256>;
 	type MigrationStatusHandler = ();
-	type FailedMigrationHandler = frame_support::migrations::FreezeChainOnFailedMigration;
+	type FailedMigrationHandler = frame_support::migrations::ForceUnstuckOnFailedMigration;
 	type MaxServiceWeight = MbmServiceWeight;
 	type WeightInfo = weights::pallet_migrations::WeightInfo<Runtime>;
 }

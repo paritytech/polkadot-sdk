@@ -64,6 +64,11 @@ pub fn genesis() -> Storage {
 						.expect("the trap location converts to an account; qed"),
 					westend_runtime::ExistentialDeposit::get(),
 				)))
+				// The accumulation account receives fees, which can be below the ED.
+				.chain(std::iter::once((
+					westend_runtime::AccumulateForward::accumulation_account(),
+					westend_runtime::ExistentialDeposit::get(),
+				)))
 				.collect(),
 			..Default::default()
 		},

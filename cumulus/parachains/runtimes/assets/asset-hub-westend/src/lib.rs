@@ -39,7 +39,7 @@ pub mod staking;
 
 pub use pgas_migration::CreatePGASAsset;
 
-use governance::{pallet_custom_origins, GeneralAdmin, StakingAdmin};
+use governance::{pallet_custom_origins, GeneralAdmin, StakingAdmin, Treasurer};
 
 extern crate alloc;
 
@@ -105,8 +105,8 @@ use testnet_parachains_constants::westend::{
 };
 use westend_runtime_constants::time::DAYS as RC_DAYS;
 use xcm_config::{
-	ForeignAssetsConvertedConcreteId, LocationToAccountId, PoolAssetsConvertedConcreteId,
-	PoolAssetsPalletLocation, TrustBackedAssetsConvertedConcreteId,
+	DapStagingAccount, ForeignAssetsConvertedConcreteId, LocationToAccountId,
+	PoolAssetsConvertedConcreteId, PoolAssetsPalletLocation, TrustBackedAssetsConvertedConcreteId,
 	TrustBackedAssetsPalletLocation, WestendLocation, XcmConfig, XcmOriginToTransactDispatchOrigin,
 };
 
@@ -156,7 +156,11 @@ const UNINCLUDED_SEGMENT_CAPACITY: u32 = (3 + RELAY_PARENT_OFFSET) * BLOCK_PROCE
 /// Relay chain slot duration, in milliseconds.
 const RELAY_CHAIN_SLOT_DURATION_MILLIS: u32 = 6000;
 
+/// 32 bytes per authority in a header must fit the relay chain's `max_head_data_size`.
+const MAX_AURA_AUTHORITIES: u32 = 600;
+
 impl_opaque_keys! {
+	#[derive(MaxEncodedLen)]
 	pub struct SessionKeys {
 		pub aura: Aura,
 		pub authority_discovery: AuthorityDiscovery,
@@ -194,6 +198,7 @@ parameter_types! {
 		.modify_max_length_for_class(DispatchClass::Normal, |m| {
 			*m = NORMAL_DISPATCH_RATIO * *m
 		})
+		.max_header_size(100 * 1024)
 		.build();
 	pub RuntimeBlockWeights: BlockWeights = BlockWeights::builder()
 		.base_block(BlockExecutionWeight::get())
@@ -233,7 +238,7 @@ impl frame_system::Config for Runtime {
 	type ExtensionsWeightInfo = weights::frame_system_extensions::WeightInfo<Runtime>;
 	type SS58Prefix = SS58Prefix;
 	type OnSetCode = cumulus_pallet_parachain_system::ParachainSetCode<Self>;
-	type MaxConsumers = frame_support::traits::ConstU32<16>;
+	type MaxConsumers = frame_support::traits::ConstU32<64>;
 	type MultiBlockMigrator = MultiBlockMigrations;
 	type SingleBlockMigrations = Migrations;
 	type OnNewAccount = pallet_revive::AutoMapper<Runtime>;
@@ -373,6 +378,9 @@ parameter_types! {
 	pub LpFee: Permill = Permill::from_rational(3u32, 1_000u32); // 0.3%
 	pub MaxSwapFee: Permill = Permill::from_percent(2);
 	pub const LiquidityWithdrawalFee: Permill = Permill::from_percent(0);
+	// Storage deposit for pool setup within asset conversion pallet
+	// and pool's lp token creation within assets pallet.
+	pub const PoolSetupFee: Balance = deposit(1, 4) + AssetDeposit::get();
 }
 
 ord_parameter_types! {
@@ -393,10 +401,10 @@ impl pallet_assets::Config<PoolAssetsInstance> for Runtime {
 		AsEnsureOriginWithArg<EnsureSignedBy<AssetConversionOrigin, sp_runtime::AccountId32>>;
 	type ForceOrigin = AssetsForceOrigin;
 	type AssetDeposit = ConstU128<0>;
-	type AssetAccountDeposit = ConstU128<0>;
+	type AssetAccountDeposit = AssetAccountDeposit;
 	type MetadataDepositBase = ConstU128<0>;
 	type MetadataDepositPerByte = ConstU128<0>;
-	type ApprovalDeposit = ConstU128<0>;
+	type ApprovalDeposit = ExistentialDeposit;
 	type StringLimit = ConstU32<50>;
 	type Holder = ();
 	type Freezer = PoolAssetsFreezer;
@@ -513,9 +521,9 @@ impl pallet_asset_conversion::Config for Runtime {
 	>;
 	type PoolAssetId = u32;
 	type PoolAssets = PoolAssets;
-	type PoolSetupFee = ConstU128<0>; // Asset class deposit fees are sufficient to prevent spam
+	type PoolSetupFee = PoolSetupFee;
 	type PoolSetupFeeAsset = WestendLocation;
-	type PoolSetupFeeTarget = ResolveAssetTo<AssetConversionOrigin, Self::Assets>;
+	type PoolSetupFeeTarget = ResolveAssetTo<DapStagingAccount, Self::Assets>;
 	type LiquidityWithdrawalFee = LiquidityWithdrawalFee;
 	type LPFee = LpFee;
 	type AdminOrigin = AssetsForceOrigin;
@@ -854,40 +862,36 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::OldIdentityJudgement |
 			ProxyType::OldAuction |
 			ProxyType::OldParaRegistration => false,
-			// NOTE: This is a deny-list, so it fails open: a pallet added to the runtime is
-			// reachable by a `NonTransfer` proxy unless it is listed here. Every call family that
-			// can move the delegator's funds or assets must therefore be denied explicitly.
-			ProxyType::NonTransfer => !matches!(
+			// An allow list: a pallet added to the runtime is not reachable until it is listed
+			// here.
+			ProxyType::NonTransfer => matches!(
 				c,
-				RuntimeCall::Balances { .. } |
-					RuntimeCall::Assets { .. } |
-					// The other `pallet-assets` instances transfer value just like `Assets` does.
-					RuntimeCall::ForeignAssets { .. } |
-					RuntimeCall::PoolAssets { .. } |
-					RuntimeCall::NftFractionalization { .. } |
-					RuntimeCall::Nfts { .. } |
-					RuntimeCall::Uniques { .. } |
-					RuntimeCall::Scheduler(..) |
-					RuntimeCall::Treasury(..) |
-					// Swaps and liquidity provision move the caller's assets.
-					RuntimeCall::AssetConversion(..) |
-					// Minting and redeeming swap the caller's stablecoins.
-					RuntimeCall::Psm(..) |
-					// `transfer_assets`, `teleport_assets` and friends move assets to another
-					// chain, and `send`/`execute` can express the same thing as raw XCM.
-					RuntimeCall::PolkadotXcm(..) |
-					// Contract calls and instantiations carry a `value` to transfer.
-					RuntimeCall::Revive(..) |
-					// We allow calling `vest` and merging vesting schedules, but obviously not
-					// vested transfers.
-					RuntimeCall::Vesting(pallet_vesting::Call::vested_transfer { .. }) |
-					// Transferring an index repatriates its reserved deposit to the new owner.
-					// Claiming, freeing and freezing an index are still allowed.
-					RuntimeCall::Indices(pallet_indices::Call::transfer { .. }) |
-					RuntimeCall::Indices(pallet_indices::Call::force_transfer { .. }) |
-					RuntimeCall::ConvictionVoting(..) |
-					RuntimeCall::Referenda(..) |
-					RuntimeCall::Whitelist(..)
+				RuntimeCall::System(..) |
+				RuntimeCall::Scheduler(..) |
+				RuntimeCall::Timestamp(..) |
+				RuntimeCall::CollatorSelection(..) |
+				RuntimeCall::Indices(pallet_indices::Call::claim { .. }) |
+				RuntimeCall::Indices(pallet_indices::Call::free { .. }) |
+				RuntimeCall::Indices(pallet_indices::Call::freeze { .. }) |
+				// Specifically omitting Indices `transfer`, `force_transfer`
+				// Specifically omitting Balances, the assets, NFT and swap pallets, Psm,
+				// PolkadotXcm, Revive and Recovery
+				RuntimeCall::Staking(..) |
+				RuntimeCall::StakingRcClient(..) |
+				RuntimeCall::Session(..) |
+				RuntimeCall::VoterList(..) |
+				RuntimeCall::NominationPools(..) |
+				RuntimeCall::Treasury(..) |
+				RuntimeCall::MultiAssetBounties(..) |
+				RuntimeCall::ConvictionVoting(..) |
+				RuntimeCall::Referenda(..) |
+				RuntimeCall::Whitelist(..) |
+				RuntimeCall::Vesting(pallet_vesting::Call::vest { .. }) |
+				RuntimeCall::Vesting(pallet_vesting::Call::vest_other { .. }) |
+				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`
+				RuntimeCall::Utility(..) |
+				RuntimeCall::Proxy(..) |
+				RuntimeCall::Multisig(..)
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -895,8 +899,20 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
-			ProxyType::Assets => {
-				matches!(
+			ProxyType::Assets => match c {
+				// Denied: these pay, or lock, the delegator's native balance for the benefit of
+				// another account, through a tip, an item or mint price, or a swap price.
+				RuntimeCall::Nfts(
+					pallet_nfts::Call::pay_tips { .. } |
+					pallet_nfts::Call::buy_item { .. } |
+					pallet_nfts::Call::mint { .. } |
+					pallet_nfts::Call::mint_pre_signed { .. } |
+					pallet_nfts::Call::set_attributes_pre_signed { .. } |
+					pallet_nfts::Call::create_swap { .. } |
+					pallet_nfts::Call::claim_swap { .. },
+				) |
+				RuntimeCall::Uniques(pallet_uniques::Call::buy_item { .. }) => false,
+				_ => matches!(
 					c,
 					RuntimeCall::Assets { .. } |
 						RuntimeCall::Utility { .. } |
@@ -904,7 +920,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 						RuntimeCall::NftFractionalization { .. } |
 						RuntimeCall::Nfts { .. } |
 						RuntimeCall::Uniques { .. }
-				)
+				),
 			},
 			ProxyType::AssetOwner => matches!(
 				c,
@@ -952,8 +968,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Assets(TrustBackedAssetsCall::refund_other { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::force_mint { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::update_mint_settings { .. }) |
-					RuntimeCall::Nfts(pallet_nfts::Call::mint_pre_signed { .. }) |
-					RuntimeCall::Nfts(pallet_nfts::Call::set_attributes_pre_signed { .. }) |
+					// Specifically omitting `mint_pre_signed` and `set_attributes_pre_signed`:
+					// they charge the caller, the delegator, a price or deposits set by the
+					// signer.
 					RuntimeCall::Nfts(pallet_nfts::Call::lock_item_transfer { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::unlock_item_transfer { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::lock_item_properties { .. }) |
@@ -981,6 +998,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				c,
 				RuntimeCall::Treasury(..) |
 					RuntimeCall::Utility(..) |
+					RuntimeCall::MultiAssetBounties(..) |
 					RuntimeCall::ConvictionVoting(..) |
 					RuntimeCall::Referenda(..) |
 					RuntimeCall::Whitelist(..)
@@ -1032,14 +1050,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Assets, ProxyType::AssetOwner) => true,
 			(ProxyType::Assets, ProxyType::AssetManager) => true,
 			(ProxyType::Staking, ProxyType::StakingOperator) => true,
-			// NOTE: `Governance` is deliberately *not* listed here. `NonTransfer` denies the
-			// `Treasury`, `ConvictionVoting`, `Referenda` and `Whitelist` calls that `Governance`
-			// admits, so it is not a superset of it. Claiming otherwise would let a `NonTransfer`
-			// proxy grant itself a `Governance` proxy and widen its own permissions, since
-			// `pallet_proxy` authorizes `add_proxy`/`remove_proxy` through `is_superset`.
+			// Only list proxy types whose calls are all allowed by `NonTransfer`.
 			(
 				ProxyType::NonTransfer,
+				ProxyType::CancelProxy |
 				ProxyType::Collator |
+				ProxyType::Governance |
 				ProxyType::Staking |
 				ProxyType::NominationPools |
 				ProxyType::StakingOperator,
@@ -1168,6 +1184,12 @@ parameter_types! {
 parameter_types! {
 	pub const Period: u32 = 6 * HOURS;
 	pub const Offset: u32 = 0;
+	/// One `NextKeys` entry plus one `KeyOwner` entry per session key.
+	pub SessionKeyDeposit: Balance = deposit(1, SessionKeys::max_encoded_len() as u32)
+		.saturating_add(deposit(
+			<SessionKeys as sp_runtime::traits::OpaqueKeys>::key_ids().len() as u32,
+			<Runtime as pallet_session::Config>::ValidatorId::max_encoded_len() as u32,
+		));
 }
 
 impl pallet_session::Config for Runtime {
@@ -1185,19 +1207,19 @@ impl pallet_session::Config for Runtime {
 	type DisablingStrategy = ();
 	type WeightInfo = weights::pallet_session::WeightInfo<Runtime>;
 	type Currency = Balances;
-	type KeyDeposit = ();
+	type KeyDeposit = SessionKeyDeposit;
 }
 
 impl pallet_aura::Config for Runtime {
 	type AuthorityId = AuraId;
 	type DisabledValidators = ();
-	type MaxAuthorities = ConstU32<100_000>;
+	type MaxAuthorities = ConstU32<MAX_AURA_AUTHORITIES>;
 	type AllowMultipleBlocksPerSlot = ConstBool<true>;
 	type SlotDuration = ConstU64<SLOT_DURATION>;
 }
 
 impl pallet_authority_discovery::Config for Runtime {
-	type MaxAuthorities = ConstU32<1000>;
+	type MaxAuthorities = ConstU32<MAX_AURA_AUTHORITIES>;
 }
 
 parameter_types! {
@@ -1287,9 +1309,9 @@ impl pallet_staking_async_points_converter::Config for Runtime {
 	type ReportOrigin = staking::EnsureReportingSiblings<ValidatorCollatorChains>;
 	type PointsOrigin = CollatorSelectionUpdateOrigin;
 	type RewardPoints = Staking;
-	// A relay chain block earns a fixed number of points. The cap leaves governance room above the
-	// per-unit value that matches it, while an era's total stays far from saturating.
-	type MaxPointsPerService = ConstU32<1_000>;
+	// Room for a chain's blocks to earn as many era points as the relay chain, with an era's total
+	// far below `u32::MAX`.
+	type MaxPointsPerService = ConstU32<10_000>;
 	type MaxBlocksPerEntry = MaxBlocksPerEntry;
 	type WeightInfo = weights::pallet_staking_async_points_converter::WeightInfo<Runtime>;
 }
@@ -1305,7 +1327,7 @@ impl pallet_asset_conversion_tx_payment::Config for Runtime {
 		WestendLocation,
 		NativeAndNonPoolAssets,
 		AssetConversion,
-		ResolveAssetTo<StakingPot, NativeAndNonPoolAssets>,
+		ResolveAssetTo<DapStagingAccount, NativeAndNonPoolAssets>,
 	>;
 	type WeightInfo = weights::pallet_asset_conversion_tx_payment::WeightInfo<Runtime>;
 	#[cfg(feature = "runtime-benchmarks")]
@@ -1427,12 +1449,12 @@ impl pallet_nft_fractionalization::Config for Runtime {
 parameter_types! {
 	pub NftsPalletFeatures: PalletFeatures = PalletFeatures::all_enabled();
 	pub const NftsMaxDeadlineDuration: BlockNumber = 12 * 30 * DAYS;
-	// re-use the Uniques deposits
-	pub const NftsCollectionDeposit: Balance = UniquesCollectionDeposit::get();
-	pub const NftsItemDeposit: Balance = UniquesItemDeposit::get();
-	pub const NftsMetadataDepositBase: Balance = UniquesMetadataDepositBase::get();
-	pub const NftsAttributeDepositBase: Balance = UniquesAttributeDepositBase::get();
-	pub const NftsDepositPerByte: Balance = UniquesDepositPerByte::get();
+	// RFC-45 deposits.
+	pub const NftsCollectionDeposit: Balance = deposit(1, 130);
+	pub const NftsItemDeposit: Balance = deposit(1, 164) / 40;
+	pub const NftsMetadataDepositBase: Balance = deposit(1, 129) / 10;
+	pub const NftsAttributeDepositBase: Balance = deposit(1, 0) / 10;
+	pub const NftsDepositPerByte: Balance = deposit(0, 1);
 }
 
 impl pallet_nfts::Config for Runtime {
@@ -1497,7 +1519,7 @@ parameter_types! {
 	pub const DepositPerChildTrieItem: Balance = deposit(1, 0) / 100;
 	pub const DepositPerByte: Balance = deposit(0, 1);
 	pub CodeHashLockupDepositPercent: Perbill = Perbill::from_percent(30);
-	pub const MaxEthExtrinsicWeight: FixedU128 = FixedU128::from_rational(9, 10);
+	pub const MaxEthExtrinsicWeight: FixedU128 = FixedU128::from_rational(5, 10);
 }
 
 /// The `MaxOutsideFrameLogs` to wire once every eth-rpc serving this chain reads receipt data V2.
@@ -1608,7 +1630,7 @@ impl pallet_migrations::Config for Runtime {
 	type CursorMaxLen = ConstU32<65_536>;
 	type IdentifierMaxLen = ConstU32<256>;
 	type MigrationStatusHandler = ();
-	type FailedMigrationHandler = frame_support::migrations::FreezeChainOnFailedMigration;
+	type FailedMigrationHandler = frame_support::migrations::ForceUnstuckOnFailedMigration;
 	type MaxServiceWeight = MbmServiceWeight;
 	type WeightInfo = weights::pallet_migrations::WeightInfo<Runtime>;
 }
@@ -1618,19 +1640,40 @@ parameter_types! {
 		RuntimeBlockWeights::get().max_block;
 }
 
+/// Used the compare the privilege of an origin inside the scheduler.
+pub struct OriginPrivilegeCmp;
+
+impl frame_support::traits::PrivilegeCmp<OriginCaller> for OriginPrivilegeCmp {
+	fn cmp_privilege(left: &OriginCaller, right: &OriginCaller) -> Option<core::cmp::Ordering> {
+		if left == right {
+			return Some(core::cmp::Ordering::Equal);
+		}
+
+		match (left, right) {
+			// Root is greater than anything.
+			(OriginCaller::system(frame_system::RawOrigin::Root), _) => {
+				Some(core::cmp::Ordering::Greater)
+			},
+			// For every other origin we don't care, as they are not used for `ScheduleOrigin`.
+			_ => None,
+		}
+	}
+}
+
 impl pallet_scheduler::Config for Runtime {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
 	type PalletsOrigin = OriginCaller;
 	type RuntimeCall = RuntimeCall;
 	type MaximumWeight = MaximumSchedulerWeight;
-	type ScheduleOrigin = EnsureRoot<AccountId>;
+	// Also allow Treasurer to schedule recurring payments.
+	type ScheduleOrigin = EitherOf<EnsureRoot<AccountId>, Treasurer>;
 	#[cfg(feature = "runtime-benchmarks")]
 	type MaxScheduledPerBlock = ConstU32<{ 512 * 16 }>; // MaxVotes * TRACKS_DATA length
 	#[cfg(not(feature = "runtime-benchmarks"))]
 	type MaxScheduledPerBlock = ConstU32<50>;
 	type WeightInfo = weights::pallet_scheduler::WeightInfo<Runtime>;
-	type OriginPrivilegeCmp = frame_support::traits::EqualPrivilegeOnly;
+	type OriginPrivilegeCmp = OriginPrivilegeCmp;
 	type Preimages = Preimage;
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 }
@@ -1776,7 +1819,7 @@ impl pallet_psm::Config for Runtime {
 	type AssetId = xcm::v5::Location;
 	type WeightInfo = weights::pallet_psm::WeightInfo<Runtime>;
 	type PalletId = PsmPalletId;
-	type MaxExternals = ConstU32<3>;
+	type MaxExternals = ConstU32<5>;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = PsmBenchmarkHelper;
 }
@@ -2701,6 +2744,11 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 			use cumulus_pallet_session_benchmarking::Pallet as SessionBench;
 			impl cumulus_pallet_session_benchmarking::Config for Runtime {
 				fn generate_session_keys_and_proof(owner: Self::AccountId) -> (Self::Keys, Vec<u8>) {
+					use frame_support::traits::fungible::Mutate;
+					// Mint the key deposit on top of the balance the benchmark already funded.
+					// TODO: Remove after https://github.com/paritytech/polkadot-sdk/issues/13336 is fixed.
+					Balances::mint_into(&owner, SessionKeyDeposit::get())
+						.expect("mint session key deposit");
 					let keys = SessionKeys::generate(&owner.encode(), None);
 					(keys.keys, keys.proof.encode())
 				}
