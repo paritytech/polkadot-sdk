@@ -2478,6 +2478,8 @@ impl pallet_on_demand_para::Config for Runtime {
 	type AdminOrigin = EnsureRoot<AccountId>;
 	type RelayBlockNumberProvider = System;
 	type PoolCapacityProvider = OnDemandPoolCapacity;
+	// The kitchensink runtime is not connected to a real relay chain; accept any para id.
+	type ParaIdFilter = frame_support::traits::Everything;
 	type PricingProvider = pallet_on_demand_para::DefaultPricingProvider;
 	// Orders are dropped instead of being forwarded to a Relay chain.
 	type OrderQueue = ();
