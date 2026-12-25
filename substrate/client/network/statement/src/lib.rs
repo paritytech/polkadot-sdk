@@ -175,8 +175,8 @@ use sp_runtime::{
 	BoundedVec,
 };
 use sp_statement_store::{
-	AdmittedBatch, FilterDecision, Hash, ShortHash, Statement, StatementSource, StatementStore,
-	SubmitResult,
+	AdmittedBatch, FilterDecision, Hash, InvalidReason, ShortHash, Statement, StatementSource,
+	StatementStore, SubmitResult,
 };
 use std::{
 	collections::{hash_map::Entry, HashMap, HashSet, VecDeque},
@@ -2409,8 +2409,8 @@ where
 	///   `rep::ANY_STATEMENT` charge (net zero) — valid but already in the store.
 	/// - `Invalid` → **decrease** by `rep::INVALID_STATEMENT`, a large penalty — the statement
 	///   failed validation.
-	/// - `KnownExpired`, `Rejected`, `InternalError` → no follow-up change, so the peer keeps the
-	///   initial `rep::ANY_STATEMENT` charge.
+	/// - `KnownExpired`, `Invalid(AlreadyExpired)`, `Rejected`, `InternalError` → no follow-up
+	///   change, so the peer keeps the initial `rep::ANY_STATEMENT` charge.
 	fn on_handle_statement_import(&mut self, who: PeerId, import: &SubmitResult) {
 		if dht_enabled() {
 			self.dht.on_statement_imported(who, import);
@@ -2420,6 +2420,8 @@ where
 			SubmitResult::Known => self.network.report_peer(who, rep::ANY_STATEMENT_REFUND),
 			SubmitResult::KnownExpired => {},
 			SubmitResult::Rejected(_) => {},
+			// May have expired in transit, so not proof of a malicious sender.
+			SubmitResult::Invalid(InvalidReason::AlreadyExpired) => {},
 			SubmitResult::Invalid(_) => self.network.report_peer(who, rep::INVALID_STATEMENT),
 			SubmitResult::InternalError(_) => {},
 		}
@@ -4144,6 +4146,22 @@ mod tests {
 		completion.send(result).unwrap();
 		let (hash, result) = handler.pending_statements.next().await.unwrap();
 		handler.on_statement_submit_result(hash, result);
+	}
+
+	#[tokio::test]
+	async fn statement_expired_in_transit_is_not_penalized_as_invalid() {
+		let (mut handler, _statement_store, network, _notification_service, _queue, peer_ids) =
+			build_handler(1);
+		let peer = peer_ids[0];
+
+		handler.on_handle_statement_import(
+			peer,
+			&SubmitResult::Invalid(InvalidReason::AlreadyExpired),
+		);
+		assert!(network.get_reports().is_empty());
+
+		handler.on_handle_statement_import(peer, &SubmitResult::Invalid(InvalidReason::BadProof));
+		assert_eq!(network.get_reports(), vec![(peer, rep::INVALID_STATEMENT)]);
 	}
 
 	#[tokio::test]
