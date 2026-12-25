@@ -25,6 +25,7 @@ use pallet_broker::{
 };
 use pallet_on_demand_para::{PoolCapacityProvider, QueueOnDemandOrders};
 use parachains_common::{AccountId, Balance};
+use polkadot_parachain_primitives::primitives::IsSystem;
 use sp_runtime::traits::MaybeConvert;
 use westend_runtime_constants::system_parachain::coretime;
 use xcm::latest::prelude::*;
@@ -334,12 +335,22 @@ impl pallet_broker::Config for Runtime {
 	type MinimumCreditPurchase = MinimumCreditPurchase;
 }
 
+/// On-demand orders cannot be placed for system parachains: they have reserved cores and never
+/// need on-demand Coretime.
+pub struct NoSystemParaOrders;
+impl frame_support::traits::Contains<TaskId> for NoSystemParaOrders {
+	fn contains(id: &TaskId) -> bool {
+		!polkadot_parachain_primitives::primitives::Id::from(*id).is_system()
+	}
+}
+
 impl pallet_on_demand_para::Config for Runtime {
 	type WeightInfo = weights::pallet_on_demand_para::WeightInfo<Runtime>;
 	type Currency = Balances;
 	type AdminOrigin = EnsureRoot<AccountId>;
 	type RelayBlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type PoolCapacityProvider = BrokerPoolCapacity;
+	type ParaIdFilter = NoSystemParaOrders;
 	type PricingProvider = pallet_on_demand_para::DefaultPricingProvider;
 	type OrderQueue = CoretimeAllocator;
 	type MaxBatchSize = ConstU32<MAX_ORDERS_PER_MESSAGE>;
