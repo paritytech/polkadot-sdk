@@ -1,0 +1,28 @@
+title: "pallet-broker: keep the existential deposit in the pot"
+doc:
+  - audience: Runtime Dev
+    description: |
+      The broker pot is now endowed with the existential deposit at genesis, and everything paid
+      out of it preserves it. Before, the pot only got a provider reference, so paying out the
+      system share of the on-demand revenue could leave less than the existential deposit in it,
+      and the private contributors' share was dusted while still recorded as claimable.
+
+      Runtimes using `pallet-broker` must run the multi-block migration
+      `pallet_broker::migration::v6::LazyMigrateV5ToV6<Runtime>` with `pallet-migrations`. The
+      history is too large to count in one block, so the migration counts the revenue still owed to
+      the private contributors to the Instantaneous Coretime Pool over several blocks, and mints
+      into the pot whatever it lacks of the existential deposit and of that revenue. While it
+      counts, the pallet does not tick and refuses `claim_revenue` and `drop_history` with
+      `PotMigrationInProgress`, so that the revenue owed does not change under it.
+
+      The coretime westend runtime adds `pallet-migrations` for it. Its weights are copied from
+      the people westend runtime until they are benchmarked.
+  - audience: Runtime User
+    description: |
+      Private contributors to the Instantaneous Coretime Pool can claim their share of the
+      on-demand revenue even when it is below the existential deposit.
+crates:
+  - name: pallet-broker
+    bump: major
+  - name: coretime-westend-runtime
+    bump: major
