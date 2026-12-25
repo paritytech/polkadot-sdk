@@ -252,8 +252,7 @@ impl<T: Config> RuntimeParameterStore for Pallet<T> {
 		val.and_then(|v| {
 			let val: <KV as AggregatedKeyValue>::Value = v.try_into_key().ok()?;
 			let val: K::WrappedValue = val.try_into().ok()?;
-			let val = val.into();
-			Some(val)
+			Some(K::unwrap_value(val))
 		})
 	}
 }
