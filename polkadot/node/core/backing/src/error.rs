@@ -68,9 +68,6 @@ pub enum Error {
 	#[error("Fetching Runtime API version failed {0:?}")]
 	FetchRuntimeApiVersion(RuntimeApiError),
 
-	#[error("No validation code {0:?}")]
-	NoValidationCode(ValidationCodeHash),
-
 	#[error("Candidate rejected by prospective parachains subsystem")]
 	RejectedByProspectiveParachains,
 

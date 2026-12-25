@@ -226,6 +226,17 @@ where
 		self.inject(FromOrchestra::Communication { msg });
 	}
 
+	/// Run every subsystem until all are parked, routing whatever they send, without
+	/// advancing simulated time. Afterwards the simulation is quiescent: nothing more
+	/// happens before the next stimulus or clock advance.
+	///
+	/// [`Self::send`] does not get there on its own: it returns once the message is
+	/// delivered, possibly before the subsystem has handled it.
+	pub fn settle(&mut self) {
+		self.executor.poll_until_pending();
+		self.drain();
+	}
+
 	/// Advance simulated time by `dur`. Iteratively resolves wakeups until either the time
 	/// budget is exhausted or no further wakeup falls inside the remaining window.
 	///
