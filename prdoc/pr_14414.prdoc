@@ -1,0 +1,27 @@
+title: 'pallet-on-demand-para: add ParaIdFilter to reject on-demand orders for system paras'
+
+doc:
+  - audience: Runtime Dev
+    description: |-
+      `pallet-on-demand-para` gains a mandatory `Config::ParaIdFilter: Contains<TaskId>` that is
+      checked in `place_order`, resolving the `TODO(ahm-v2)` on the call. The Coretime chain cannot
+      know which paras are registered on the Relay chain, so this is a structural sanity check only:
+      e.g. system parachains have reserved cores and never need on-demand Coretime, so orders for
+      their IDs can be rejected outright. Rejected orders fail with the new `Error::InvalidParaId`.
+
+      Runtimes using the pallet must set the new item; use
+      `frame_support::traits::Everything` to keep accepting all para IDs. Coretime Westend sets a
+      `NoSystemParaOrders` filter that rejects system parachain IDs via
+      `polkadot_parachain_primitives::IsSystem`.
+
+  - audience: Runtime User
+    description: |-
+      On Coretime Westend, `place_order` now rejects on-demand Coretime orders for system
+      parachain IDs (`< 2000`) with `InvalidParaId`, instead of queueing an order that could never
+      be serviced.
+
+crates:
+  - name: pallet-on-demand-para
+    bump: major
+  - name: coretime-westend-runtime
+    bump: minor
