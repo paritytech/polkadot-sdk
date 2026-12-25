@@ -1591,10 +1591,10 @@ where
 		let included_xts = self.txs_included_since_finalized(&view.at).await;
 
 		let view_hash = view.at.hash;
-		let (hashes, xts_filtered): (Vec<_>, Vec<_>) = self
+		let (batch, skipped_count) = self
 			.mempool
 			.with_transactions(|iter| {
-				iter.filter(|(hash, _)| {
+				let mut eligible = iter.filter(|(hash, _)| {
 					match view.imported_status(hash) {
 						ImportedStatus::Banned => {
 							trace!(
@@ -1609,16 +1609,22 @@ where
 						ImportedStatus::NotImported => {},
 					}
 					!included_xts.contains(hash)
-				})
-				.map(|(k, v)| (*k, v.clone()))
-				// todo [#8835]: better approach is needed - maybe time-budget approach?
-				.take(MEMPOOL_TO_VIEW_BATCH_SIZE)
-				.collect::<HashMap<_, _>>()
+				});
+				let batch = eligible
+					.by_ref()
+					.map(|(k, v)| (*k, v.clone()))
+					// todo [#8835]: better approach is needed - maybe time-budget approach?
+					.take(MEMPOOL_TO_VIEW_BATCH_SIZE)
+					.collect::<HashMap<_, _>>();
+				// only walks the rest of the mempool when the batch is full
+				let skipped_count =
+					if batch.len() == MEMPOOL_TO_VIEW_BATCH_SIZE { eligible.count() } else { 0 };
+				(batch, skipped_count)
 			})
-			.await
-			.into_iter()
-			.map(|(tx_hash, tx)| (tx_hash, (tx.source(), tx.tx())))
-			.unzip();
+			.await;
+
+		let (hashes, xts_filtered): (Vec<_>, Vec<_>) =
+			batch.into_iter().map(|(tx_hash, tx)| (tx_hash, (tx.source(), tx.tx()))).unzip();
 
 		let results = view
 			.submit_many(xts_filtered, ValidateTransactionPriority::Maintained)
@@ -1652,12 +1658,15 @@ where
 			target: LOG_TARGET,
 			view_at_hash = ?view.at.hash,
 			submitted_count,
+			skipped_count,
 			mempool_len = self.mempool.len(),
 			"update_view_with_mempool"
 		);
 
-		self.metrics
-			.report(|metrics| metrics.submitted_from_mempool_txs.inc_by(submitted_count as _));
+		self.metrics.report(|metrics| {
+			metrics.submitted_from_mempool_txs.inc_by(submitted_count as _);
+			metrics.skipped_from_mempool_txs.inc_by(skipped_count as _);
+		});
 
 		// if there are no views yet, and a single newly created view is reporting error, just send
 		// out the invalid event, and remove transaction.
