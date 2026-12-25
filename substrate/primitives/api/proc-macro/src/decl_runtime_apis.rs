@@ -371,11 +371,20 @@ impl<'a> ToClientSideDecl<'a> {
 
 		let crate_ = self.crate_;
 
+		// `remove_supported_attributes` only keeps one attribute per name, while a method can be
+		// renamed multiple times.
+		let renamed_attributes = method
+			.attrs
+			.iter()
+			.filter(|a| a.path().is_ident(RENAMED_ATTRIBUTE))
+			.cloned()
+			.collect::<Vec<_>>();
+
 		let found_attributes = remove_supported_attributes(&mut method.attrs);
 
 		// Parse the renamed attributes.
 		let mut renames = Vec::new();
-		for (_, a) in found_attributes.iter().filter(|a| a.0 == &RENAMED_ATTRIBUTE) {
+		for a in &renamed_attributes {
 			match parse_renamed_attribute(a) {
 				Ok((old_name, version)) => {
 					renames.push((version, prefix_function_with_trait(&self.trait_, &old_name)));
@@ -384,7 +393,8 @@ impl<'a> ToClientSideDecl<'a> {
 			}
 		}
 
-		renames.sort_by(|l, r| r.cmp(l));
+		// Ascending, because the first version above the runtime's one determines the name.
+		renames.sort();
 		let (versions, old_names) = renames.into_iter().fold(
 			(Vec::new(), Vec::new()),
 			|(mut versions, mut old_names), (version, old_name)| {
