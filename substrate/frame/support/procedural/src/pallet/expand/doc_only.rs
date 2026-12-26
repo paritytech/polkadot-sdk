@@ -16,13 +16,16 @@
 // limitations under the License.
 
 use proc_macro2::Span;
+use quote::ToTokens;
 
-use crate::pallet::Def;
+use crate::{deprecation::extract_or_return_allow_attrs, pallet::Def};
 
 pub fn expand_doc_only(def: &mut Def) -> proc_macro2::TokenStream {
-	let dispatchables = if let Some(call_def) = &def.call {
+	let (call_allow_attrs, dispatchables) = if let Some(call_def) = &def.call {
 		let type_impl_generics = def.type_impl_generics(Span::call_site());
-		call_def
+		let call_allow_attrs = extract_or_return_allow_attrs(&call_def.attrs).collect::<Vec<_>>();
+		let call_allow_attrs = quote::quote!( #( #call_allow_attrs )* );
+		let dispatchables = call_def
 			.methods
 			.iter()
 			.map(|method| {
@@ -33,9 +36,13 @@ pub fn expand_doc_only(def: &mut Def) -> proc_macro2::TokenStream {
 					.map(|(_, arg_name, arg_type)| quote::quote!( #arg_name: #arg_type, ))
 					.collect::<proc_macro2::TokenStream>();
 				let docs = &method.docs;
+				let cfg_attrs = method.cfg_attrs.iter().map(|attr| attr.to_token_stream());
+				let allow_attrs = extract_or_return_allow_attrs(&method.attrs);
 
 				let real = format!(" [`Pallet::{}`].", name);
 				quote::quote!(
+					#( #cfg_attrs )*
+					#( #allow_attrs )*
 					#( #[doc = #docs] )*
 					///
 					/// # Warning: Doc-Only
@@ -46,9 +53,10 @@ pub fn expand_doc_only(def: &mut Def) -> proc_macro2::TokenStream {
 					pub fn #name<#type_impl_generics>(#args) { unreachable!(); }
 				)
 			})
-			.collect::<proc_macro2::TokenStream>()
+			.collect::<proc_macro2::TokenStream>();
+		(call_allow_attrs, dispatchables)
 	} else {
-		quote::quote!()
+		(quote::quote!(), quote::quote!())
 	};
 
 	let storage_types = def
@@ -95,6 +103,7 @@ pub fn expand_doc_only(def: &mut Def) -> proc_macro2::TokenStream {
 		/// purposes. To see the real version of each dispatchable, look for them in [`Pallet`] or
 		/// [`Call`].
 		#[cfg(doc)]
+		#call_allow_attrs
 		pub mod dispatchables {
 			use super::*;
 			#dispatchables

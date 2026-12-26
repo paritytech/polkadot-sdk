@@ -216,20 +216,67 @@ pub fn variant_index_for_deprecation(index: u8, item: &Variant) -> u8 {
 		.unwrap_or(index)
 }
 
-/// Filters all of the `allow` and `deprecated` attributes.
+/// Normalize a lint attribute to outer style and rewrite `expect` to `allow`.
+fn normalize_lint_attr(attr: &syn::Attribute) -> syn::Attribute {
+	let mut attr = attr.clone();
+	attr.style = syn::AttrStyle::Outer;
+	if let syn::Meta::List(meta_list) = &mut attr.meta {
+		if let Some(seg) = meta_list.path.segments.last_mut() {
+			if seg.ident == "expect" {
+				seg.ident = syn::Ident::new("allow", seg.ident.span());
+			}
+		}
+	}
+	attr
+}
+
+/// Filters all of the `allow`, `expect`, and `deprecated` attributes.
 ///
-/// `allow` attributes are returned as is while `deprecated` attributes are replaced by
-/// `#[allow(deprecated)]`.
+/// `allow` attributes are normalized to outer style and returned as is, `expect` attributes are
+/// rewritten to `#[allow(...)]` (keeping expectations enforced only on the original user item
+/// without causing `unfulfilled_lint_expectations` on generated items), and `deprecated`
+/// attributes are replaced by `#[allow(deprecated)]`.
 pub fn extract_or_return_allow_attrs(
 	items: &[syn::Attribute],
 ) -> impl Iterator<Item = syn::Attribute> + '_ {
 	items.iter().filter_map(|attr| {
-		attr.path().is_ident("allow").then(|| attr.clone()).or_else(|| {
-			attr.path().is_ident("deprecated").then(|| {
+		let path = attr.path();
+		if path.is_ident("allow") || path.is_ident("expect") {
+			Some(normalize_lint_attr(attr))
+		} else {
+			path.is_ident("deprecated").then(|| {
 				syn::parse_quote! {
 					#[allow(deprecated)]
 				}
 			})
-		})
+		}
+	})
+}
+
+/// Filters `allow`, `warn`, `deny`, `forbid`, `expect`, and `deprecated` attributes for
+/// user-authored expressions moved out of `#[pallet::call]` attributes.
+///
+/// `allow`, `warn`, `deny`, and `forbid` are normalized to outer style and returned as is,
+/// `expect` is rewritten to `#[allow(...)]`, and `deprecated` is replaced by
+/// `#[allow(deprecated)]`.
+pub fn extract_user_expr_lint_attrs(
+	items: &[syn::Attribute],
+) -> impl Iterator<Item = syn::Attribute> + '_ {
+	items.iter().filter_map(|attr| {
+		let path = attr.path();
+		if path.is_ident("allow") ||
+			path.is_ident("warn") ||
+			path.is_ident("deny") ||
+			path.is_ident("forbid") ||
+			path.is_ident("expect")
+		{
+			Some(normalize_lint_attr(attr))
+		} else {
+			path.is_ident("deprecated").then(|| {
+				syn::parse_quote! {
+					#[allow(deprecated)]
+				}
+			})
+		}
 	})
 }
