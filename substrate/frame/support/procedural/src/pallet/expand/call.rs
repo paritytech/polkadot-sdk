@@ -16,7 +16,7 @@
 // limitations under the License.
 
 use crate::{
-	deprecation::extract_or_return_allow_attrs,
+	deprecation::{extract_or_return_allow_attrs, extract_user_expr_lint_attrs},
 	pallet::{
 		expand::warnings::{
 			unwrapped_call_warning, weight_constant_warning, weight_witness_warning,
@@ -34,6 +34,29 @@ use proc_macro_warning::Warning;
 use quote::{quote, ToTokens};
 use syn::spanned::Spanned;
 
+/// Wrap a user-authored expression in a block with a `let` statement carrying impl- and
+/// method-level lint attributes (outer attributes on expressions are unstable, E0658).
+///
+/// Leaves the expression untouched when no lint attributes are present.
+fn wrap_with_lint_attrs(
+	call_lint_attrs: &[syn::Attribute],
+	method_lint_attrs: &[syn::Attribute],
+	expr: TokenStream2,
+) -> TokenStream2 {
+	if call_lint_attrs.is_empty() && method_lint_attrs.is_empty() {
+		expr
+	} else {
+		quote::quote! {
+			{
+				#(#call_lint_attrs)*
+				#(#method_lint_attrs)*
+				let __pallet_lint_wrapped = #expr;
+				__pallet_lint_wrapped
+			}
+		}
+	}
+}
+
 /// Expand the weight to final token stream and accumulate warnings.
 fn expand_weight(
 	prefix: &str,
@@ -42,6 +65,8 @@ fn expand_weight(
 	weight_warnings: &mut Vec<Warning>,
 	method: &CallVariantDef,
 	weight: &CallWeightDef,
+	call_lint_attrs: &[syn::Attribute],
+	method_lint_attrs: &[syn::Attribute],
 ) -> TokenStream2 {
 	match weight {
 		CallWeightDef::DevModeDefault => quote::quote!(
@@ -51,7 +76,7 @@ fn expand_weight(
 			weight_constant_warning(e, dev_mode, weight_warnings);
 			weight_witness_warning(method, dev_mode, weight_warnings);
 
-			e.into_token_stream()
+			wrap_with_lint_attrs(call_lint_attrs, method_lint_attrs, e.into_token_stream())
 		},
 		CallWeightDef::Inherited(t) => {
 			// Expand `<<T as Config>::WeightInfo>::$prefix$call_name()`.
@@ -64,17 +89,34 @@ fn expand_weight(
 /// * Generate enum call and implement various trait on it.
 /// * Implement Callable and call_function on `Pallet`
 pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
-	let (span, where_clause, methods, docs) = match def.call.as_ref() {
+	let (span, where_clause, methods, docs, call_attrs) = match def.call.as_ref() {
 		Some(call) => {
 			let span = call.attr_span;
 			let where_clause = call.where_clause.clone();
 			let methods = call.methods.clone();
 			let docs = call.docs.clone();
+			let call_attrs = call.attrs.clone();
 
-			(span, where_clause, methods, docs)
+			(span, where_clause, methods, docs, call_attrs)
 		},
-		None => (def.item.span(), def.config.where_clause.clone(), Vec::new(), Vec::new()),
+		None => {
+			(def.item.span(), def.config.where_clause.clone(), Vec::new(), Vec::new(), Vec::new())
+		},
 	};
+	let call_allow_attrs = extract_or_return_allow_attrs(&call_attrs).collect::<Vec<_>>();
+	let call_allow_attrs = quote::quote! { #(#call_allow_attrs)* };
+	let call_lint_attrs = extract_user_expr_lint_attrs(&call_attrs).collect::<Vec<_>>();
+	let maybe_allow_attrs = methods
+		.iter()
+		.map(|method| {
+			let attrs = extract_or_return_allow_attrs(&method.attrs);
+			quote::quote! { #(#attrs)* }
+		})
+		.collect::<Vec<_>>();
+	let maybe_lint_attrs = methods
+		.iter()
+		.map(|method| extract_user_expr_lint_attrs(&method.attrs).collect::<Vec<_>>())
+		.collect::<Vec<_>>();
 	let frame_support = &def.frame_support;
 	let frame_system = &def.frame_system;
 	let type_impl_gen = &def.type_impl_generics(span);
@@ -125,7 +167,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 
 	let mut fn_weight = Vec::<TokenStream2>::new();
 	let mut weight_warnings = Vec::new();
-	for method in &methods {
+	for (method, method_lint_attrs) in methods.iter().zip(maybe_lint_attrs.iter()) {
 		let w = expand_weight(
 			"",
 			frame_support,
@@ -133,6 +175,8 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			&mut weight_warnings,
 			method,
 			&method.weight,
+			&call_lint_attrs,
+			method_lint_attrs,
 		);
 		fn_weight.push(w);
 	}
@@ -263,17 +307,6 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 		});
 	}
 
-	// Extracts #[allow] attributes, necessary so that we don't run into compiler warnings
-	let maybe_allow_attrs = methods
-		.iter()
-		.map(|method| {
-			let attrs = extract_or_return_allow_attrs(&method.attrs);
-			quote::quote! {
-					#(#attrs)*
-			}
-		})
-		.collect::<Vec<_>>();
-
 	let cfg_attrs = methods
 		.iter()
 		.map(|method| {
@@ -285,13 +318,19 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 
 	let feeless_checks = methods.iter().map(|method| &method.feeless_check).collect::<Vec<_>>();
 	let feeless_check =
-		feeless_checks.iter().zip(args_name.iter()).map(|(feeless_check, arg_name)| {
-			if let Some(check) = feeless_check {
-				quote::quote_spanned!(span => #check)
-			} else {
-				quote::quote_spanned!(span => |_origin, #( #arg_name, )*| { false })
-			}
-		});
+		feeless_checks.iter().zip(args_name.iter()).zip(maybe_lint_attrs.iter()).map(
+			|((feeless_check, arg_name), method_lint_attrs)| {
+				if let Some(check) = feeless_check {
+					wrap_with_lint_attrs(
+						&call_lint_attrs,
+						method_lint_attrs,
+						quote::quote_spanned!(span => #check),
+					)
+				} else {
+					quote::quote_spanned!(span => |_origin, #( #arg_name, )*| { false })
+				}
+			},
+		);
 
 	let deprecation = match crate::deprecation::get_deprecation_enum(
 		&quote::quote! {#frame_support},
@@ -307,10 +346,12 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 	// `authorize_impl` is the call to this former function to implement `Authorize` trait.
 	let (authorize_fn_pallet_impl, authorize_impl) = methods
 		.iter()
-		.zip(args_name.iter())
-		.zip(args_type.iter())
-		.zip(cfg_attrs.iter())
-		.map(|(((method, arg_name), arg_type), cfg_attr)| {
+		.enumerate()
+		.map(|(i, method)| {
+			let arg_name = &args_name[i];
+			let arg_type = &args_type[i];
+			let cfg_attr = &cfg_attrs[i];
+			let method_lint_attrs = &maybe_lint_attrs[i];
 			if let Some(authorize_def) = &method.authorize {
 				let authorize_fn = &authorize_def.expr;
 				let attr_fn_getter = syn::Ident::new(
@@ -326,8 +367,11 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 					//
 					// Then we wrap this into an implementation for `Pallet` in order to get access
 					// to `Self` as `Pallet` instead of `Call`.
+					#call_allow_attrs
 					#cfg_attr
 					impl<#type_impl_gen> Pallet<#type_use_gen> #where_clause {
+						#(#call_lint_attrs)*
+						#(#method_lint_attrs)*
 						#[doc(hidden)]
 						fn #attr_fn_getter() -> impl Fn(
 							#frame_support::pallet_prelude::TransactionSource,
@@ -357,7 +401,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 
 	// Implementation of the authorize function weight for each call
 	let mut authorize_fn_weight = Vec::<TokenStream2>::new();
-	for method in &methods {
+	for (method, method_lint_attrs) in methods.iter().zip(maybe_lint_attrs.iter()) {
 		let w = match &method.authorize {
 			Some(authorize_def) => expand_weight(
 				"authorize_",
@@ -366,6 +410,8 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				&mut weight_warnings,
 				method,
 				&authorize_def.weight,
+				&call_lint_attrs,
+				method_lint_attrs,
 			),
 			// No authorize logic, weight is negligible
 			None => quote::quote!(#frame_support::pallet_prelude::Weight::zero()),
@@ -418,6 +464,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 		#[codec(decode_bound())]
 		#[scale_info(skip_type_params(#type_use_gen), capture_docs = #capture_docs)]
 		#[allow(non_camel_case_types)]
+		#call_allow_attrs
 		pub enum #call_ident<#type_decl_bounded_gen> #where_clause {
 			#[doc(hidden)]
 			#[codec(skip)]
@@ -427,6 +474,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			),
 			#(
 				#cfg_attrs
+				#maybe_allow_attrs
 				#( #[doc = #fn_doc] )*
 				#[codec(index = #call_index)]
 				#fn_name {
@@ -438,9 +486,11 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			)*
 		}
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #call_ident<#type_use_gen> #where_clause {
 			#(
 				#cfg_attrs
+				#maybe_allow_attrs
 				#[doc = #new_call_variant_doc]
 				pub fn #new_call_variant_fn_name(
 					#( #args_name_stripped: #args_type ),*
@@ -452,6 +502,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			)*
 		}
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #frame_support::dispatch::GetDispatchInfo
 			for #call_ident<#type_use_gen>
 			#where_clause
@@ -460,6 +511,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				match *self {
 					#(
 						#cfg_attrs
+						#maybe_allow_attrs
 						Self::#fn_name { #( #args_name_pattern_ref, )* } => {
 							let __pallet_base_weight = #fn_weight;
 
@@ -490,6 +542,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			}
 		}
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #frame_support::dispatch::CheckIfFeeless for #call_ident<#type_use_gen>
 			#where_clause
 		{
@@ -499,6 +552,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				match *self {
 					#(
 						#cfg_attrs
+						#maybe_allow_attrs
 						Self::#fn_name { #( #args_name_pattern_ref, )* } => {
 							let feeless_check = #feeless_check;
 							feeless_check(origin, #( #args_name, )*)
@@ -509,12 +563,13 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			}
 		}
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #frame_support::traits::GetCallName for #call_ident<#type_use_gen>
 			#where_clause
 		{
 			fn get_call_name(&self) -> &'static str {
 				match *self {
-					#( #cfg_attrs Self::#fn_name { .. } => stringify!(#fn_name), )*
+					#( #cfg_attrs #maybe_allow_attrs Self::#fn_name { .. } => stringify!(#fn_name), )*
 					Self::__Ignore(_, _) => unreachable!("__PhantomItem cannot be used."),
 				}
 			}
@@ -524,12 +579,13 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			}
 		}
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #frame_support::traits::GetCallIndex for #call_ident<#type_use_gen>
 			#where_clause
 		{
 			fn get_call_index(&self) -> u8 {
 				match *self {
-					#( #cfg_attrs Self::#fn_name { .. } => #call_index, )*
+					#( #cfg_attrs #maybe_allow_attrs Self::#fn_name { .. } => #call_index, )*
 					Self::__Ignore(_, _) => unreachable!("__PhantomItem cannot be used."),
 				}
 			}
@@ -539,6 +595,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 			}
 		}
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #frame_support::traits::UnfilteredDispatchable
 			for #call_ident<#type_use_gen>
 			#where_clause
@@ -552,11 +609,11 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 					match self {
 						#(
 							#cfg_attrs
+							#maybe_allow_attrs
 							Self::#fn_name { #( #args_name_pattern, )* } => {
 								#frame_support::__private::sp_tracing::enter_span!(
 									#frame_support::__private::sp_tracing::trace_span!(stringify!(#fn_name))
 								);
-								#maybe_allow_attrs
 								#[allow(clippy::useless_conversion)]
 								<#pallet_ident<#type_use_gen>>::#fn_name(origin, #( #args_name, )* )
 									.map(Into::into).map_err(Into::into)
@@ -599,6 +656,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 
 		#( #authorize_fn_pallet_impl )*
 
+		#call_allow_attrs
 		impl<#type_impl_gen> #frame_support::traits::Authorize for #call_ident<#type_use_gen>
 			#where_clause
 		{
@@ -613,6 +671,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				match *self {
 					#(
 						#cfg_attrs
+						#maybe_allow_attrs
 						Self::#fn_name { #( #args_name_pattern_ref, )* } => {
 							#authorize_impl
 						},
@@ -628,6 +687,7 @@ pub fn expand_call(def: &mut Def) -> proc_macro2::TokenStream {
 				match *self {
 					#(
 						#cfg_attrs
+						#maybe_allow_attrs
 						Self::#fn_name { #( #args_name_pattern_ref, )* } => {
 							#authorize_fn_weight
 						},
