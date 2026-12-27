@@ -1,0 +1,27 @@
+title: 'Small cleanups: rustdoc links, unused imports, deprecated constants'
+doc:
+- audience: Runtime Dev
+  description: |-
+    No logic changes. Removes redundant explicit rustdoc link targets and a closing HTML tag inside
+    a Markdown paragraph, unused imports and an ambiguous glob-imported `Header` trait, uses the
+    `MAX` constants instead of the deprecated `max_value()` and `core::u32::MAX`, and drops trailing
+    semicolons from macros used in expression position (`assert_err!`).
+crates:
+- name: frame-support
+  bump: patch
+- name: pallet-revive
+  bump: patch
+- name: sp-arithmetic
+  bump: patch
+- name: pallet-mmr
+  bump: patch
+- name: pallet-paged-list
+  bump: patch
+- name: pallet-sudo
+  bump: patch
+- name: polkadot-runtime-common
+  bump: patch
+- name: pallet-broker
+  bump: none
+- name: sc-consensus-babe
+  bump: none
