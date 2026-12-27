@@ -8,6 +8,9 @@ homepage.workspace = true
 repository.workspace = true
 description = "FRAME signed extension for verifying the metadata hash"
 
+[lints]
+workspace = true
+
 [dependencies]
 array-bytes = { workspace = true, default-features = true }
 codec = { features = ["derive"], workspace = true }

@@ -7,6 +7,9 @@ version = "0.1.0"
 authors = ["Acala Developers", "Parity Technologies <admin@parity.io>"]
 edition.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 codec = { features = ["max-encoded-len"], workspace = true }
 docify = { workspace = true }
