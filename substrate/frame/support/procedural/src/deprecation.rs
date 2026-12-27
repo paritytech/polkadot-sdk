@@ -252,31 +252,3 @@ pub fn extract_or_return_allow_attrs(
 		}
 	})
 }
-
-/// Filters `allow`, `warn`, `deny`, `forbid`, `expect`, and `deprecated` attributes for
-/// user-authored expressions moved out of `#[pallet::call]` attributes.
-///
-/// `allow`, `warn`, `deny`, and `forbid` are normalized to outer style and returned as is,
-/// `expect` is rewritten to `#[allow(...)]`, and `deprecated` is replaced by
-/// `#[allow(deprecated)]`.
-pub fn extract_user_expr_lint_attrs(
-	items: &[syn::Attribute],
-) -> impl Iterator<Item = syn::Attribute> + '_ {
-	items.iter().filter_map(|attr| {
-		let path = attr.path();
-		if path.is_ident("allow") ||
-			path.is_ident("warn") ||
-			path.is_ident("deny") ||
-			path.is_ident("forbid") ||
-			path.is_ident("expect")
-		{
-			Some(normalize_lint_attr(attr))
-		} else {
-			path.is_ident("deprecated").then(|| {
-				syn::parse_quote! {
-					#[allow(deprecated)]
-				}
-			})
-		}
-	})
-}

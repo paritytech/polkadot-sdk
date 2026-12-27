@@ -231,6 +231,114 @@ pub mod pallet_inner_impl_level {
 	}
 }
 
+/// Pallet testing `#[deny(unused_variables)]` / `#[forbid(unused_variables)]` with `feeless_if`
+/// closures that ignore parameters.
+#[frame_support::pallet]
+pub mod pallet_feeless_if_deny_forbid_unused_vars {
+	use super::*;
+	use frame_support::pallet_prelude::*;
+	use frame_system::pallet_prelude::*;
+
+	/// Pallet configuration trait.
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	/// Minimal pallet struct.
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	/// Dispatchable calls covered by `#[deny(unused_variables)]` and `#[forbid(unused_variables)]`.
+	#[pallet::call]
+	#[deny(unused_variables)]
+	impl<T: Config> Pallet<T> {
+		/// Call whose `feeless_if` ignores `origin` and `amount` under impl-level `deny`.
+		#[pallet::call_index(0)]
+		#[pallet::weight(Weight::zero())]
+		#[pallet::feeless_if(|origin: &OriginFor<T>, amount: &u32| -> bool { true })]
+		pub fn deny_unused_feeless(_origin: OriginFor<T>, _amount: u32) -> DispatchResult {
+			Ok(())
+		}
+
+		/// Call whose `feeless_if` ignores `origin` and `amount` under method-level `forbid`.
+		#[pallet::call_index(1)]
+		#[pallet::weight(Weight::zero())]
+		#[pallet::feeless_if(|origin: &OriginFor<T>, amount: &u32| -> bool { true })]
+		#[forbid(unused_variables)]
+		pub fn forbid_unused_feeless(_origin: OriginFor<T>, _amount: u32) -> DispatchResult {
+			Ok(())
+		}
+	}
+}
+
+/// Pallet testing `#[forbid(deprecated)]` on `impl` with a `#[deprecated]` method using explicit
+/// `weight`, `feeless_if`, `authorize`, and `weight_of_authorize`.
+#[frame_support::pallet]
+pub mod pallet_forbid_deprecated_with_deprecated_call {
+	use super::*;
+	use frame_support::pallet_prelude::*;
+	use frame_system::pallet_prelude::*;
+
+	/// Pallet configuration trait.
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	/// Minimal pallet struct.
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	/// Dispatchable calls under `#[forbid(deprecated)]`.
+	#[pallet::call]
+	#[forbid(deprecated)]
+	impl<T: Config> Pallet<T> {
+		/// Deprecated call with explicit weight, `feeless_if`, `authorize`, and
+		/// `weight_of_authorize`.
+		#[pallet::call_index(0)]
+		#[pallet::weight(Weight::zero())]
+		#[pallet::feeless_if(|origin: &OriginFor<T>, amount: &u32| -> bool { true })]
+		#[pallet::authorize(|_source, _amount| Ok((ValidTransaction::default(), Weight::zero())))]
+		#[pallet::weight_of_authorize(Weight::zero())]
+		#[deprecated = "use new_call"]
+		pub fn deprecated_under_forbid(_origin: OriginFor<T>, _amount: u32) -> DispatchResult {
+			Ok(())
+		}
+	}
+}
+
+/// Pallet testing `warn`, `deny`, and `forbid` lint attributes on `#[pallet::call]` `impl` and
+/// methods when bodies obey those lints.
+#[frame_support::pallet]
+pub mod pallet_warn_deny_forbid {
+	use super::*;
+	use frame_support::pallet_prelude::*;
+	use frame_system::pallet_prelude::*;
+
+	/// Pallet configuration trait.
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	/// Minimal pallet struct.
+	#[pallet::pallet]
+	pub struct Pallet<T>(_);
+
+	/// Dispatchable calls carrying `warn`, `deny`, and `forbid` attributes.
+	#[pallet::call]
+	#[warn(trivial_numeric_casts)]
+	#[deny(unused_mut)]
+	#[forbid(unsafe_code)]
+	impl<T: Config> Pallet<T> {
+		/// Call carrying method-level `warn`, `deny`, and `forbid`.
+		#[pallet::call_index(0)]
+		#[pallet::weight(Weight::zero())]
+		#[warn(unused_results)]
+		#[deny(trivial_casts)]
+		#[forbid(variant_size_differences)]
+		pub fn clean_linted_call(origin: OriginFor<T>) -> DispatchResult {
+			let _ = ensure_signed(origin)?;
+			Ok(())
+		}
+	}
+}
+
 #[allow(missing_docs)]
 mod mock {
 	use super::*;
@@ -243,6 +351,9 @@ mod mock {
 			TestPallet: pallet,
 			ImplLevelPallet: pallet_impl_level,
 			InnerImplLevelPallet: pallet_inner_impl_level,
+			FeelessDenyForbidPallet: pallet_feeless_if_deny_forbid_unused_vars,
+			ForbidDeprecatedPallet: pallet_forbid_deprecated_with_deprecated_call,
+			WarnDenyForbidPallet: pallet_warn_deny_forbid,
 		}
 	);
 
@@ -254,6 +365,9 @@ mod mock {
 	impl pallet::Config for Runtime {}
 	impl pallet_impl_level::Config for Runtime {}
 	impl pallet_inner_impl_level::Config for Runtime {}
+	impl pallet_feeless_if_deny_forbid_unused_vars::Config for Runtime {}
+	impl pallet_forbid_deprecated_with_deprecated_call::Config for Runtime {}
+	impl pallet_warn_deny_forbid::Config for Runtime {}
 }
 
 #[test]
@@ -290,4 +404,24 @@ fn call_lint_attrs_preserved() {
 	let inner_body = pallet::Call::<mock::Runtime>::new_call_variant_inner_allow_body_call(1);
 	assert_eq!(inner_body.get_call_index(), 8);
 	assert_eq!(inner_body.get_call_name(), "inner_allow_body_call");
+
+	let deny_feeless =
+		pallet_feeless_if_deny_forbid_unused_vars::Call::<mock::Runtime>::new_call_variant_deny_unused_feeless(1);
+	assert_eq!(deny_feeless.get_call_index(), 0);
+	assert_eq!(deny_feeless.get_call_name(), "deny_unused_feeless");
+
+	let forbid_feeless =
+		pallet_feeless_if_deny_forbid_unused_vars::Call::<mock::Runtime>::new_call_variant_forbid_unused_feeless(1);
+	assert_eq!(forbid_feeless.get_call_index(), 1);
+	assert_eq!(forbid_feeless.get_call_name(), "forbid_unused_feeless");
+
+	let forbid_dep =
+		pallet_forbid_deprecated_with_deprecated_call::Call::<mock::Runtime>::new_call_variant_deprecated_under_forbid(1);
+	assert_eq!(forbid_dep.get_call_index(), 0);
+	assert_eq!(forbid_dep.get_call_name(), "deprecated_under_forbid");
+
+	let warn_deny_forbid =
+		pallet_warn_deny_forbid::Call::<mock::Runtime>::new_call_variant_clean_linted_call();
+	assert_eq!(warn_deny_forbid.get_call_index(), 0);
+	assert_eq!(warn_deny_forbid.get_call_name(), "clean_linted_call");
 }

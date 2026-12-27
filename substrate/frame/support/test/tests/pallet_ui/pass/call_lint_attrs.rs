@@ -67,4 +67,68 @@ pub mod pallet {
 	}
 }
 
+/// Pallet testing `#[deny(unused_variables)]` / `#[forbid(unused_variables)]` with `feeless_if`.
+#[frame_support::pallet(dev_mode)]
+pub mod pallet_feeless_if_deny_forbid {
+	use frame_support::pallet_prelude::DispatchResult;
+	use frame_system::pallet_prelude::OriginFor;
+
+	/// Pallet configuration trait.
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	/// Minimal pallet struct.
+	#[pallet::pallet]
+	pub struct Pallet<T>(core::marker::PhantomData<T>);
+
+	/// Dispatchable calls under `deny` / `forbid` of `unused_variables`.
+	#[pallet::call]
+	#[deny(unused_variables)]
+	impl<T: Config> Pallet<T> {
+		/// Call whose `feeless_if` ignores its arguments under impl-level `deny`.
+		#[pallet::feeless_if(|origin: &OriginFor<T>, amount: &u32| -> bool { true })]
+		pub fn deny_unused_feeless(_origin: OriginFor<T>, _amount: u32) -> DispatchResult {
+			Ok(())
+		}
+
+		/// Call whose `feeless_if` ignores its arguments under method-level `forbid`.
+		#[pallet::feeless_if(|origin: &OriginFor<T>, amount: &u32| -> bool { true })]
+		#[forbid(unused_variables)]
+		pub fn forbid_unused_feeless(_origin: OriginFor<T>, _amount: u32) -> DispatchResult {
+			Ok(())
+		}
+	}
+}
+
+/// Pallet testing `#[forbid(deprecated)]` on `impl` with a `#[deprecated]` method.
+#[frame_support::pallet(dev_mode)]
+pub mod pallet_forbid_deprecated {
+	use frame_support::pallet_prelude::{DispatchResult, ValidTransaction, Weight};
+	use frame_system::pallet_prelude::OriginFor;
+
+	/// Pallet configuration trait.
+	#[pallet::config]
+	pub trait Config: frame_system::Config {}
+
+	/// Minimal pallet struct.
+	#[pallet::pallet]
+	pub struct Pallet<T>(core::marker::PhantomData<T>);
+
+	/// Dispatchable calls under `#[forbid(deprecated)]`.
+	#[pallet::call]
+	#[forbid(deprecated)]
+	impl<T: Config> Pallet<T> {
+		/// Deprecated call with explicit weight, `feeless_if`, `authorize`, and
+		/// `weight_of_authorize`.
+		#[pallet::weight(Weight::zero())]
+		#[pallet::feeless_if(|origin: &OriginFor<T>, amount: &u32| -> bool { true })]
+		#[pallet::authorize(|_source, _amount| Ok((ValidTransaction::default(), Weight::zero())))]
+		#[pallet::weight_of_authorize(Weight::zero())]
+		#[deprecated = "use new_call"]
+		pub fn deprecated_under_forbid(_origin: OriginFor<T>, _amount: u32) -> DispatchResult {
+			Ok(())
+		}
+	}
+}
+
 fn main() {}
