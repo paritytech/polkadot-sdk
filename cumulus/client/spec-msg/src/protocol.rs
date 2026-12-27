@@ -22,6 +22,7 @@
 
 use crate::{archive::Archive, store::ArchiveStore, LOG_TARGET};
 use codec::{Decode, DecodeLimit, Encode};
+use cumulus_primitives_spec_messaging::StreamId;
 use cumulus_primitives_spec_messaging_protocol::MessagesRequest;
 use cumulus_relay_chain_interface::PHash;
 use futures::{
@@ -160,9 +161,21 @@ impl InboundQueue {
 
 	/// Take the oldest request of the next peer in the rotation, and hold that peer.
 	fn pop(&mut self) -> Option<(Instant, IncomingRequest)> {
-		let peer = self.rotation.pop_front()?;
+		self.pop_where(|_| true)
+	}
+
+	/// [`Self::pop`] among the requests that satisfy `wanted`; the others keep their turn.
+	fn pop_where(
+		&mut self,
+		wanted: impl Fn(&IncomingRequest) -> bool,
+	) -> Option<(Instant, IncomingRequest)> {
+		let (turn, position) = self.rotation.iter().enumerate().find_map(|(turn, peer)| {
+			let queue = self.per_peer.get(peer)?;
+			Some((turn, queue.iter().position(|(_, request)| wanted(request))?))
+		})?;
+		let peer = self.rotation.remove(turn)?;
 		let queue = self.per_peer.get_mut(&peer)?;
-		let request = queue.pop_front()?;
+		let request = queue.remove(position)?;
 		self.queued -= 1;
 		if queue.is_empty() {
 			self.per_peer.remove(&peer);
@@ -198,6 +211,16 @@ impl Default for InFlightLimits {
 	}
 }
 
+/// Whether the response to `request` carries no channel payloads, so it fits in
+/// [`MAX_FRAMING_BYTES`].
+fn is_small(request: &IncomingRequest) -> bool {
+	matches!(
+		MessagesRequest::decode_all_with_depth_limit(MAX_DECODE_DEPTH, &mut &request.payload[..]),
+		Ok(MessagesRequest::Range { max_bytes: 0, .. }) |
+			Ok(MessagesRequest::Head { stream: StreamId::Ack { .. }, .. })
+	)
+}
+
 /// Hand `result` to the network; `false` if the request is gone.
 fn respond(
 	peer: PeerId,
@@ -218,8 +241,8 @@ fn respond(
 /// as a blocking task.
 ///
 /// A peer has at most one response in flight (served, not yet sent); its other requests wait in
-/// its queue. The next request waits for room for a maximum-size response before reading the
-/// archive.
+/// its queue. A request waits for room before reading the archive. Full responses leave room for
+/// lift proofs and ACK heads.
 pub async fn run_request_handler<H, S>(
 	archive: Arc<RwLock<Archive<H, S>>>,
 	requests: async_channel::Receiver<IncomingRequest>,
@@ -255,7 +278,13 @@ async fn serve<H, S>(
 			admit(&mut queue, request, now());
 		}
 		let remaining = limits.max_bytes - in_flight_bytes;
-		let next_request = if remaining >= MAX_RESPONSE_SIZE as usize { queue.pop() } else { None };
+		let next_request = if remaining >= 2 * MAX_RESPONSE_SIZE as usize {
+			queue.pop()
+		} else if remaining >= MAX_FRAMING_BYTES as usize {
+			queue.pop_where(is_small)
+		} else {
+			None
+		};
 		let Some((queued_at, IncomingRequest { peer, payload, pending_response })) = next_request
 		else {
 			if closed && queue.is_empty() {
@@ -334,9 +363,10 @@ fn admit(queue: &mut InboundQueue, request: IncomingRequest, now: Instant) {
 mod tests {
 	use super::*;
 	use crate::{
-		tests::{channel, import, messages, Model},
+		tests::{ack, channel, head, import, messages, Model},
 		MemoryStore,
 	};
+	use cumulus_primitives_spec_messaging_protocol::{FetchResponse, MessagesResponse};
 	use futures::{executor::LocalPool, task::LocalSpawnExt};
 	use std::{
 		cell::Cell,
@@ -362,11 +392,13 @@ mod tests {
 		(IncomingRequest { peer, payload, pending_response }, response)
 	}
 
-	/// An archive with eight 1 KiB sends, and a request for them.
+	const ACK_HEAD: [u8; 3] = [1, 2, 3];
+
+	/// An archive with eight 1 KiB sends and an ACK head, and a request for the sends.
 	fn archive_and_request<S: ArchiveStore>(store: S) -> (Arc<RwLock<Archive<u64, S>>>, Vec<u8>) {
 		let mut archive = Archive::open(store);
 		let stream = channel(2000);
-		let sends = vec![(stream, vec![vec![7; 1024]; 8])];
+		let sends = vec![(stream, vec![vec![7; 1024]; 8]), (ack(2000), vec![ACK_HEAD.to_vec()])];
 		let root = import(&mut archive, &mut Model::default(), 1, sends);
 		(Arc::new(RwLock::new(archive)), messages(stream, 0, root, u32::MAX).encode())
 	}
@@ -585,7 +617,7 @@ mod tests {
 	#[test]
 	fn response_bytes_in_flight_are_capped_across_peers() {
 		let mut handler = Handler::new(InFlightLimits {
-			max_bytes: MAX_RESPONSE_SIZE as usize + 1024,
+			max_bytes: 2 * MAX_RESPONSE_SIZE as usize + 1024,
 			..Default::default()
 		});
 		// An unknown root has a small encoded error response.
@@ -622,14 +654,55 @@ mod tests {
 	}
 
 	#[test]
+	fn small_requests_do_not_wait_for_room_for_a_full_response() {
+		// Room for one full response at a time.
+		let mut handler = Handler::new(InFlightLimits {
+			max_bytes: 2 * MAX_RESPONSE_SIZE as usize,
+			..Default::default()
+		});
+		let _unread = answered(&mut handler.request(PeerId::random())).expect("served");
+		let collator = PeerId::random();
+		let mut range = handler.request(collator);
+		assert!(answered(&mut range).is_none(), "no room for another full response");
+
+		let Ok(MessagesRequest::Range { stream, under, .. }) =
+			MessagesRequest::decode(&mut &handler.payload[..])
+		else {
+			unreachable!("the handler's request is a range")
+		};
+		let mut send = |peer, payload: MessagesRequest| {
+			let (incoming, response) = request(peer, payload.encode());
+			handler.requests.try_send(incoming).unwrap();
+			handler.pool.run_until_stalled();
+			response
+		};
+		// The proof overtakes the same peer's waiting range.
+		let mut proof = send(collator, messages(stream, 0, under, 0));
+		let proof = answered(&mut proof).expect("served").result.unwrap();
+		assert!(matches!(
+			FetchResponse::decode(&mut &proof[..]),
+			Ok(Ok(MessagesResponse::Range(range))) if range.payloads.is_empty()
+		));
+		let mut ack_head = send(PeerId::random(), head(ack(2000), under));
+		let ack_head = answered(&mut ack_head).expect("served").result.unwrap();
+		assert!(matches!(
+			FetchResponse::decode(&mut &ack_head[..]),
+			Ok(Ok(MessagesResponse::Head(head))) if head.payload[..] == ACK_HEAD
+		));
+		// The head of a channel is a payload.
+		assert!(answered(&mut send(PeerId::random(), head(stream, under))).is_none());
+		assert!(answered(&mut range).is_none());
+	}
+
+	#[test]
 	fn a_full_response_fits_the_response_size() {
 		use codec::{Compact, CompactLen, MaxEncodedLen};
 		use cumulus_primitives_spec_messaging::{
 			streams_root::TreeStep, MmrExtensionProof, MmrFrontier, StreamProof,
 		};
 		use cumulus_primitives_spec_messaging_protocol::{
-			FetchError, FetchResponse, HeadResponse, Lift, MessagesResponse, RangeResponse,
-			MAX_MESSAGES_PER_RESPONSE, MAX_SPECULATIVE_MESSAGE_LEN,
+			FetchError, HeadResponse, Lift, RangeResponse, MAX_MESSAGES_PER_RESPONSE,
+			MAX_SPECULATIVE_MESSAGE_LEN,
 		};
 		use sp_core::H256;
 
