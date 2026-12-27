@@ -5,7 +5,8 @@ doc:
     No logic changes. Removes redundant explicit rustdoc link targets and a closing HTML tag inside
     a Markdown paragraph, unused imports and an ambiguous glob-imported `Header` trait, uses the
     `MAX` constants instead of the deprecated `max_value()` and `core::u32::MAX`, and drops trailing
-    semicolons from macros used in expression position (`assert_err!`).
+    semicolons from macros used in expression position (`assert_err!`), and removes a dead link
+    from the `state_traceBlock` RPC docs.
 crates:
 - name: frame-support
   bump: patch
@@ -20,6 +21,8 @@ crates:
 - name: pallet-sudo
   bump: patch
 - name: polkadot-runtime-common
+  bump: patch
+- name: sc-rpc-api
   bump: patch
 - name: pallet-broker
   bump: none
