@@ -148,10 +148,7 @@ pub trait StateApi<Hash> {
 	/// interpretation of the traces requires an understanding of the Substrate chain's block
 	/// execution.
 	///
-	/// [Link to conceptual map of trace structure for Polkadot and Kusama block execution.][2]
-	///
 	/// [1]: https://crates.io/crates/tracing
-	/// [2]: https://docs.google.com/drawings/d/1vZoJo9jaXlz0LmrdTOgHck9_1LsfuQPRmTr-5g1tOis/edit?usp=sharing
 	///
 	/// ## Node requirements
 	///
