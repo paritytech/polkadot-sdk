@@ -8,6 +8,9 @@ authors.workspace = true
 edition.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # For XCM stuff
 pallet-xcm = { workspace = true, default-features = true }

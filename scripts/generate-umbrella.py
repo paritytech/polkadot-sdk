@@ -139,6 +139,7 @@ def main(path, version):
 				"targets": ["x86_64-unknown-linux-gnu"]
 			}}}
 		},
+		"lints": { "workspace": True },
 		"dependencies": dependencies,
 		"features": features,
 	}

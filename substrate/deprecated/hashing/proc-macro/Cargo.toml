@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Procedural macros for calculating static hashes (deprecated in favor of `sp-crypto-hashing-proc-macro`)."
 documentation = "https://docs.rs/sp-crypto-hashing-proc-macro"
 
+[lints]
+workspace = true
+
 [badges]
 maintenance = { status = "deprecated" }
 
