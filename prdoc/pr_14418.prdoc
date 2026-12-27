@@ -6,7 +6,8 @@ doc:
     a Markdown paragraph, unused imports and an ambiguous glob-imported `Header` trait, uses the
     `MAX` constants instead of the deprecated `max_value()` and `core::u32::MAX`, and drops trailing
     semicolons from macros used in expression position (`assert_err!`), and removes a dead link
-    from the `state_traceBlock` RPC docs.
+    from the `state_traceBlock` RPC docs. Renames the hyphenated workspace clippy lints and makes all
+    crates inherit `[workspace.lints]` (manifest-only change, no new warnings).
 crates:
 - name: frame-support
   bump: patch
@@ -27,4 +28,46 @@ crates:
 - name: pallet-broker
   bump: none
 - name: sc-consensus-babe
+  bump: none
+- name: substrate-bip39
+  bump: none
+- name: sc-network-types
+  bump: none
+- name: hrmp-primitives
+  bump: none
+- name: pallet-migrations
+  bump: none
+- name: pallet-hrmp-para
+  bump: none
+- name: pallet-hrmp-relay
+  bump: none
+- name: pallet-registrar-para
+  bump: none
+- name: registrar-primitives
+  bump: none
+- name: pallet-registrar-relay
+  bump: none
+- name: polkadot-sdk
+  bump: none
+- name: xcm-runtime-apis
+  bump: none
+- name: cumulus-client-parachain-inherent
+  bump: none
+- name: frame-metadata-hash-extension
+  bump: none
+- name: pallet-parameters
+  bump: none
+- name: pallet-staking-async-ah-client
+  bump: none
+- name: pallet-staking-async-rc-client
+  bump: none
+- name: pallet-delegated-staking
+  bump: none
+- name: sp-core-hashing
+  bump: none
+- name: sp-core-hashing-proc-macro
+  bump: none
+- name: pallet-ah-ops
+  bump: none
+- name: revive-dev-runtime
   bump: none
