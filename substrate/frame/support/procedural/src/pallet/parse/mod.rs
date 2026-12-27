@@ -234,7 +234,9 @@ impl Def {
 			return Err(syn::Error::new(item_span, msg));
 		}
 
-		Self::resolve_tasks(&item_span, &tasks, &task_enum)?;
+		if task_enum.is_some() && tasks.is_none() {
+			return Err(syn::Error::new(item_span, "Missing `#[pallet::tasks_experimental]` impl"));
+		}
 
 		let def = Def {
 			item,
@@ -267,23 +269,6 @@ impl Def {
 		def.check_instance_usage()?;
 
 		Ok(def)
-	}
-
-	/// Performs extra logic checks necessary for the `#[pallet::tasks_experimental]` feature.
-	fn resolve_tasks(
-		item_span: &proc_macro2::Span,
-		tasks: &Option<tasks::TasksDef>,
-		task_enum: &Option<tasks::TaskEnumDef>,
-	) -> syn::Result<()> {
-		// ensure that if `task_enum` is specified, `tasks` is also specified
-		if task_enum.is_some() && tasks.is_none() {
-			return Err(syn::Error::new(
-				*item_span,
-				"Missing `#[pallet::tasks_experimental]` impl",
-			));
-		}
-
-		Ok(())
 	}
 
 	/// Check that usage of trait `Config` is consistent with the definition, i.e. it is used with
