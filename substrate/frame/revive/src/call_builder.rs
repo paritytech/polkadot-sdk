@@ -307,6 +307,27 @@ where
 		Ok(contract)
 	}
 
+	/// Create a new contract with the supplied storage item count and size each, stored under
+	/// variable sized keys of the maximum length.
+	pub fn with_max_key_storage(
+		code: VmBinaryModule,
+		stor_num: u32,
+		stor_size: u32,
+	) -> Result<Self, &'static str> {
+		let contract = Contract::<T>::new(code, vec![])?;
+		let info = contract.info()?;
+		for i in 0..stor_num {
+			let key = (0u32..)
+				.flat_map(|j| T::Hashing::hash_of(&(i, j)).as_ref().to_vec())
+				.take(limits::STORAGE_KEY_BYTES as usize)
+				.collect();
+			let key = Key::try_from_var(key).map_err(|_| "Key too big for storage")?;
+			info.write(&key, Some(vec![42u8; stor_size as usize]), None, false)
+				.map_err(|_| "Failed to write storage")?;
+		}
+		Ok(contract)
+	}
+
 	/// Store the supplied storage items into this contracts storage.
 	pub fn store(&self, items: &Vec<([u8; 32], Vec<u8>)>) -> Result<(), &'static str> {
 		let info = self.info()?;
