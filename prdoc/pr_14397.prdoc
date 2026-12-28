@@ -8,10 +8,8 @@ doc:
 crates:
 - name: cumulus-pallet-parachain-system
   bump: major
-  validate: false
 - name: cumulus-primitives-spec-messaging
   bump: major
-  validate: false
 - name: cumulus-pallet-aura-ext
   bump: patch
 - name: cumulus-pallet-xcmp-queue
