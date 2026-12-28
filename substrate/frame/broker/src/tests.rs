@@ -1503,6 +1503,49 @@ fn instapool_contributions_cannot_be_duplicated_through_repooling() {
 }
 
 #[test]
+fn transferring_provisionally_pooled_region_before_begin_unpools_it() {
+	TestExt::new().endow(1, 1000).execute_with(|| {
+		assert_ok!(Broker::do_start_sales(100, 1));
+		advance_to(2);
+
+		let region_id = Broker::do_purchase(1, u64::max_value()).unwrap();
+		assert_ok!(Broker::do_pool(region_id, None, 2, Provisional));
+
+		// Transferring before the region has started removes it from the pool.
+		assert_ok!(Broker::do_transfer(region_id, Some(1), 3));
+		assert_eq!(InstaPoolContribution::<Test>::iter().count(), 0);
+		assert_eq!(InstaPoolIo::<Test>::get(region_id.begin).private, 0);
+
+		// The new owner can pool it again.
+		assert_ok!(Broker::do_pool(region_id, Some(3), 3, Provisional));
+		assert_eq!(
+			InstaPoolContribution::<Test>::get(region_id),
+			Some(ContributionRecord { length: 3, payee: 3 })
+		);
+		assert_eq!(InstaPoolIo::<Test>::get(region_id.begin).private, 80);
+	});
+}
+
+#[test]
+fn transferring_provisionally_pooled_region_after_begin_unpools_it() {
+	TestExt::new().endow(1, 1000).execute_with(|| {
+		assert_ok!(Broker::do_start_sales(100, 1));
+		advance_to(2);
+
+		let region_id = Broker::do_purchase(1, u64::max_value()).unwrap();
+		assert_ok!(Broker::do_pool(region_id, None, 2, Provisional));
+
+		// Transferring once the region has started removes it from the pool.
+		advance_to(8);
+		assert_ok!(Broker::do_transfer(region_id, Some(1), 3));
+		assert_eq!(InstaPoolContribution::<Test>::iter().count(), 0);
+
+		advance_to(12);
+		assert_eq!(InstaPoolHistory::<Test>::get(6).unwrap().private_contributions, 0);
+	});
+}
+
+#[test]
 fn initialize_with_system_paras_works() {
 	TestExt::new().execute_with(|| {
 		let item = ScheduleItem { assignment: Task(1u32), mask: CoreMask::complete() };

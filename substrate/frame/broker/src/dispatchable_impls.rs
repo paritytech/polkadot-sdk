@@ -232,11 +232,16 @@ impl<T: Config> Pallet<T> {
 		maybe_check_owner: Option<T::AccountId>,
 		new_owner: T::AccountId,
 	) -> Result<(), Error<T>> {
+		let status = Status::<T>::get().ok_or(Error::<T>::Uninitialized)?;
 		let mut region = Regions::<T>::get(&region_id).ok_or(Error::<T>::UnknownRegion)?;
 
 		if let Some(check_owner) = maybe_check_owner {
 			ensure!(Some(check_owner) == region.owner, Error::<T>::NotOwner);
 		}
+
+		// Remove this region from the pool in case it has been pooled provisionally, so that the
+		// payee of the old owner stops earning revenue for it.
+		Self::force_unpool_region(region_id, &region, &status);
 
 		let old_owner = region.owner;
 		region.owner = Some(new_owner);
