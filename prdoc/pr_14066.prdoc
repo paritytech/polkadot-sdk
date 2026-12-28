@@ -1,0 +1,14 @@
+title: Fix staking runtime API crate descriptions and the `log2` doc
+doc:
+- audience: Runtime Dev
+  description: |-
+    `pallet-staking-runtime-api` and `pallet-staking-async-runtime-api` no longer describe
+    themselves as the transaction payment runtime API. The `log2` doc in
+    `pallet-staking-reward-curve` now names `p` as the numerator and `q` as the denominator.
+crates:
+- name: pallet-staking-runtime-api
+  bump: patch
+- name: pallet-staking-async-runtime-api
+  bump: patch
+- name: pallet-staking-reward-curve
+  bump: none
