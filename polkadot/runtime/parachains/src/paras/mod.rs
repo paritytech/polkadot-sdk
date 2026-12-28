@@ -1481,11 +1481,15 @@ impl<T: Config> Pallet<T> {
 	/// outside of this module. That means this function does all checks necessary to ensure
 	/// that some external code is allowed to trigger a code upgrade. We do not do auth checks,
 	/// that should be handled by whomever calls this function.
+	///
+	/// The para must be registered and neither onboarding nor offboarding.
 	pub(crate) fn schedule_code_upgrade_external(
 		id: ParaId,
 		new_code: ValidationCode,
 		upgrade_strategy: UpgradeStrategy,
 	) -> DispatchResult {
+		// A para that is not registered, or is on its way in or out, cannot upgrade code.
+		ensure!(Self::is_valid_para(id), Error::<T>::NotRegistered);
 		// Check that we can schedule an upgrade at all.
 		ensure!(Self::can_upgrade_validation_code(id), Error::<T>::CannotUpgradeCode);
 		let config = configuration::ActiveConfig::<T>::get();

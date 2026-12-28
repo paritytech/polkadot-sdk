@@ -154,6 +154,44 @@ fn schedule_code_upgrade_validates_code() {
 }
 
 #[test]
+fn schedule_code_upgrade_requires_an_onboarded_para() {
+	new_test_ext().execute_with(|| {
+		const START_SESSION_INDEX: SessionIndex = 1;
+		run_to_session(START_SESSION_INDEX);
+
+		let para_id = LOWEST_PUBLIC_ID;
+		let validation_code = test_validation_code(32);
+		let schedule = || {
+			mock::Registrar::schedule_code_upgrade(
+				RuntimeOrigin::signed(1),
+				para_id,
+				test_validation_code(64),
+			)
+		};
+
+		// A reserved para ID has a manager but no code to upgrade. An upgrade scheduled here would
+		// outlive `deregister`, which refunds the whole deposit of a para that was never
+		// registered.
+		assert_ok!(mock::Registrar::reserve(RuntimeOrigin::signed(1)));
+		assert_noop!(schedule(), paras::Error::<Test>::NotRegistered);
+
+		// Registered, but still onboarding.
+		assert_ok!(mock::Registrar::register(
+			RuntimeOrigin::signed(1),
+			para_id,
+			test_genesis_head(32),
+			validation_code.clone(),
+		));
+		assert_noop!(schedule(), paras::Error::<Test>::NotRegistered);
+
+		conclude_pvf_checking::<Test>(&validation_code, VALIDATORS, START_SESSION_INDEX);
+		run_to_session(START_SESSION_INDEX + 2);
+		assert!(Parachains::is_parathread(para_id));
+		assert_ok!(schedule());
+	});
+}
+
+#[test]
 fn set_current_head_validates_para_and_head_size() {
 	new_test_ext().execute_with(|| {
 		const START_SESSION_INDEX: SessionIndex = 1;

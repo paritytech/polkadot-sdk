@@ -393,6 +393,8 @@ pub trait ParachainRegistrar {
 	fn setup_worst_case_code_upgrade(para_id: ParaId) -> sp_runtime::DispatchResult;
 
 	/// Schedule a validation code upgrade for `para_id`.
+	///
+	/// Fails if `para_id` is not registered, or is onboarding or offboarding.
 	fn schedule_code_upgrade(
 		para_id: ParaId,
 		validation_code: Vec<u8>,
