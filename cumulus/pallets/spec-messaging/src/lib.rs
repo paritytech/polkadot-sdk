@@ -151,10 +151,11 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxInFlight: Get<u32>;
 
-		/// Per-block cap on ordinary sends. Inherent Close signals and register publications
-		/// are charged to the operation that requires them. Sends from hooks, such as XCM the
-		/// message queue executes, skip the block-room check, so size this cap so that its
-		/// sends, one commit per stream they touch, and the next block's drain fit a block.
+		/// Per-block cap on ordinary sends. Of the XCM sends, only those from hooks may use the
+		/// last quarter. Inherent Close signals and register publications are charged to the
+		/// operation that requires them. Sends from hooks, such as XCM the message queue executes,
+		/// skip the block-room check, so size this cap so that its sends, one commit per stream
+		/// they touch, and the next block's drain fit a block.
 		#[pallet::constant]
 		type MaxSendsPerBlock: Get<u32>;
 
@@ -1257,7 +1258,10 @@ impl<T: Config> Pallet<T> {
 
 		Self::can_send_next_block(channel, data_len)?;
 		if let Some(state) = state {
-			ensure!(state.sends < T::MaxSendsPerBlock::get(), Error::<T>::TooManySends);
+			ensure!(
+				state.sends < Self::usable_part(T::MaxSendsPerBlock::get()),
+				Error::<T>::TooManySends
+			);
 		}
 		Ok(())
 	}
@@ -1275,7 +1279,10 @@ impl<T: Config> Pallet<T> {
 		let max_size = state.send_size_limit().ok_or(Error::<T>::NotOpen)?;
 		ensure!(leaf_len <= u64::from(max_size), Error::<T>::MessageTooBig);
 
-		ensure!(Self::in_flight(channel, &state) < Self::credit_limit(), Error::<T>::NoCredit);
+		ensure!(
+			Self::in_flight(channel, &state) < u64::from(Self::usable_part(T::MaxInFlight::get())),
+			Error::<T>::NoCredit
+		);
 
 		Ok(())
 	}
@@ -1284,15 +1291,14 @@ impl<T: Config> Pallet<T> {
 		Self::sent_count(channel.data_stream()).saturating_sub(state.acknowledged_up_to().0)
 	}
 
-	/// A refused transaction rolls back, but refusing XCM that the message queue forwards can trap
-	/// its assets.
-	fn credit_limit() -> u64 {
-		let max = T::MaxInFlight::get();
-		let reserved = match frame_system::Pallet::<T>::execution_phase() {
-			Some(Phase::Initialization | Phase::Finalization) => 0,
-			_ => max / 4,
-		};
-		u64::from(max - reserved)
+	/// How much of a send limit is usable now: only hooks get the last quarter. A refused
+	/// transaction rolls back, but refusing XCM that the message queue forwards can trap its
+	/// assets.
+	fn usable_part(max: u32) -> u32 {
+		match frame_system::Pallet::<T>::execution_phase() {
+			Some(Phase::Initialization | Phase::Finalization) => max,
+			_ => max - max / 4,
+		}
 	}
 
 	pub(crate) fn send(channel: OutChannelId, data: Vec<u8>) -> Result<MessagePosition, Error<T>> {
