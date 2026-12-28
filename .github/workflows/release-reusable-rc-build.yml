@@ -169,12 +169,12 @@ jobs:
          run: echo "ARTIFACTS_PATH=${GITHUB_WORKSPACE}/artifacts/${{ matrix.binaries }}" >> $GITHUB_ENV
 
        - name: Set up Homebrew
-         uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # master from 12.09.2024
+         uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # master from 12.09.2024
        - name: Set homebrew binaries location on path
          run: echo "/opt/homebrew/bin" >>  $GITHUB_PATH
 
        - name: Install rust ${{ env.RUST_VERSION }}
-         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
          with:
            cache: false
            toolchain: ${{ env.RUST_VERSION }}
