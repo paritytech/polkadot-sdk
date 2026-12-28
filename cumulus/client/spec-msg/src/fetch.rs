@@ -34,11 +34,17 @@ use cumulus_primitives_spec_messaging_protocol::{
 use futures::{select, stream::FuturesUnordered, Future, FutureExt, StreamExt};
 use futures_timer::Delay;
 use parking_lot::Mutex;
-use sc_network::{IfDisconnected, NetworkRequest, PeerId, ProtocolName};
+use sc_network::{
+	request_responses::RequestFailure, IfDisconnected, NetworkRequest, PeerId, ProtocolName,
+};
 use std::{
 	collections::{BTreeMap, HashSet},
 	sync::Arc,
+	time::Duration,
 };
+
+/// How often a request checks whether the peer another request is dialing is connected.
+const DIAL_RETRY: Duration = Duration::from_millis(100);
 
 /// How a request reaches a source's collators.
 #[async_trait::async_trait]
@@ -88,6 +94,8 @@ pub struct NetworkTransport {
 	network: Arc<dyn NetworkRequest + Send + Sync>,
 	protocol: ProtocolName,
 	peers: BTreeMap<ParaId, Vec<PeerId>>,
+	/// The peers one of our requests is dialing.
+	dialing: Mutex<HashSet<PeerId>>,
 }
 
 impl NetworkTransport {
@@ -102,7 +110,7 @@ impl NetworkTransport {
 			let mut seen = HashSet::new();
 			ids.retain(|id| seen.insert(*id));
 		}
-		Self { network, protocol, peers }
+		Self { network, protocol, peers, dialing: Mutex::default() }
 	}
 }
 
@@ -113,10 +121,26 @@ impl Transport for NetworkTransport {
 	}
 
 	async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
-		let response = self
-			.network
-			.request(peer, self.protocol.clone(), request, None, IfDisconnected::TryConnect)
-			.map(|result| result.map(|(response, _)| response).map_err(|e| e.to_string()));
+		let send = |connect| {
+			self.network
+				.request(peer, self.protocol.clone(), request.clone(), None, connect)
+		};
+		// litep2p keeps only the last request to a peer it is dialing, so one request dials and the
+		// others wait until the peer is connected.
+		let response = async {
+			loop {
+				match send(IfDisconnected::ImmediateError).await {
+					Err(RequestFailure::NotConnected) => {},
+					result => return result,
+				}
+				if self.dialing.lock().insert(peer) {
+					sp_core::defer!(self.dialing.lock().remove(&peer););
+					return send(IfDisconnected::TryConnect).await;
+				}
+				Delay::new(DIAL_RETRY).await;
+			}
+		}
+		.map(|result| result.map(|(response, _)| response).map_err(|e| e.to_string()));
 		request_with_timeout(response, Delay::new(2 * TIMEOUT)).await
 	}
 }

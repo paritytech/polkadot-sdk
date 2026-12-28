@@ -26,6 +26,7 @@ sc-client-api = { workspace = true, default-features = true }
 sc-network = { workspace = true, default-features = true }
 sp-api = { workspace = true, default-features = true }
 sp-blockchain = { workspace = true, default-features = true }
+sp-core = { workspace = true, default-features = true }
 sp-runtime = { workspace = true, default-features = true }
 
 # Polkadot
@@ -42,5 +43,4 @@ cumulus-relay-chain-interface = { workspace = true, default-features = true }
 [dev-dependencies]
 sc-utils = { workspace = true, default-features = true }
 sp-consensus = { workspace = true, default-features = true }
-sp-core = { workspace = true, default-features = true }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
