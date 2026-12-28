@@ -1,0 +1,19 @@
+title: 'Registrar: schedule a code upgrade only for an active para'
+doc:
+- audience: Runtime User
+  description: |-
+    `Registrar::schedule_code_upgrade` now fails with the `NotRegistered` error of the `paras`
+    pallet for paras that are not active (e.g. only reserved, onboarding or offboarding), as
+    `set_current_head` already does.
+- audience: Runtime Dev
+  description: |-
+    `polkadot_runtime_parachains::schedule_code_upgrade` now refuses such a para itself, so every
+    caller is covered, including the `ParachainRegistrar::schedule_code_upgrade` implementation
+    of `paras_registrar`. `paras::Pallet::force_schedule_code_upgrade` is unchanged.
+crates:
+- name: polkadot-runtime-parachains
+  bump: patch
+- name: polkadot-runtime-common
+  bump: patch
+- name: registrar-primitives
+  bump: patch
