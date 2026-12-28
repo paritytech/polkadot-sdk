@@ -51,6 +51,8 @@ doc:
     The delivery fee is the base fee plus the byte fee. It rises by 5% for each message in flight
     past half of `MaxInFlight` and falls as ACKs arrive. Only sends from hooks, such as XCM the
     message queue forwards, can use the last quarter of `MaxInFlight` and `MaxSendsPerBlock`.
+    Delivery fee queries and `dry_run_xcm` apply the transaction limit. Once three quarters of
+    `MaxInFlight` is in flight, they fail even for XCM that the message queue can still forward.
     HRMP can stay open. To close it, first drain both the sender and relay HRMP queues. On Asset
     Hub Westend, keep HRMP to Bridge Hub open: bridge exports still use `XcmpQueue` directly.
 
