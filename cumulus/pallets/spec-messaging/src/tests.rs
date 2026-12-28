@@ -3113,9 +3113,13 @@ mod xcm_layer {
 	#[test]
 	fn the_delivery_fee_rises_past_half_the_window_and_falls_with_acks() {
 		new_test_ext().execute_with(|| {
-			open_xcm_channel();
+			let channel = xcm_out();
+			want_open(channel);
+			let mut frontier = MmrFrontier::new();
+			let read = next_register(channel, &mut frontier, open_register());
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
 			let price = || Router::validate(&mut Some(sibling()), &mut Some(xcm())).unwrap().1;
-			let factor = || SpecMessaging::get_fee_factor(out_channel().recipient);
+			let factor = || SpecMessaging::get_fee_factor(channel.recipient);
 			let base = price();
 			for _ in 0..MaxInFlight::get() / 2 {
 				assert_ok!(send_xcm::<Router>(sibling(), xcm()));
@@ -3127,10 +3131,20 @@ mod xcm_layer {
 			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
 			assert_eq!(factor(), FixedU128::from_rational(11025, 10000));
 
-			OutChannels::<Test>::mutate(xcm_out(), |state| {
-				let applied = state.as_mut().unwrap().register.as_mut().unwrap();
-				applied.register.up_to = MessagePosition(2);
-			});
+			// Raising the message size republishes the same watermark.
+			roll_one_block();
+			let raised = Register {
+				status: RegisterStatus::Open { max_message_size: 2048 },
+				..open_register()
+			};
+			let read = next_register(channel, &mut frontier, raised);
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
+			assert_eq!(factor(), FixedU128::from_rational(11025, 10000));
+
+			roll_one_block();
+			let ack = Register { up_to: MessagePosition(2), ..raised };
+			let read = next_register(channel, &mut frontier, ack);
+			assert_ok!(SpecMessaging::enact_messages(RuntimeOrigin::none(), read));
 			assert_eq!((factor(), price()), (FixedU128::from_u32(1), base));
 		});
 	}
