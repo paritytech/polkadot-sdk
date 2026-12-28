@@ -1,0 +1,9 @@
+title: 'pallet-bulletin-data-renewal: `can_renew` rejects already-registered content'
+doc:
+- audience: Runtime User
+  description: |-
+    `can_renew` returned `true` for content that already has a renewal registered, while `renew`
+    is rejected for it. It now returns `false`, as `renew` validation does.
+crates:
+- name: pallet-bulletin-data-renewal
+  bump: patch
