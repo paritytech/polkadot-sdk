@@ -285,7 +285,10 @@ impl<T: Config<I>, I: 'static> fungible::InspectHold<T::AccountId> for Pallet<T,
 			return false;
 		}
 		let holds = Holds::<T, I>::get(who);
-		!(holds.is_full() && !holds.iter().any(|x| &x.id == reason))
+		if holds.is_full() && !holds.iter().any(|x| &x.id == reason) {
+			return false;
+		}
+		true
 	}
 }
 

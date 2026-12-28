@@ -118,11 +118,13 @@ impl CheckSuspension for Tuple {
 		max_weight: Weight,
 		properties: &mut Properties,
 	) -> bool {
-		let mut result = false;
 		for_tuples!( #(
-			result = result || Tuple::is_suspended(origin, instruction, max_weight, properties);
+			if Tuple::is_suspended(origin, instruction, max_weight, properties) {
+				return true
+			}
 		)* );
-		result
+
+		false
 	}
 }
 

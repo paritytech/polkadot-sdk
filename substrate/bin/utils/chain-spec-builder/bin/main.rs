@@ -23,7 +23,7 @@ use staging_chain_spec_builder as chain_spec_builder;
 // avoid error message escaping
 fn main() {
 	match inner_main() {
-		Err(e) => eprintln!("{}", e.to_string()),
+		Err(e) => eprintln!("{}", format!("{e}")),
 		_ => {},
 	}
 }

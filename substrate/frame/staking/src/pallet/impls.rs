@@ -2233,7 +2233,7 @@ impl<T: Config> Pallet<T> {
 		);
 
 		use frame_support::traits::fungible::Inspect;
-		if T::CurrencyToVote::will_downscale(T::Currency::total_issuance()).unwrap_or(false) {
+		if T::CurrencyToVote::will_downscale(T::Currency::total_issuance()).map_or(false, |x| x) {
 			log!(warn, "total issuance will cause T::CurrencyToVote to downscale -- report to maintainers.")
 		}
 

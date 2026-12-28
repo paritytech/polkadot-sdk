@@ -62,9 +62,10 @@ fn insert_blocks(db: &Backend<Block>, storage: Vec<(Vec<u8>, Vec<u8>)>) -> H256 
 
 	db.commit_operation(op).unwrap();
 
+	let mut number = 1;
 	let mut parent_hash = header.hash();
 
-	for (number, i) in (1..).zip(0..10) {
+	for i in 0..10 {
 		let mut op = db.begin_operation().unwrap();
 
 		db.begin_state_operation(&mut op, parent_hash).unwrap();
@@ -99,6 +100,7 @@ fn insert_blocks(db: &Backend<Block>, storage: Vec<(Vec<u8>, Vec<u8>)>) -> H256 
 
 		db.commit_operation(op).unwrap();
 
+		number += 1;
 		parent_hash = header.hash();
 	}
 

@@ -321,7 +321,11 @@ pub mod pallet {
 			let remaining_lease = registration
 				.valid_till
 				.saturating_sub(frame_system::Pallet::<T>::block_number());
-			remaining_lease > Self::required_registration_lease()
+			if remaining_lease <= Self::required_registration_lease() {
+				return false;
+			}
+
+			true
 		}
 
 		/// Slash and `deregister` relayer. This function slashes all staked balance.

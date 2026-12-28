@@ -108,7 +108,10 @@ where
 
 			// If the address was created and destructed we do not trace it
 			post.retain(|addr, _| {
-				!(self.created_addrs.contains(addr) && self.destructed_addrs.contains(addr))
+				if self.created_addrs.contains(addr) && self.destructed_addrs.contains(addr) {
+					return false;
+				}
+				true
 			});
 
 			pre.retain(|addr, pre_info| {

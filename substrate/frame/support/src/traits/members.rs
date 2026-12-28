@@ -34,11 +34,10 @@ pub trait Contains<T> {
 #[cfg_attr(feature = "tuples-128", impl_for_tuples(128))]
 impl<T> Contains<T> for Tuple {
 	fn contains(t: &T) -> bool {
-		let mut result = false;
 		for_tuples!( #(
-			result = result || Tuple::contains(t);
+			if Tuple::contains(t) { return true }
 		)* );
-		result
+		false
 	}
 }
 
@@ -53,11 +52,10 @@ pub trait ContainsPair<A, B> {
 #[cfg_attr(feature = "tuples-128", impl_for_tuples(128))]
 impl<A, B> ContainsPair<A, B> for Tuple {
 	fn contains(a: &A, b: &B) -> bool {
-		let mut result = false;
 		for_tuples!( #(
-			result = result || Tuple::contains(a, b);
+			if Tuple::contains(a, b) { return true }
 		)* );
-		result
+		false
 	}
 }
 
@@ -80,11 +78,10 @@ pub trait ContainsCallVariant {
 #[cfg_attr(feature = "tuples-128", impl_for_tuples(128))]
 impl ContainsCallVariant for Tuple {
 	fn contains(pallet_index: u8, call_index: u8) -> bool {
-		let mut result = false;
 		for_tuples!( #(
-			result = result || Tuple::contains(pallet_index, call_index);
+			if Tuple::contains(pallet_index, call_index) { return true }
 		)* );
-		result
+		false
 	}
 }
 

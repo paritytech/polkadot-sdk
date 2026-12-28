@@ -646,20 +646,31 @@ default_constructed_unit_structs = { level = "allow", priority = 2 } # stylistic
 derivable_impls = { level = "allow", priority = 2 }                  # false positives
 eq_op = { level = "allow", priority = 2 }                            # In tests we test equality.
 erasing_op = { level = "allow", priority = 2 }                       # E.g. 0 * DOLLARS
+explicit_counter_loop = { level = "allow", priority = 2 }            # Rust 1.100
 extra_unused_type_parameters = { level = "allow", priority = 2 }     # stylistic
 identity_op = { level = "allow", priority = 2 }                      # One case where we do 0 +
 if_same_then_else = { level = "allow", priority = 2 }
+iter_kv_map = { level = "allow", priority = 2 }                      # Rust 1.100
+manual_checked_ops = { level = "allow", priority = 2 }               # Rust 1.100
+manual_option_zip = { level = "allow", priority = 2 }                # Rust 1.100
+map_or_identity = { level = "allow", priority = 2 }                  # Rust 1.100
+needless_bool = { level = "allow", priority = 2 }                    # Rust 1.100
 needless_lifetimes = { level = "allow", priority = 2 }               # generated code
 needless_option_as_deref = { level = "allow", priority = 2 }         # false positives
 nonminimal_bool = { level = "allow", priority = 2 }                  # maybe
 option_map_unit_fn = { level = "allow", priority = 2 }               # stylistic
+some_filter = { level = "allow", priority = 2 }                      # Rust 1.100
 stable_sort_primitive = { level = "allow", priority = 2 }            # prefer stable sort
 too_many_arguments = { level = "allow", priority = 2 }               # (Turning this on would lead to)
 type_complexity = { level = "allow", priority = 2 }                  # raison d'etre
 unit_arg = { level = "allow", priority = 2 }                         # stylistic
 unnecessary_cast = { level = "allow", priority = 2 }                 # Types may change
+unnecessary_get_then_check = { level = "allow", priority = 2 }       # Rust 1.100
+unnecessary_sort_by = { level = "allow", priority = 2 }              # Rust 1.100
 useless_conversion = { level = "allow", priority = 2 }               # Types may change
+useless_format = { level = "allow", priority = 2 }                   # Rust 1.100
 while_immutable_condition = { level = "allow", priority = 2 }        # false positives
+while_let_loop = { level = "allow", priority = 2 }                   # Rust 1.100
 zero_prefixed_literal = { level = "allow", priority = 2 }            # 00_1000_000
 
 [workspace.dependencies]

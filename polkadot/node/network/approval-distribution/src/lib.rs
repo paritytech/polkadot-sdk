@@ -815,7 +815,7 @@ impl State {
 								hashes.iter().filter(|hash| {
 									self.blocks
 										.get(&hash)
-										.map(|block| block.known_by.contains_key(&peer_id))
+										.map(|block| block.known_by.get(&peer_id).is_some())
 										.unwrap_or_default()
 								})
 							});

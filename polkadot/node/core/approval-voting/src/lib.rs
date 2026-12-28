@@ -658,7 +658,9 @@ impl Wakeups {
 
 	fn prune_finalized_wakeups(&mut self, finalized_number: BlockNumber) {
 		let after = self.block_numbers.split_off(&(finalized_number + 1));
-		let pruned_blocks: HashSet<_> = std::mem::replace(&mut self.block_numbers, after).into_values().flatten()
+		let pruned_blocks: HashSet<_> = std::mem::replace(&mut self.block_numbers, after)
+			.into_iter()
+			.flat_map(|(_number, hashes)| hashes)
 			.collect();
 
 		let mut pruned_wakeups = BTreeMap::new();
