@@ -1,0 +1,9 @@
+title: 'pallet-revive: benchmark deletion queue with variable sized keys'
+doc:
+- audience: Runtime Dev
+  description: The `deletion_queue_per_trie_key` benchmark created the contract storage
+    with fixed size keys only. Contracts can also use variable sized keys. The benchmark
+    now uses variable sized keys,  so the measured weight covers both kinds.
+crates:
+- name: pallet-revive
+  bump: minor
