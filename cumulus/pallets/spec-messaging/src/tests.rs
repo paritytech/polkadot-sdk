@@ -3159,6 +3159,31 @@ mod xcm_layer {
 	}
 
 	#[test]
+	fn only_hooks_can_use_the_last_quarter_of_the_block_send_cap() {
+		new_test_ext().execute_with(|| {
+			MaxSendsPerBlock::set(4);
+			open_xcm_channel();
+			let other = OutChannelId { recipient: ParaId::from(3000), ..xcm_out() };
+			OutChannels::<Test>::insert(other, OutChannels::<Test>::get(xcm_out()).unwrap());
+			System::note_finished_initialize();
+			// Both lanes have window left, so only the block's cap can refuse a send.
+			for lane in [xcm_out(), other, other] {
+				assert_ok!(SpecMessaging::send(lane, b"x".to_vec()));
+			}
+			let late = SpecMessaging::send(other, b"x".to_vec());
+
+			// `on_idle`, where the message queue forwards XCM.
+			System::note_finished_extrinsics();
+			assert_ok!(send_xcm::<Router>(sibling(), xcm()));
+			assert_eq!(late, Err(Error::<Test>::TooManySends));
+			assert_eq!(
+				SpecMessaging::send(xcm_out(), b"x".to_vec()),
+				Err(Error::<Test>::TooManySends)
+			);
+		});
+	}
+
+	#[test]
 	fn an_open_channel_without_credit_is_a_hard_error() {
 		new_test_ext().execute_with(|| {
 			open_xcm_channel();

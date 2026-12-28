@@ -50,7 +50,7 @@ doc:
     Delivery fee queries at finalized blocks use the lane's message size limit and remaining credit.
     The delivery fee is the base fee plus the byte fee. It rises by 5% for each message in flight
     past half of `MaxInFlight` and falls as ACKs arrive. Only sends from hooks, such as XCM the
-    message queue forwards, can use the last quarter of `MaxInFlight`.
+    message queue forwards, can use the last quarter of `MaxInFlight` and `MaxSendsPerBlock`.
     HRMP can stay open. To close it, first drain both the sender and relay HRMP queues. On Asset
     Hub Westend, keep HRMP to Bridge Hub open: bridge exports still use `XcmpQueue` directly.
 
