@@ -14,6 +14,7 @@
   "protocolId": null,
   "relay_chain": "westend",
   "properties": {
+    "ss58Format": 42,
     "tokenDecimals": 12,
     "tokenSymbol": "WND"
   },

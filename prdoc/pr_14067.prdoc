@@ -1,0 +1,10 @@
+title: 'Westend system chain specs: add `ss58Format`'
+doc:
+- audience: Node Operator
+  description: |-
+    The built-in `asset-hub-westend`, `bridge-hub-westend` and `collectives-westend` chain
+    specs now set `ss58Format` to 42, so `system_properties` returns it, as it already does for
+    Westend, Coretime Westend and People Westend. The genesis is unchanged.
+crates:
+- name: polkadot-parachain-bin
+  bump: patch
