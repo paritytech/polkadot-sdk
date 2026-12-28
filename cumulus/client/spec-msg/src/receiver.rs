@@ -332,12 +332,12 @@ where
 		eligible: &BTreeMap<ParaId, StreamsRoot>,
 	) -> MessagingInherentData {
 		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
-		self.plan_locked(&self.state.lock(), view, eligible, rotation)
+		self.plan_locked(&mut self.state.lock(), view, eligible, rotation)
 	}
 
 	fn plan_locked(
 		&self,
-		state: &State,
+		state: &mut State,
 		view: &ChainView,
 		roots: &BTreeMap<ParaId, StreamsRoot>,
 		rotation: usize,
@@ -370,15 +370,15 @@ where
 				break;
 			}
 			let (src, stream) = id.sender_data_stream(self.us);
-			let Some((pool, root)) = source(src) else { continue };
+			let (Some(pool), Some(root)) = (state.sources.get_mut(&src), roots.get(&src)) else {
+				continue;
+			};
 			if let Some(count) =
 				ready_prefix(pool, stream, stored, root, max_payloads as usize, max_bytes)
 			{
-				let payloads = pool
-					.contiguous_from(&stream, stored.leaf_count())
-					.take(count)
-					.cloned()
-					.collect();
+				let start = stored.leaf_count();
+				let payloads = pool.contiguous_from(&stream, start).take(count).cloned().collect();
+				pool.keep_leaves(stream, *root, start..start + count as u64);
 				slots -= 1;
 				data.channels.insert(*id, payloads);
 			}
@@ -433,8 +433,8 @@ where
 	{
 		let rotation = self.rotation.fetch_add(1, Ordering::Relaxed);
 		let (preferred, queries) = {
-			let state = self.state.lock();
-			let preferred = self.plan_locked(&state, view, &roots, rotation);
+			let mut state = self.state.lock();
+			let preferred = self.plan_locked(&mut state, view, &roots, rotation);
 			let offered: BTreeSet<_> = preferred
 				.channels
 				.keys()
@@ -466,7 +466,7 @@ where
 		.await;
 
 		// A round can complete while the relay answers. Select again against the current pool.
-		let state = self.state.lock();
+		let mut state = self.state.lock();
 		for (source, result) in windows {
 			let (Ok(eligible), Some(pool)) = (result, state.sources.get(&source)) else { continue };
 			let newest = roots[&source];
@@ -476,7 +476,7 @@ where
 				roots.insert(source, root);
 			}
 		}
-		self.plan_locked(&state, view, &roots, rotation)
+		self.plan_locked(&mut state, view, &roots, rotation)
 	}
 
 	/// Drop the material that blocks built on `finalized`, the view at the finalized block, can no
@@ -493,6 +493,7 @@ where
 			// A forgotten source's payloads served only the blocks built before.
 			if pool.forgotten {
 				pool.payloads.clear();
+				pool.leaves.clear();
 			}
 		}
 	}
@@ -765,7 +766,7 @@ fn lifts_to(pool: &SourcePool, stream: &StreamId, end: &MmrFrontier, root: &Stre
 	build_requires_entry(&streams, &[lift]) == Ok(*root)
 }
 
-/// The binding of `stream` at `end` under `root`, computed from a later one and the payloads in
+/// The binding of `stream` at `end` under `root`, computed from a later one and the leaves in
 /// between. `create_inherent` may admit only a prefix of a planned channel item, so a block can
 /// end before the endpoint the node bound.
 fn rebased_binding(
@@ -776,12 +777,8 @@ fn rebased_binding(
 ) -> Option<Binding> {
 	let count = end.leaf_count();
 	pool.bindings_above(stream, count, root).find_map(|(later, binding)| {
-		let wanted = usize::try_from(later - count).ok()?;
 		let leaves: Vec<_> =
-			pool.contiguous_from(stream, count).take(wanted).map(|p| leaf_hash(p)).collect();
-		if leaves.len() != wanted {
-			return None;
-		}
+			(count..later).map(|at| pool.leaf(stream, at, root)).collect::<Option<_>>()?;
 		let extension = binding.extension.rebase(end, &leaves)?;
 		Some(Binding { extension, tree_proof: binding.tree_proof.clone() })
 	})

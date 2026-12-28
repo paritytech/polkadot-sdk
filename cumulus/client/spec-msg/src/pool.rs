@@ -18,7 +18,9 @@
 //! The receiver caches verified channel payloads, `Ack` heads and lift proofs per source.
 
 use crate::receiver::buffer_full;
-use cumulus_primitives_spec_messaging::{MmrExtensionProof, MmrFrontier, StreamId, StreamsRoot};
+use cumulus_primitives_spec_messaging::{
+	leaf_hash, MmrExtensionProof, MmrFrontier, StreamId, StreamsRoot,
+};
 use cumulus_primitives_spec_messaging_protocol::HeadResponse;
 pub use cumulus_primitives_spec_messaging_protocol::Lift as Binding;
 use polkadot_core_primitives::Hash;
@@ -57,6 +59,9 @@ pub struct SourcePool {
 	pub(crate) payloads: BTreeMap<StreamId, BTreeMap<u64, Vec<u8>>>,
 	/// Head reads by `Ack` stream and root hash. A block can use an older root than the newest.
 	pub(crate) heads: BTreeMap<StreamId, BTreeMap<Hash, HeadRead>>,
+	/// Leaf hashes of the offered payloads by channel stream, root hash and position. A block the
+	/// runtime cut still lifts under its root after another fork replaced the payloads.
+	pub(crate) leaves: BTreeMap<StreamId, BTreeMap<Hash, BTreeMap<u64, Hash>>>,
 	/// Bindings by `(stream, leaf count)` and root hash.
 	pub(crate) bindings: BTreeMap<(StreamId, u64), BTreeMap<Hash, Binding>>,
 	/// Per channel, the receiver cursor at fetch time through to the newest root's leaf count.
@@ -96,6 +101,9 @@ impl SourcePool {
 				for by_root in self.heads.values_mut() {
 					by_root.remove(&old.0);
 				}
+				for by_root in self.leaves.values_mut() {
+					by_root.remove(&old.0);
+				}
 				for by_root in self.bindings.values_mut() {
 					by_root.remove(&old.0);
 				}
@@ -115,6 +123,26 @@ impl SourcePool {
 		}
 	}
 
+	/// Keep the leaf hashes that a block built on this offer under `root` can need for its lift,
+	/// wherever the runtime cuts it.
+	pub fn keep_leaves(&mut self, stream: StreamId, root: StreamsRoot, offered: Range<u64>) {
+		let Some((bound, _)) = self.bindings_above(&stream, offered.end - 1, &root).next() else {
+			return;
+		};
+		let leaves: Vec<_> = (offered.start..bound)
+			.filter_map(|at| Some((at, self.leaf(&stream, at, &root)?)))
+			.collect();
+		self.leaves.entry(stream).or_default().entry(root.0).or_default().extend(leaves);
+	}
+
+	/// The leaf hash at `at` under `root`, from the held payload if none was kept. That payload can
+	/// be another fork's.
+	pub fn leaf(&self, stream: &StreamId, at: u64, root: &StreamsRoot) -> Option<Hash> {
+		let kept = self.leaves.get(stream).and_then(|by_root| by_root.get(&root.0)?.get(&at));
+		kept.copied()
+			.or_else(|| self.payloads.get(stream)?.get(&at).map(|payload| leaf_hash(payload)))
+	}
+
 	/// The count and total bytes of the payloads of `stream` held contiguously from `from`.
 	pub fn buffered(&self, stream: &StreamId, from: u64) -> (u64, u64) {
 		self.contiguous_from(stream, from)
@@ -132,8 +160,13 @@ impl SourcePool {
 			.map(|((_, payload), _)| payload)
 	}
 
-	/// Drop the payloads of `stream` below `cursor`.
+	/// Drop the payloads of `stream` below `cursor`, and their hashes.
 	pub fn prune_payloads(&mut self, stream: &StreamId, cursor: u64) {
+		for leaves in
+			self.leaves.get_mut(stream).into_iter().flat_map(|by_root| by_root.values_mut())
+		{
+			*leaves = leaves.split_off(&cursor);
+		}
 		if let Some(stored) = self.payloads.get_mut(stream) {
 			*stored = stored.split_off(&cursor);
 		}
@@ -223,6 +256,7 @@ impl SourcePool {
 			finalized.range(*stream..=last).next().is_none_or(|(id, _)| id == stream)
 		};
 		self.payloads.retain(|stream, _| keep_stream(stream));
+		self.leaves.retain(|stream, _| keep_stream(stream));
 		self.reach.retain(|stream, _| keep_stream(stream));
 		self.heads.retain(|stream, _| keep_stream(stream));
 
