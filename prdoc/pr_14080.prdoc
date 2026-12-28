@@ -25,6 +25,9 @@ doc:
     starts consuming it once every earlier lane is closed and the shared queue has room.
     The receiver accepts a lane first, then the sender opens it. Opening moves new XCM off HRMP at
     once, and that XCM fails until the sender applies the receiver's first register.
+    `pallet-validator-set-announcer` sends each era's validator set once and does not retry failed
+    sends. Do not open an XCM lane to any of its destinations until the announcer supports retries.
+    When accepting the lane, set a `max_message_size` that fits the full announcement.
     Accept only the lane number the sender will open, and force-close any lower lane it never used:
     the oldest lane blocks every later one.
     The receiver chooses each lane's message size on acceptance and can raise it in place; lowering
