@@ -4,10 +4,6 @@ doc:
   description: |-
     Moves the Individuality pallets, precompiles and their shared library `indiv-support` from [paritytech/individuality-community](https://github.com/paritytech/individuality-community) at `8e0f4d6` into `substrate/frame/individuality/`. The code is unchanged. Runtimes and deployment tooling stay in Individuality.
 
-    ## Integration
-
-    These are new crates. Crate names, calls, storage and events are unchanged, so no migration is needed. Individuality's paseo next runtimes switch from local paths to these crates.
-
     ## Changes
 
     - `substrate/frame/individuality/`: 25 pallets, `indiv-support`, 4 precompile crates and the test-only `indiv-precompile-fixtures`.
