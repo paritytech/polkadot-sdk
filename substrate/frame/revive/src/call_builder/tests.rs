@@ -15,12 +15,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::VmBinaryModule;
+use super::{Contract, VmBinaryModule};
 use crate::{
 	SENTINEL,
-	limits::code::{BASIC_BLOCK_SIZE, INTERPRETER_CACHE_BYTES, check_pvm_code},
+	exec::Key,
+	limits::{
+		self,
+		code::{BASIC_BLOCK_SIZE, INTERPRETER_CACHE_BYTES, check_pvm_code},
+	},
 	metering::{INDIRECT_JUMP_GAS, LOAD_CHAIN_GAS},
+	tests::{ExtBuilder, Test},
 };
+use frame_support::storage::child;
 use polkavm_common::program::{
 	INTERPRETER_CACHE_ENTRY_SIZE, ISA_ReviveV1, Instruction, ParsedInstruction, ProgramBlob,
 };
@@ -301,4 +307,35 @@ fn pvm_memory_benchmark_contracts() {
 			);
 		}
 	}
+}
+
+/// The trie of the `deletion_queue_per_trie_key` contract holds `k` values of the maximum size,
+/// each under a key of the maximum length a contract can write.
+#[test]
+fn deletion_queue_per_trie_key_benchmark_contract() {
+	let longest = vec![0u8; limits::STORAGE_KEY_BYTES as usize];
+	assert!(Key::try_from_var([longest.as_slice(), &[0]].concat()).is_err());
+	let max_key_len = Key::try_from_var(longest).unwrap().hash().len();
+	assert!(max_key_len > Key::Fix([0; 32]).hash().len());
+
+	let k = 32;
+	ExtBuilder::default().build().execute_with(|| {
+		let contract = Contract::<Test>::with_max_key_storage(
+			VmBinaryModule::dummy(),
+			k,
+			limits::STORAGE_BYTES,
+		)
+		.unwrap();
+		let trie = contract.info().unwrap().child_trie_info();
+
+		let mut keys = 0;
+		let mut next = sp_io::default_child_storage::next_key(trie.storage_key(), &[]);
+		while let Some(key) = next {
+			assert_eq!(key.len(), max_key_len);
+			assert_eq!(child::len(&trie, &key), Some(limits::STORAGE_BYTES));
+			keys += 1;
+			next = sp_io::default_child_storage::next_key(trie.storage_key(), &key);
+		}
+		assert_eq!(keys, k);
+	});
 }
