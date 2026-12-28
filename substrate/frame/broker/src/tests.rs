@@ -3550,6 +3550,33 @@ fn force_reserve_works() {
 }
 
 #[test]
+fn force_reserved_core_is_not_pooled_as_unused() {
+	TestExt::new().execute_with(|| {
+		assert_ok!(Broker::do_start_sales(100, 2));
+		advance_to(2);
+
+		let workload = Schedule::truncate_from(vec![ScheduleItem {
+			mask: CoreMask::complete(),
+			assignment: Task(1004),
+		}]);
+		assert_ok!(Broker::force_reserve(RuntimeOrigin::root(), workload, 1));
+		let sale = SaleInfo::<Test>::get().unwrap();
+
+		// Both cores are unsold. The force reservation takes the first one, so only the second
+		// one goes into the pool.
+		advance_sale_period();
+		System::assert_has_event(
+			Event::HistoryInitialized {
+				when: sale.region_begin,
+				private_pool_size: 0,
+				system_pool_size: 80,
+			}
+			.into(),
+		);
+	});
+}
+
+#[test]
 fn remove_potential_renewal_rejects_non_admin_origin() {
 	TestExt::new().execute_with(|| {
 		assert_noop!(
