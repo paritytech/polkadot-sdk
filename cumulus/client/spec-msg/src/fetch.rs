@@ -31,7 +31,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
 	MAX_SPECULATIVE_MESSAGE_LEN,
 };
-use futures::{select, stream::FuturesUnordered, Future, FutureExt, StreamExt};
+use futures::{future::select_ok, select, Future, FutureExt};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 use sc_network::{
@@ -308,17 +308,26 @@ pub(crate) async fn fetch_lift<T: Transport + ?Sized>(
 ) -> Option<Binding> {
 	let start = MessagePosition(end.leaf_count());
 	let request = MessagesRequest::Range { stream, under, start, max_bytes: 0 };
-	let mut replies: FuturesUnordered<_> = transport
+	let request = &request;
+	let replies: Vec<_> = transport
 		.peers(source)
 		.into_iter()
-		.map(|peer| fetch_from(transport, source, vec![peer], &request, Some(end)))
+		.map(|peer| {
+			async move {
+				match fetch_from(transport, source, vec![peer], request, Some(end)).await {
+					Ok(MessagesResponse::Range(range)) => Ok(range.lift),
+					_ => Err(()),
+				}
+			}
+			.boxed()
+		})
 		.collect();
-	while let Some(reply) = replies.next().await {
-		if let Ok(MessagesResponse::Range(range)) = reply {
-			return Some(range.lift);
-		}
+	if replies.is_empty() {
+		return None;
 	}
-	None
+	// Unlike `FuturesUnordered`, this never wakes itself, which would make the caller's stop
+	// before it has polled every lift.
+	select_ok(replies).await.ok().map(|(lift, _)| lift)
 }
 
 #[cfg(test)]
