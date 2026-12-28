@@ -10,6 +10,9 @@ doc:
     the same domain share an execution queue.
     The receiver accepts a lane first, then the sender opens it. Opening moves new XCM off HRMP at
     once, and that XCM fails until the sender applies the receiver's first register.
+    `pallet-validator-set-announcer` sends each era's validator set once and does not retry failed
+    sends. Do not open an XCM lane to any of its destinations until the announcer supports retries.
+    When accepting the lane, set a `max_message_size` that fits the full announcement.
 
     Run the pallet last in `PreInherents` and set it as `ConsumptionRecordSource` for PVF
     verification. Only the first block of a bundle consumes messages. Implement `SpecMsgApi`
