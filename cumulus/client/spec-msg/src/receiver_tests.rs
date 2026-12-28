@@ -1422,3 +1422,26 @@ fn a_reply_that_arrived_counts_past_the_deadline() {
 	let fetched = block_on(cold.fetch_missing_lifts(&[record], &roots, std::future::ready(())));
 	assert!(fetched[&source()].binding(&channel(US), 3, &root).is_some());
 }
+
+#[test]
+fn a_cut_block_lifts_under_its_root_after_another_fork_replaces_the_payloads() {
+	let sender = Sender::new();
+	// The offer ends before the fetched payloads do, and the runtime cuts it further.
+	let receiver = receiver(&sender, Budget { max_payloads: 9, ..Budget::default() });
+	let mut chain = Chain::default();
+	let first = sender.author(vec![(channel(US), payloads(1, 10))]);
+	block_on(receiver.on_root(source(), first, &chain.wants()));
+	let parent = chain.wants();
+	let records = [chain.cut_block(&receiver, 8)];
+
+	// The source's next included root has other messages at the same positions.
+	sender.fork_at(0, Model::default());
+	let second = sender.author(vec![(channel(US), payloads(2, 10))]);
+	block_on(receiver.on_root(source(), second, &parent));
+
+	let window = |_| std::future::ready(Ok(vec![first, second]));
+	let newest = BTreeMap::from([(source(), second)]);
+	let lifts = block_on(receiver.assemble(&records, &newest, window)).unwrap();
+	let set = build_requires(&records, &lifts).unwrap().unwrap();
+	assert_eq!(set.get(source()), Some(&first));
+}
