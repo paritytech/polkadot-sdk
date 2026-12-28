@@ -148,6 +148,10 @@ pub mod pallet {
 
 		/// Maximum unacknowledged `Data` leaves per lane. `Close` needs no credit. Only sends from
 		/// hooks may use the last quarter.
+		///
+		/// Past half of this limit, the XCM delivery fee compounds with each message in flight, not
+		/// with the share of the window in use. A large limit can therefore make sends too
+		/// expensive long before the window is full.
 		#[pallet::constant]
 		type MaxInFlight: Get<u32>;
 
