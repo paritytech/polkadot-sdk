@@ -23,4 +23,3 @@ syn = { workspace = true }
 [features]
 default = ["std"]
 std = []
-experimental-spec-msg = []
