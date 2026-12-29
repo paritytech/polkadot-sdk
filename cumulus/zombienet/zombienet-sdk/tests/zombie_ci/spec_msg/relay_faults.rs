@@ -702,14 +702,15 @@ async fn spec_msg_survives_relay_forks() -> Result<(), anyhow::Error> {
 					report(&log.lock().unwrap()),
 				));
 			}
-			match force_batch(&sender, (0..3).map(|_| send_xcm_to(RECEIVER)).collect()).await {
+			// More than the receiver admits per item, so its runtime also cuts blocks.
+			match force_batch(&sender, (0..12).map(|_| send_xcm_to(RECEIVER)).collect()).await {
 				Ok(_) => batches += 1,
 				Err(error) => log::warn!("A batch of sends failed: {error}"),
 			}
 			tokio::time::sleep(Duration::from_secs(6)).await;
 			continue;
 		}
-		log::info!("After {batches} batches of 3 XCMs: {}", report(&log.lock().unwrap()));
+		log::info!("After {batches} batches of 12 XCMs: {}", report(&log.lock().unwrap()));
 
 		let stream = out_channel().data_stream();
 		let mut delivered = None;
