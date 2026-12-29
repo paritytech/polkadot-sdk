@@ -98,14 +98,12 @@ impl<T: Config> frame_support::traits::QueuePausedQuery<InboundQueueId> for crat
 /// which accepts any sibling.
 ///
 /// - The XCM goes over the newest spec-msg XCM lane, even if HRMP is open too, and falls through
-///   only while that lane has no state: none was opened, or the last one retired. A lane that
-///   cannot send yet or any more refuses, so XCM never moves to HRMP in mid-stream.
+///   only while that lane has no state: none was opened, or the last one retired. If the lane
+///   cannot send the XCM, the router returns an error to avoid switching to HRMP mid-stream.
 /// - Opening a lane moves new XCM off HRMP. Close HRMP, if at all, only once the sender's
 ///   `XcmpQueue` and the relay channel have drained: closure drops what the relay channel still
 ///   holds. The receiver queues each transport separately, so XCM sent before and after the switch
 ///   can execute out of order.
-/// - An open channel without capacity is a hard [`SendError::Transport`]: falling through would
-///   lose the XCM in `XcmpQueue`.
 /// - `Price` is usually `ExponentialPrice` over [`Pallet`], which charges more as the lane fills.
 /// - Each delivery charges its weight to the block. A send during an extrinsic returns
 ///   [`SendError::Transport`] if it would exceed the normal-class or total block weight limit. A

@@ -1212,12 +1212,11 @@ impl<T: Config> Pallet<T> {
 		Ok(root.expect("callers pass at least one touched stream; qed"))
 	}
 
-	/// This block's committed [`StreamsRoot`], if any.
+	/// The [`StreamsRoot`] committed since the last roll-over, if any.
 	pub fn current_streams_root() -> Option<StreamsRoot> {
 		ThisBlock::<T>::get().and_then(|state| state.committed).flatten()
 	}
 
-	/// Publish any pending ack registers for channels modified this block.
 	fn publish_pending_registers() {
 		for channel in PendingRegisterPublishes::<T>::take() {
 			if let Some(state) = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes()) {
@@ -1272,7 +1271,6 @@ impl<T: Config> Pallet<T> {
 
 	/// Check only the encoded size, open lane and remaining credit for a send in the next block.
 	fn can_send_next_block(channel: OutChannelId, data_len: usize) -> Result<(), Error<T>> {
-		// The `Data` leaf is a variant byte, the compact length and the bytes.
 		let len = u32::try_from(data_len).map_err(|_| Error::<T>::MessageTooBig)?;
 		let leaf_len = (data_len as u64)
 			.saturating_add(1)
@@ -1486,7 +1484,6 @@ impl<T: Config> Pallet<T> {
 		Ok(AdmittedRegisterRead { state, sent, register, read_pos, end: frontier })
 	}
 
-	/// Consume an inbound channel item in `enact_messages`.
 	fn consume_channel_item(
 		channel_id: InChannelId,
 		payloads: Vec<Payload>,
@@ -1511,7 +1508,6 @@ impl<T: Config> Pallet<T> {
 		Ok(())
 	}
 
-	/// Consume a register read item in `enact_messages`.
 	fn consume_register_item(channel_id: OutChannelId, lossy: LossyRead) -> Result<(), Error<T>> {
 		let AdmittedRegisterRead { mut state, sent, register, read_pos, end } =
 			Self::admit_register_read(channel_id, &lossy)?;
@@ -1584,7 +1580,6 @@ impl<T: Config> Pallet<T> {
 		consumed
 	}
 
-	/// This block's consumption record.
 	pub fn consumption_record() -> ConsumptionRecord {
 		let outbox = ConsumptionOutbox::<T>::get();
 		let mut record = ConsumptionRecord::default();
