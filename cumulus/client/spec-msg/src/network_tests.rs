@@ -205,3 +205,43 @@ async fn a_timed_out_range_fetch_tries_the_next_archive_peer() {
 	.await
 	.expect("timeout and fallback must complete");
 }
+
+#[tokio::test]
+async fn requests_sent_while_dialing_a_peer_are_all_answered() {
+	let protocol = protocol_name(Hash::zero());
+	let peer = Peer::start::<Litep2pNetworkBackend>(&protocol, vec![]);
+	let requester = Peer::start::<Litep2pNetworkBackend>(&protocol, vec![]);
+	let id = peer.network.local_peer_id();
+	let address = peer.network.listen_addresses().into_iter().next().unwrap();
+	requester.network.add_known_address(id, address);
+	// The worker handles this after the address.
+	requester.network.status().await.unwrap();
+	let transport = NetworkTransport::new(
+		requester.network.clone(),
+		protocol,
+		BTreeMap::from([(ParaId::from(1000), vec![id])]),
+	);
+
+	let echo = |request: IncomingRequest| {
+		let response = OutgoingResponse {
+			result: Ok(request.payload),
+			reputation_changes: vec![],
+			sent_feedback: None,
+		};
+		request.pending_response.send(response).expect("request is still open");
+	};
+	let serve = async {
+		// Hold the first response until the other requests arrive.
+		let first = peer.requests.recv().await.unwrap();
+		for _ in 0..2 {
+			echo(peer.requests.recv().await.unwrap());
+		}
+		echo(first);
+	};
+	let ask = futures::future::join_all((0..3).map(|n| transport.request(id, vec![n])));
+	let (answers, ()) =
+		tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(ask, serve) })
+			.await
+			.expect("every request reaches the peer");
+	assert_eq!(answers, [Ok(vec![0]), Ok(vec![1]), Ok(vec![2])]);
+}
