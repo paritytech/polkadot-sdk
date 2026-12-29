@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798488221366,
+  "lastUpdate": 1798571906187,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -293951,6 +293951,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2487427268,
             "range": "± 23700997",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "5588131+kianenigma@users.noreply.github.com",
+            "name": "Kian Paimani",
+            "username": "kianenigma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637",
+          "message": "pallet-nfts: track and return deposits by their recorded depositor (#14402)\n\n# Description\n\nEvery attribute and item metadata deposit in `pallet-nfts` records who\npaid it: an account, or `None` for the collection owner. Not all code\npaths followed that record. Now they do:\n\n- `CollectionDetails::owner_deposit` includes an attribute or item\nmetadata deposit exactly when it is recorded without a depositor.\nSetting an attribute or item metadata, clearing item metadata and\nburning an item update it based on the record.\n- `cancel_item_attributes_approval` returns every deposit to the account\nthat paid it.\n\n## Integration\n\nNo API or storage layout changes. The benchmark of\n`cancel_item_attributes_approval` changed, so runtimes should regenerate\nthe `pallet-nfts` weights.\n\n---------\n\nCo-authored-by: vkpagenttt <vkpagenttt@proton.me>\nCo-authored-by: vkpagenttt <322504660+vkpagenttt@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-29T17:53:30Z",
+          "tree_id": "5c3d1ef7f0fc8b289279cfb2f8a3d954ac9fb313",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637"
+        },
+        "date": 1798571866487,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 4617685,
+            "range": "± 54955",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 334121,
+            "range": "± 7553",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 4638435,
+            "range": "± 197515",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 414770,
+            "range": "± 4085",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 5329030,
+            "range": "± 193904",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 963341,
+            "range": "± 28665",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 11365102,
+            "range": "± 123208",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5324054,
+            "range": "± 103684",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 48816547,
+            "range": "± 641986",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 41203072,
+            "range": "± 802766",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 388481554,
+            "range": "± 4465007",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 319802332,
+            "range": "± 2598314",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2792125439,
+            "range": "± 29286105",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2470017373,
+            "range": "± 25909834",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 3922926,
+            "range": "± 91161",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2026017,
+            "range": "± 41994",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 4072225,
+            "range": "± 54075",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2117963,
+            "range": "± 66760",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4735216,
+            "range": "± 91735",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2411693,
+            "range": "± 74423",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 8972668,
+            "range": "± 270325",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5974662,
+            "range": "± 137050",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 41717658,
+            "range": "± 529386",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 40263386,
+            "range": "± 698014",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 351878935,
+            "range": "± 4668649",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 306774288,
+            "range": "± 2621985",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2821959968,
+            "range": "± 17286705",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2518878593,
+            "range": "± 30661076",
             "unit": "ns/iter"
           }
         ]
