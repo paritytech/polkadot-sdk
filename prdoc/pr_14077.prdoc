@@ -1,0 +1,9 @@
+title: 'staking-async parachain: deny XCM to the `NonTransfer` proxy'
+doc:
+- audience: Runtime User
+  description: |-
+    In the `staking-async` parachain runtime, a `ProxyType::NonTransfer` proxy could move funds of
+    the proxied account through `PolkadotXcm`. All `PolkadotXcm` calls are now denied to it.
+crates:
+- name: pallet-staking-async-parachain-runtime
+  bump: patch
