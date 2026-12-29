@@ -1083,8 +1083,8 @@ pub mod pallet {
 
 	/// Upward signals that are still pending and not yet sent to the relay chain.
 	///
-	/// They are sent in `on_finalize` of the last block of a PoV. Signals from earlier blocks of the
-	/// bundle stay here until then, so add new ones with `append`.
+	/// They are sent in `on_finalize` of the last block of a PoV. Signals from earlier blocks of
+	/// the bundle stay here until then, so add new ones with `append`.
 	#[pallet::storage]
 	pub type PendingUpwardSignals<T: Config> = StorageValue<_, Vec<UpwardMessage>, ValueQuery>;
 
