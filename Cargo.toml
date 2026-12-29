@@ -98,6 +98,7 @@ members = [
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/assets/asset-hub-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/bridges/bridge-hub-rococo",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/bridges/bridge-hub-westend",
+	"cumulus/parachains/integration-tests/emulated/chains/parachains/bulletin/bulletin-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/collectives/collectives-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/coretime/coretime-westend",
 	"cumulus/parachains/integration-tests/emulated/chains/parachains/people/people-westend",
@@ -110,6 +111,7 @@ members = [
 	"cumulus/parachains/integration-tests/emulated/tests/assets/asset-hub-westend",
 	"cumulus/parachains/integration-tests/emulated/tests/bridges/bridge-hub-rococo",
 	"cumulus/parachains/integration-tests/emulated/tests/bridges/bridge-hub-westend",
+	"cumulus/parachains/integration-tests/emulated/tests/bulletin/bulletin-westend",
 	"cumulus/parachains/integration-tests/emulated/tests/collectives/collectives-westend",
 	"cumulus/parachains/integration-tests/emulated/tests/coretime/coretime-westend",
 	"cumulus/parachains/integration-tests/emulated/tests/governance/westend",
@@ -129,6 +131,7 @@ members = [
 	"cumulus/parachains/runtimes/bridge-hubs/bridge-hub-westend/bridge-primitives",
 	"cumulus/parachains/runtimes/bridge-hubs/common",
 	"cumulus/parachains/runtimes/bridge-hubs/test-utils",
+	"cumulus/parachains/runtimes/bulletin/bulletin-westend",
 	"cumulus/parachains/runtimes/collectives/collectives-westend",
 	"cumulus/parachains/runtimes/constants",
 	"cumulus/parachains/runtimes/coretime/coretime-westend",
@@ -358,6 +361,12 @@ members = [
 	"substrate/frame/benchmarking/pov",
 	"substrate/frame/bounties",
 	"substrate/frame/broker",
+	"substrate/frame/bulletin/common",
+	"substrate/frame/bulletin/data-renewal",
+	"substrate/frame/bulletin/hop-promotion",
+	"substrate/frame/bulletin/transaction-storage",
+	"substrate/frame/bulletin/transaction-storage/primitives",
+	"substrate/frame/bulletin/transaction-storage/runtime-api",
 	"substrate/frame/child-bounties",
 	"substrate/frame/collective",
 	"substrate/frame/conviction-voting",
@@ -660,16 +669,16 @@ Inflector = { version = "0.11.4" }
 aes-gcm = { version = "0.10" }
 ahash = { version = "0.8.2" }
 alloy-consensus = { version = "1.0.41", default-features = false }
-alloy-core = { version = "1.2.1", default-features = false }
+alloy-core = { version = "1.7.3", default-features = false }
 alloy-network = { version = "1.8.3", default-features = false }
-alloy-primitives = { version = "1.2.1", default-features = false }
+alloy-primitives = { version = "1.7.3", default-features = false }
 alloy-provider = { version = "1.8.3", default-features = false }
 alloy-rlp = { version = "0.3", default-features = false }
 alloy-rpc-types = { version = "1.8.3", default-features = false }
 alloy-rpc-types-trace = { version = "1.8.3", default-features = false }
 alloy-signer = { version = "1.8.3", default-features = false }
 alloy-signer-local = { version = "1.8.3", default-features = false }
-alloy-sol-types = { version = "1.5.7", default-features = false }
+alloy-sol-types = { version = "1.7.3", default-features = false }
 alloy-trie = { version = "0.9.9", default-features = false }
 always-assert = { version = "0.1" }
 anyhow = { version = "1.0.81", default-features = false }
@@ -747,6 +756,10 @@ bridge-hub-westend-runtime = { path = "cumulus/parachains/runtimes/bridge-hubs/b
 bridge-runtime-common = { path = "bridges/bin/runtime-common", default-features = false }
 bs58 = { version = "0.5.1", default-features = false }
 build-helper = { version = "0.1.1" }
+bulletin-pallets-common = { path = "substrate/frame/bulletin/common", default-features = false }
+bulletin-transaction-storage-primitives = { path = "substrate/frame/bulletin/transaction-storage/primitives", default-features = false }
+bulletin-westend-emulated-chain = { path = "cumulus/parachains/integration-tests/emulated/chains/parachains/bulletin/bulletin-westend" }
+bulletin-westend-runtime = { path = "cumulus/parachains/runtimes/bulletin/bulletin-westend" }
 byte-slice-cast = { version = "1.2.1", default-features = false }
 byteorder = { version = "1.3.2", default-features = false }
 bytes = { version = "1.4.0", default-features = false }
@@ -755,7 +768,7 @@ cfg-if = { version = "1.0" }
 chain-spec-builder = { path = "substrate/bin/utils/chain-spec-builder", default-features = false, package = "staging-chain-spec-builder" }
 chain-spec-guide-runtime = { path = "docs/sdk/src/reference_docs/chain_spec_runtime" }
 chrono = { version = "0.4.31" }
-cid = { version = "0.11.1" }
+cid = { version = "0.11.1", default-features = false }
 clap = { version = "4.5.13" }
 clap_complete = { version = "4.5.13" }
 cmd_lib = { version = "1.9.5" }
@@ -974,7 +987,7 @@ num-integer = { version = "0.1.46", default-features = false }
 num-rational = { version = "0.4.1" }
 num-traits = { version = "0.2.17", default-features = false }
 num_cpus = { version = "1.13.1" }
-once_cell = { version = "1.21.3" }
+once_cell = { version = "1.21.3", default-features = false }
 orchestra = { version = "0.4.0", default-features = false }
 p256 = { version = "0.13.2", default-features = false }
 pallet-accumulate-and-forward = { path = "substrate/frame/accumulate-and-forward", default-features = false }
@@ -1006,6 +1019,10 @@ pallet-bridge-messages = { path = "bridges/modules/messages", default-features =
 pallet-bridge-parachains = { path = "bridges/modules/parachains", default-features = false }
 pallet-bridge-relayers = { path = "bridges/modules/relayers", default-features = false }
 pallet-broker = { path = "substrate/frame/broker", default-features = false }
+pallet-bulletin-data-renewal = { path = "substrate/frame/bulletin/data-renewal", default-features = false }
+pallet-bulletin-hop-promotion = { path = "substrate/frame/bulletin/hop-promotion", default-features = false }
+pallet-bulletin-transaction-storage = { path = "substrate/frame/bulletin/transaction-storage", default-features = false }
+pallet-bulletin-transaction-storage-runtime-api = { path = "substrate/frame/bulletin/transaction-storage/runtime-api", default-features = false }
 pallet-child-bounties = { path = "substrate/frame/child-bounties", default-features = false }
 pallet-collator-selection = { path = "cumulus/pallets/collator-selection", default-features = false }
 pallet-collective = { path = "substrate/frame/collective", default-features = false }
@@ -1494,6 +1511,7 @@ tt-call = { version = "1.0.8" }
 tuplex = { version = "0.1", default-features = false }
 twox-hash = { version = "1.6.3", default-features = false }
 txtesttool = { version = "0.7.0", package = "substrate-txtesttool" }
+typeid = { version = "1.0.3" }
 unsigned-varint = { version = "0.7.2" }
 url = { version = "2.5.4" }
 verifiable = { version = "0.1", default-features = false }

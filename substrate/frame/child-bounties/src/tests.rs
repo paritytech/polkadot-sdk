@@ -1535,6 +1535,50 @@ fn children_curator_fee_calculation_test() {
 }
 
 #[test]
+fn propose_unassign_curator_cycles_do_not_inflate_children_curator_fees() {
+	new_test_ext().execute_with(|| {
+		go_to_block(1);
+		Balances::make_free_balance_be(&Treasury::account_id(), 101);
+		Balances::make_free_balance_be(&account_id(4), 101);
+		Balances::make_free_balance_be(&account_id(8), 101);
+
+		assert_ok!(Bounties::propose_bounty(
+			RuntimeOrigin::signed(account_id(0)),
+			50,
+			b"12345".to_vec()
+		));
+		assert_ok!(Bounties::approve_bounty(RuntimeOrigin::root(), 0));
+
+		go_to_block(2);
+
+		assert_ok!(Bounties::propose_curator(RuntimeOrigin::root(), 0, account_id(4), 6));
+		assert_ok!(Bounties::accept_curator(RuntimeOrigin::signed(account_id(4)), 0));
+
+		assert_ok!(ChildBounties::add_child_bounty(
+			RuntimeOrigin::signed(account_id(4)),
+			0,
+			10,
+			b"12345-p1".to_vec()
+		));
+
+		for fee in [6, 3, 5] {
+			assert_ok!(ChildBounties::propose_curator(
+				RuntimeOrigin::signed(account_id(4)),
+				0,
+				0,
+				account_id(8),
+				fee
+			));
+			assert_eq!(pallet_child_bounties::ChildrenCuratorFees::<Test>::get(0), fee);
+			assert_ok!(ChildBounties::unassign_curator(RuntimeOrigin::signed(account_id(4)), 0, 0));
+		}
+
+		assert_ok!(ChildBounties::close_child_bounty(RuntimeOrigin::signed(account_id(4)), 0, 0));
+		assert_eq!(pallet_child_bounties::ChildrenCuratorFees::<Test>::get(0), 0);
+	});
+}
+
+#[test]
 fn accept_curator_handles_different_deposit_calculations() {
 	// This test will verify that a bounty with and without a fee results
 	// in a different curator deposit, and if the child curator matches the parent curator.
