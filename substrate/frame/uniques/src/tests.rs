@@ -20,7 +20,9 @@
 use crate::{mock::*, Event, *};
 use frame_support::{
 	assert_noop, assert_ok,
-	traits::{Currency, LockableCurrency, WithdrawReasons},
+	traits::{
+		tokens::nonfungibles::InspectEnumerable, Currency, LockableCurrency, WithdrawReasons,
+	},
 };
 use pallet_balances::Error as BalancesError;
 use sp_runtime::{traits::Dispatchable, DispatchError};
@@ -89,6 +91,25 @@ fn events() -> Vec<Event<Test>> {
 fn basic_setup_works() {
 	new_test_ext().execute_with(|| {
 		assert_eq!(items(), vec![]);
+	});
+}
+
+#[test]
+fn enumeration_includes_collections_and_items_without_metadata() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Uniques::force_create(RuntimeOrigin::root(), 0, 1, true));
+		assert_ok!(Uniques::force_create(RuntimeOrigin::root(), 1, 2, true));
+		assert_ok!(Uniques::mint(RuntimeOrigin::signed(1), 0, 42, 1));
+		assert_ok!(Uniques::mint(RuntimeOrigin::signed(1), 0, 43, 1));
+		assert_ok!(Uniques::set_metadata(RuntimeOrigin::root(), 0, 42, bvec![0], false));
+
+		let mut collections: Vec<_> = <Uniques as InspectEnumerable<u64>>::collections().collect();
+		collections.sort();
+		assert_eq!(collections, vec![0, 1]);
+
+		let mut items: Vec<_> = <Uniques as InspectEnumerable<u64>>::items(&0).collect();
+		items.sort();
+		assert_eq!(items, vec![42, 43]);
 	});
 }
 

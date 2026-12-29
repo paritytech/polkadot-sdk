@@ -170,14 +170,14 @@ impl<T: Config<I>, I: 'static> InspectEnumerable<T::AccountId> for Pallet<T, I> 
 	///
 	/// NOTE: iterating this list invokes a storage read per item.
 	fn collections() -> Self::CollectionsIterator {
-		CollectionMetadataOf::<T, I>::iter_keys()
+		Collection::<T, I>::iter_keys()
 	}
 
 	/// Returns an iterator of the items of a `collection` in existence.
 	///
 	/// NOTE: iterating this list invokes a storage read per item.
 	fn items(collection: &Self::CollectionId) -> Self::ItemsIterator {
-		ItemMetadataOf::<T, I>::iter_key_prefix(collection)
+		Item::<T, I>::iter_key_prefix(collection)
 	}
 
 	/// Returns an iterator of the items of all collections owned by `who`.

@@ -1,0 +1,11 @@
+title: 'pallet-uniques: enumerate collections and items without metadata'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `InspectEnumerable::collections()` and `InspectEnumerable::items()` now iterate the existing
+    collections and items instead of their metadata. Collections and items without metadata are no
+    longer omitted, and item ids that only have metadata but were never minted are no longer
+    returned.
+crates:
+- name: pallet-uniques
+  bump: patch
