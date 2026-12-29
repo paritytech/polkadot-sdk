@@ -45,7 +45,7 @@ use std::{collections::BTreeMap, sync::Arc};
 /// Speculative messaging configuration.
 #[derive(Clone, Debug)]
 pub struct SpecMsgConfig {
-	/// The collators to fetch each source chain's messages from, in the order to try them.
+	/// Peers by the chain whose messages they serve; under our own ID, the peers to backfill from.
 	pub peers: BTreeMap<ParaId, Vec<MultiaddrWithPeerId>>,
 	/// How many blocks behind the finalized one to keep roots and register history for.
 	pub archive_pruning: u64,
@@ -78,7 +78,7 @@ pub(crate) async fn register_protocol<Block: NodeBlock, Net: NetworkBackend<Bloc
 	Ok((name, requests))
 }
 
-/// Spawn the archiver and the request handler and, on a collator, the receiver.
+/// Start the archiver, backfill and request handler. Collators also run the receiver.
 pub(crate) fn start<Block, RuntimeApi>(
 	config: &SpecMsgConfig,
 	client: Arc<ParachainClient<Block, RuntimeApi>>,
