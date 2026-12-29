@@ -511,8 +511,8 @@ pub(crate) async fn backfill<H, S, T>(
 }
 
 /// `stream`'s leaves from `start` up to `end` under `under`, with the frontier before the first.
-/// If every peer has pruned below `start`, it starts from the lowest leaf one still holds. A floor
-/// that would not advance the range is ignored, so a bad peer cannot hide another's.
+/// Where every peer refuses, it starts over from the lowest leaf one still holds. Only a peer's
+/// first floor counts, and only if it advances the range, so a bad peer cannot hold up the others.
 async fn fetch_range<T: Transport + ?Sized>(
 	transport: &T,
 	us: ParaId,
@@ -523,6 +523,7 @@ async fn fetch_range<T: Transport + ?Sized>(
 	metrics: &Metrics,
 ) -> Option<(MmrFrontier, Vec<Vec<u8>>)> {
 	let (mut at, mut frontier, mut payloads) = (start, None, Vec::new());
+	let mut floors = BTreeMap::new();
 	while at < end {
 		match fetch::fetch_range(
 			transport,
@@ -546,16 +547,14 @@ async fn fetch_range<T: Transport + ?Sized>(
 				payloads.extend(response.payloads.into_iter().take(taken));
 				at += taken as u64;
 			},
-			Err(RequestError::Unserved { refusals }) if frontier.is_none() => {
-				let lowest = refusals
-					.iter()
-					.filter_map(|(_, error)| match error {
-						FetchError::OutsideHorizon { lowest } => Some(lowest.0),
-						_ => None,
-					})
-					.filter(|lowest| (at + 1..end).contains(lowest))
-					.min()?;
-				at = lowest;
+			Err(RequestError::Unserved { refusals }) => {
+				for (peer, error) in refusals {
+					if let FetchError::OutsideHorizon { lowest } = error {
+						floors.entry(peer).or_insert(lowest.0);
+					}
+				}
+				at = *floors.values().filter(|floor| (at + 1..end).contains(floor)).min()?;
+				(frontier, payloads) = (None, Vec::new());
 			},
 			Err(_) => return None,
 		}
