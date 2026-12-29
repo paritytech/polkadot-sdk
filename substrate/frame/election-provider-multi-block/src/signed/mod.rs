@@ -62,7 +62,7 @@ use crate::{
 };
 use alloc::{boxed::Box, vec::Vec};
 use codec::{Decode, Encode, MaxEncodedLen};
-use frame_election_provider_support::PageIndex;
+use frame_election_provider_support::{NposSolution, PageIndex};
 use frame_support::{
 	dispatch::{DispatchResultWithPostInfo, GetDispatchInfo},
 	pallet_prelude::{StorageDoubleMap, ValueQuery, *},
@@ -712,6 +712,12 @@ pub mod pallet {
 			page: PageIndex,
 			maybe_solution: Option<Box<SolutionOf<T::MinerConfig>>>,
 		) -> DispatchResultWithPostInfo {
+			if let Some(solution) = &maybe_solution {
+				ensure!(
+					solution.voter_count() <= T::VoterSnapshotPerBlock::get() as usize,
+					Error::<T>::TooManyVoters
+				);
+			}
 			let mut metadata =
 				SubmissionMetadataStorage::<T>::get(round, who).ok_or(Error::<T>::NotRegistered)?;
 			ensure!(page < T::Pages::get(), Error::<T>::BadPageIndex);
@@ -957,6 +963,8 @@ pub mod pallet {
 		NoUnpaidReward,
 		/// The [`Config::RewardSource`] pot is still insufficient to pay the unpaid reward.
 		PotStillDepleted,
+		/// The page has more voters than a page of the voter snapshot.
+		TooManyVoters,
 	}
 
 	#[pallet::call]
@@ -1004,6 +1012,9 @@ pub mod pallet {
 		/// Must always come after [`Pallet::register`].
 		///
 		/// `maybe_solution` can be set to `None` to erase the page.
+		///
+		/// A page holds at most [`crate::Config::VoterSnapshotPerBlock`] voters, as many as a page
+		/// of the voter snapshot.
 		///
 		/// The held deposit becomes the base deposit charged at [`Pallet::register`] plus the
 		/// [`Config::DepositPerPage`] deposit of the stored pages. Invulnerables have no per-page

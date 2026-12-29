@@ -1,0 +1,16 @@
+title: 'pallet-ranked-collective: let VoteWeight depend on the poll''s class'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `Config::VoteWeight` used to only see the voter's rank relative to the poll's minimum rank
+    (`Convert<Rank, Votes>`). It now also sees the poll's class, via a new `VoteWeightOfClass`
+    trait, so a runtime can give flat (one-member-one-vote) weighting on some poll classes while
+    keeping rank-weighted voting on others.
+
+    A blanket impl means every existing `Convert<Rank, Votes>` implementor - `Unit`, `Linear`,
+    `Geometric`, or a custom one - keeps satisfying the new bound unchanged, so no runtime using
+    this pallet needs to change anything. A class-dependent scheme (e.g. flat voting on some
+    classes) should be implemented in the runtime.
+crates:
+- name: pallet-ranked-collective
+  bump: major
