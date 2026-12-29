@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798488288316,
+  "lastUpdate": 1798571969479,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "request_response_protocol": [
@@ -164699,6 +164699,114 @@ window.BENCHMARK_DATA = {
             "name": "request_response_protocol/litep2p/serially/16MB",
             "value": 2935784594,
             "range": "± 45768607",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "5588131+kianenigma@users.noreply.github.com",
+            "name": "Kian Paimani",
+            "username": "kianenigma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637",
+          "message": "pallet-nfts: track and return deposits by their recorded depositor (#14402)\n\n# Description\n\nEvery attribute and item metadata deposit in `pallet-nfts` records who\npaid it: an account, or `None` for the collection owner. Not all code\npaths followed that record. Now they do:\n\n- `CollectionDetails::owner_deposit` includes an attribute or item\nmetadata deposit exactly when it is recorded without a depositor.\nSetting an attribute or item metadata, clearing item metadata and\nburning an item update it based on the record.\n- `cancel_item_attributes_approval` returns every deposit to the account\nthat paid it.\n\n## Integration\n\nNo API or storage layout changes. The benchmark of\n`cancel_item_attributes_approval` changed, so runtimes should regenerate\nthe `pallet-nfts` weights.\n\n---------\n\nCo-authored-by: vkpagenttt <vkpagenttt@proton.me>\nCo-authored-by: vkpagenttt <322504660+vkpagenttt@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-29T17:53:30Z",
+          "tree_id": "5c3d1ef7f0fc8b289279cfb2f8a3d954ac9fb313",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637"
+        },
+        "date": 1798571930324,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "request_response_protocol/libp2p/serially/64B",
+            "value": 20901371,
+            "range": "± 165193",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/512B",
+            "value": 21757690,
+            "range": "± 194353",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/4KB",
+            "value": 22583635,
+            "range": "± 385088",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/64KB",
+            "value": 26915624,
+            "range": "± 283456",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/256KB",
+            "value": 60381760,
+            "range": "± 861101",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/2MB",
+            "value": 357205968,
+            "range": "± 3804802",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/libp2p/serially/16MB",
+            "value": 2621454065,
+            "range": "± 160418789",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64B",
+            "value": 17972025,
+            "range": "± 194336",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/512B",
+            "value": 18239835,
+            "range": "± 236310",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/4KB",
+            "value": 18844928,
+            "range": "± 199994",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/64KB",
+            "value": 23477455,
+            "range": "± 191491",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/256KB",
+            "value": 63078851,
+            "range": "± 668383",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/2MB",
+            "value": 366660776,
+            "range": "± 5957149",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "request_response_protocol/litep2p/serially/16MB",
+            "value": 2830250844,
+            "range": "± 19192961",
             "unit": "ns/iter"
           }
         ]
