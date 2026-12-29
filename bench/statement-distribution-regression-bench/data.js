@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798489303315,
+  "lastUpdate": 1798572925884,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "polkadotdom@gmail.com",
-            "name": "polka.dom",
-            "username": "PolkadotDom"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "bd1eba23a95b244a58d3a1924205d76fd14412f1",
-          "message": "Add block provider to core-fellowship (#6978)\n\nFollowing #3617, core fellowship and related code is to be made async\nbacking friendly. This PR adds the block number provider config\nparameter to pallet-core-fellowship.\n\nIn addition it\n- Adds the migration code for those teams who want to transition and\nneed it\n- Applies the migration on Westend\n- Shuffles some pre-existing core-fellowship migration code for\nergonomics\n- Adds a bound to the BlockNumberProvider sp_runtime trait\n- Fixes a couple spelling & syntax issues\n\nTODO:\nOnce Westend is updated I will write the migration for polkadot\ncollectives.\n\nNotes:\n@xlc This will be my first migration and overall first PR with a bit\nmore frame complexity, so please review carefully!\nI've tested the migration for Westend using try-runtime. Unsure what the\nstandard process is outside of that if any.\nAlso, the migration assumes consistent block times for westend and\nwestend collectives, which is not the case, but I imagine this is not so\nmuch a concern and will largely be ameliorated when writing for polkadot\ncollectives. Lastly, not confident in the runtime spec_version bump,\nthat was a bit opaque to me, if you want to take a look.\n\n@gupnik [Tracking\nlist](https://github.com/paritytech/polkadot-sdk/issues/3268#issuecomment-2339828175)\n\n---------\n\nCo-authored-by: muharem <ismailov.m.h@gmail.com>",
-          "timestamp": "2026-07-06T09:00:15Z",
-          "tree_id": "fefbd0cf1d9bde7399f17eaf9fd26547688279ed",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/bd1eba23a95b244a58d3a1924205d76fd14412f1"
-        },
-        "date": 1783336009805,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.166,
-            "unit": "KiB"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03851557694999999,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08263843754600003,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08450147514999985,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "5588131+kianenigma@users.noreply.github.com",
+            "name": "Kian Paimani",
+            "username": "kianenigma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637",
+          "message": "pallet-nfts: track and return deposits by their recorded depositor (#14402)\n\n# Description\n\nEvery attribute and item metadata deposit in `pallet-nfts` records who\npaid it: an account, or `None` for the collection owner. Not all code\npaths followed that record. Now they do:\n\n- `CollectionDetails::owner_deposit` includes an attribute or item\nmetadata deposit exactly when it is recorded without a depositor.\nSetting an attribute or item metadata, clearing item metadata and\nburning an item update it based on the record.\n- `cancel_item_attributes_approval` returns every deposit to the account\nthat paid it.\n\n## Integration\n\nNo API or storage layout changes. The benchmark of\n`cancel_item_attributes_approval` changed, so runtimes should regenerate\nthe `pallet-nfts` weights.\n\n---------\n\nCo-authored-by: vkpagenttt <vkpagenttt@proton.me>\nCo-authored-by: vkpagenttt <322504660+vkpagenttt@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-29T17:53:30Z",
+          "tree_id": "5c3d1ef7f0fc8b289279cfb2f8a3d954ac9fb313",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637"
+        },
+        "date": 1798572884850,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 128.08199999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038808679825999996,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08510466907399994,
             "unit": "seconds"
           }
         ]
