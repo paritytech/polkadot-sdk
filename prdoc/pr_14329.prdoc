@@ -1,0 +1,33 @@
+title: 'assets-common: cap ERC20 transfer storage deposits to one balance slot'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `ERC20Transactor` calls the ERC20 contract named in an XCM asset id, which any XCM sender can
+    choose, while the storage deposit of that call is paid by another account: the withdrawing
+    account, which can be a chain's sovereign account, or the transfers checking account on
+    deposit. A malicious contract could charge up to the transactor's `StorageDepositLimit` on
+    every transfer and later free that storage.
+
+    Added `assets_common::OneStorageSlotDeposit<Runtime>`: the deposit `pallet_revive` charges for
+    one new storage item with a 32-byte key and a 32-byte value, computed from the runtime's
+    `DepositPerChildTrieItem` and `DepositPerByte`. A standard ERC20 `transfer` creates at most
+    one such item, the balance of a new holder. Use it as the transactor's storage deposit
+    limit. Tokens that write more storage per transfer then fail to transfer over XCM, and the
+    assets end up trapped.
+
+    If the runtime uses `type Deposit = ()` for `pallet_revive`, switch to `PGasDeposit` and list
+    `pallet_revive::migrations::native_to_pgas::Migration` in `pallet_migrations::Config::Migrations`
+    as its documentation describes, or stop using `ERC20Transactor`.
+
+    Asset Hub Westend already uses `PGasDeposit`; its ERC20 storage deposit limit (when transacted
+    over XCM) drops from `10_200_000_000` to `132_000_000`.
+
+    `pallet-revive-fixtures` gains the `MyTokenExtraSlot` fixture, an ERC20 that writes one more
+    storage slot per transfer.
+crates:
+- name: assets-common
+  bump: major
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: pallet-revive-fixtures
+  bump: patch

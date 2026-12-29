@@ -211,12 +211,17 @@ pub type PoolFungiblesTransactor = FungiblesAdapter<
 >;
 
 parameter_types! {
-	/// Taken from the real gas and deposits of a standard ERC20 transfer call.
+	/// Taken from the real gas of a standard ERC20 transfer call.
 	pub const ERC20TransferGasLimit: Weight = Weight::from_parts(500_000_000_000, 10 * 1024 * 1024);
-	pub const ERC20TransferStorageDepositLimit: Balance = 10_200_000_000;
 	pub ERC20TransfersCheckingAccount: AccountId = PalletId(*b"py/revch").into_account_truncating();
 	pub DapStagingAccount: AccountId = pallet_dap::Pallet::<Runtime>::staging_account();
 }
+
+/// The maximum storage deposit an ERC20 transfer may charge: one new balance slot, as a standard
+/// ERC20 `transfer` creates. The contract is chosen by the XCM sender, while the deposit is paid
+/// by the withdrawing account or by `ERC20TransfersCheckingAccount`, so it must not be able to
+/// charge more.
+pub type ERC20TransferStorageDepositLimit = assets_common::OneStorageSlotDeposit<Runtime>;
 
 /// Transactor for ERC20 tokens.
 pub type ERC20Transactor = assets_common::ERC20Transactor<
@@ -228,7 +233,7 @@ pub type ERC20Transactor = assets_common::ERC20Transactor<
 	LocationToAccountId,
 	// The maximum gas that can be used by a standard ERC20 transfer.
 	ERC20TransferGasLimit,
-	// The maximum storage deposit that can be used by a standard ERC20 transfer.
+	// The maximum storage deposit an ERC20 transfer may charge: one new balance slot.
 	ERC20TransferStorageDepositLimit,
 	// We're generic over this so we can't escape specifying it.
 	AccountId,

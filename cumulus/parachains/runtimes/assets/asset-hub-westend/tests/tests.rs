@@ -2117,6 +2117,77 @@ fn expensive_erc20_runs_out_of_gas() {
 	});
 }
 
+#[test]
+fn erc20_transfer_storage_deposit_is_capped_to_one_slot() {
+	let sender: AccountId = ALICE.into();
+	let beneficiary: AccountId = BOB.into();
+	let revive_account = pallet_revive::Pallet::<Runtime>::account_id();
+	let checking_account =
+		asset_hub_westend_runtime::xcm_config::ERC20TransfersCheckingAccount::get();
+	let initial_wnd_amount = 100_000_000_000_000_000u128;
+
+	// `MyToken` creates one balance slot when transferring to a new holder, `MyTokenExtraSlot`
+	// creates two. Withdrawing transfers to the checking account, which holds no tokens yet.
+	for (fixture, fits_deposit_limit) in [("MyToken", true), ("MyTokenExtraSlot", false)] {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			put_revive_storage_version();
+			assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
+			assert_ok!(Balances::mint_into(&sender, initial_wnd_amount));
+			assert_ok!(Balances::mint_into(&beneficiary, initial_wnd_amount));
+			assert_ok!(Balances::mint_into(&checking_account, initial_wnd_amount));
+
+			let code =
+				compile_module_with_type(fixture, FixtureType::Resolc).expect("compile ERC20").0;
+			let constructor_data =
+				sol_data::Uint::<256>::abi_encode(&U256::from(1_000_000_000_000u128));
+			let Contract { addr: erc20_address, .. } = bare_instantiate(&sender, code)
+				.transaction_limits(TransactionLimits::WeightAndDeposit {
+					weight_limit: Weight::from_parts(500_000_000_000, 10 * 1024 * 1024),
+					deposit_limit: Balance::MAX,
+				})
+				.data(constructor_data)
+				.build_and_unwrap_contract();
+
+			let erc20_transfer_amount = 100u128;
+			let wnd_amount_for_fees = 10_000_000_000_000u128;
+			let message = Xcm::<RuntimeCall>::builder()
+				.withdraw_asset((Parent, wnd_amount_for_fees))
+				.pay_fees((Parent, wnd_amount_for_fees))
+				.withdraw_asset((
+					AccountKey20 { key: erc20_address.into(), network: None },
+					erc20_transfer_amount,
+				))
+				.deposit_asset(AllCounted(1), beneficiary.clone())
+				.refund_surplus()
+				.deposit_asset(AllCounted(1), sender.clone())
+				.build();
+			// Enough weight for the whole message, so only the deposit limit can fail it.
+			let result = PolkadotXcm::execute(
+				RuntimeOrigin::signed(sender.clone()),
+				Box::new(VersionedXcm::V5(message)),
+				Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+			);
+
+			let beneficiary_amount =
+				<Revive as fungibles::Inspect<_>>::balance(erc20_address, &beneficiary);
+			if fits_deposit_limit {
+				assert_ok!(result);
+				assert_eq!(beneficiary_amount, erc20_transfer_amount);
+			} else {
+				assert_eq!(
+					result.map_err(|e| e.error),
+					Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+						index: 2,
+						error: pallet_xcm::ExecutionError::FailedToTransactAsset,
+					}
+					.into())
+				);
+				assert_eq!(beneficiary_amount, 0);
+			}
+		});
+	}
+}
+
 /// Puts the in-code storage version of revive, as the genesis of a chain does.
 ///
 /// `ExtBuilder` and the genesis configs these tests build storage from do not run the genesis

@@ -35,10 +35,10 @@ use pallet_revive::{
 		primitives::{Address, U256 as EU256},
 		sol_types::SolCall,
 	},
-	AddressMapper, ContractResult, ExecConfig, MomentOf, TransactionLimits,
+	AddressMapper, ContractResult, Deposit, ExecConfig, MomentOf, TransactionLimits,
 };
 use sp_core::{Get, H160, H256, U256};
-use sp_runtime::Weight;
+use sp_runtime::{Saturating, Weight};
 use xcm::latest::prelude::*;
 use xcm_executor::{
 	traits::{ConvertLocation, Error as MatchError, MatchesFungibles, TransactAsset},
@@ -48,6 +48,46 @@ use xcm_executor::{
 type BalanceOf<T> = <<T as pallet_revive::Config>::Currency as Inspect<
 	<T as frame_system::Config>::AccountId,
 >>::Balance;
+
+/// Bytes a new ERC20 balance slot adds to a contract's storage: the `blake2_256` hash of the
+/// 32-byte Solidity storage key and the 32-byte value.
+const BALANCE_SLOT_BYTES: u32 = 64;
+
+/// The storage deposit `pallet_revive` charges for one new ERC20 balance slot.
+///
+/// A standard ERC20 `transfer` creates at most one storage item: the balance of a recipient that
+/// held no tokens before. Use this as the `StorageDepositLimit` of [`ERC20Transactor`], so a
+/// transfer cannot charge the paying account (the withdrawing account, or the checking account
+/// on deposit) more than a standard token would, whatever contract implements the token.
+/// Tokens that write more storage per transfer fail to transfer.
+pub struct OneStorageSlotDeposit<T>(PhantomData<T>);
+impl<T: pallet_revive::Config> Get<BalanceOf<T>> for OneStorageSlotDeposit<T> {
+	fn get() -> BalanceOf<T> {
+		T::DepositPerChildTrieItem::get()
+			.saturating_add(T::DepositPerByte::get().saturating_mul(BALANCE_SLOT_BYTES.into()))
+	}
+}
+
+/// Fails the build of a runtime whose `pallet_revive` deposit backend does not track deposits
+/// per payer.
+///
+/// The ERC20 contract is chosen by whoever sends the XCM, while the storage deposit is paid by
+/// another account: the withdrawing account, which can be a chain's sovereign account, or the
+/// checking account on deposit. With the default `Deposit = ()` backend, freeing storage refunds
+/// its deposit to whoever frees it, so a malicious contract could hand the deposit to its owner.
+/// [`pallet_revive::PGasDeposit`] refunds native deposits only to the account that paid them.
+///
+/// The check runs when the transactor is compiled into a runtime (`cargo build`), not on
+/// `cargo check`.
+fn assert_deposit_refunds_go_to_payer<T: pallet_revive::Config>() {
+	const {
+		assert!(
+			<T::Deposit as Deposit<T>>::SUPPORTS_PGAS,
+			"`ERC20Transactor` requires `pallet_revive::Config::Deposit` to be `PGasDeposit`, \
+			 which refunds storage deposits only to the account that paid them",
+		)
+	}
+}
 
 /// An Asset Transactor that deals with ERC20 tokens.
 pub struct ERC20Transactor<
@@ -152,6 +192,7 @@ where
 		who: &Location,
 		_context: Option<&XcmContext>,
 	) -> Result<(AssetsInHolding, Weight), XcmError> {
+		assert_deposit_refunds_go_to_payer::<T>();
 		tracing::trace!(
 			target: "xcm::transactor::erc20::withdraw",
 			?what, ?who,
@@ -227,6 +268,7 @@ where
 		who: &Location,
 		_context: Option<&XcmContext>,
 	) -> Result<Weight, (AssetsInHolding, XcmError)> {
+		assert_deposit_refunds_go_to_payer::<T>();
 		tracing::trace!(
 			target: "xcm::transactor::erc20::deposit",
 			?what, ?who,
