@@ -1,0 +1,11 @@
+title: "sp-api: support renaming a runtime API method multiple times"
+
+doc:
+  - audience: [Node Dev, Runtime Dev]
+    description: |
+      A runtime API method with more than one `renamed` attribute only kept the last one, so older
+      runtimes were called by the wrong name. Each runtime version now gets the matching name.
+
+crates:
+  - name: sp-api-proc-macro
+    bump: patch
