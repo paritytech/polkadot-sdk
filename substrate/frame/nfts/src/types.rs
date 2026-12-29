@@ -94,12 +94,16 @@ pub type PreSignedAttributesOf<T, I = ()> = PreSignedAttributes<
 pub struct CollectionDetails<AccountId, DepositBalance> {
 	/// Collection's owner.
 	pub owner: AccountId,
-	/// The total balance deposited by the owner for all the storage data associated with this
-	/// collection. Used by `destroy`.
+	/// The total balance the owner has deposited for this collection. `destroy` returns it.
 	///
-	/// Deposits of attributes and item metadata are only included if their recorded depositor is
-	/// `None`. A deposit with a recorded depositor is never included, even if that account is, or
-	/// later becomes, the owner.
+	/// It consists of:
+	/// - the deposit for creating the collection;
+	/// - the deposit for the metadata of the collection;
+	/// - the deposits for item metadata and for attributes in the `CollectionOwner` namespace that
+	///   are stored with `account: None`, which means that the owner paid.
+	///
+	/// Deposits stored with `account: Some(_)` are not included. They are returned to that
+	/// account.
 	pub owner_deposit: DepositBalance,
 	/// The total number of outstanding items of this collection.
 	pub items: u32,
