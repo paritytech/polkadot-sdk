@@ -114,4 +114,9 @@ mod tests {
 	fn msm_works() {
 		msm_te_test::<EdwardsAffine, ark_ed_on_bls12_377::EdwardsAffine>();
 	}
+
+	#[test]
+	fn off_curve_points_are_rejected() {
+		te_off_curve_test::<ark_ed_on_bls12_377::EdwardsConfig>();
+	}
 }

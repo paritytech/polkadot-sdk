@@ -32,10 +32,12 @@ ark-pallas-ext = { optional = true, workspace = true }
 ark-scale = { features = ["hazmat"], optional = true, workspace = true }
 ark-vesta = { optional = true, workspace = true }
 ark-vesta-ext = { optional = true, workspace = true }
+rayon = { optional = true, workspace = true }
 sp-runtime-interface = { optional = true, workspace = true }
 
 [dev-dependencies]
 ark-std = { workspace = true }
+rayon = { workspace = true }
 
 [features]
 default = ["std"]
@@ -46,7 +48,6 @@ std = [
 	"ark-bls12-381?/std",
 	"ark-bw6-761-ext?/std",
 	"ark-bw6-761?/std",
-	"ark-ec?/parallel",
 	"ark-ec?/std",
 	"ark-ed-on-bls12-377-ext?/std",
 	"ark-ed-on-bls12-377?/std",
@@ -61,6 +62,8 @@ std = [
 	"ark-vesta?/std",
 	"sp-runtime-interface?/std",
 ]
+# Use more than one thread in the host functions. The results do not depend on this feature.
+parallel = ["ark-ec?/parallel", "rayon", "std"]
 common = ["ark-ec", "ark-ff", "ark-scale", "sp-runtime-interface"]
 bls12-377 = ["ark-bls12-377", "ark-bls12-377-ext", "common"]
 bls12-381 = ["ark-bls12-381", "ark-bls12-381-ext", "common"]
