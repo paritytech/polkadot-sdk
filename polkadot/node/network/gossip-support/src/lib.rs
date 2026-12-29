@@ -25,7 +25,7 @@
 //! the `NetworkBridgeRxMessage::NewGossipTopology` message.
 
 use std::{
-	collections::{HashMap, HashSet},
+	collections::{hash_map::Entry, HashMap, HashSet},
 	fmt,
 	time::{Duration, Instant},
 };
@@ -682,7 +682,12 @@ where
 			NetworkBridgeEvent::PeerDisconnected(peer_id) => {
 				if let Some(authority_ids) = self.connected_peers.remove(&peer_id) {
 					authority_ids.into_iter().for_each(|a| {
-						self.connected_authorities.remove(&a);
+						// The authority may have reconnected under another peer since.
+						if let Entry::Occupied(entry) = self.connected_authorities.entry(a) {
+							if *entry.get() == peer_id {
+								entry.remove();
+							}
+						}
 					});
 				}
 			},

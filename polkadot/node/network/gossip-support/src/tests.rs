@@ -1548,3 +1548,31 @@ quickcheck! {
 		data1 == data2
 	}
 }
+
+#[test]
+fn disconnect_of_a_stale_peer_keeps_the_authority_connected() {
+	let authority = AUTHORITIES[0].clone();
+	let mut subsystem = make_subsystem_with_authority_discovery(MockAuthorityDiscovery::new(vec![
+		authority.clone(),
+	]));
+	let (old_peer, new_peer) = (PeerId::random(), PeerId::random());
+	let connect = |peer| {
+		NetworkBridgeEvent::PeerConnected(
+			peer,
+			ObservedRole::Authority,
+			ValidationVersion::V3.into(),
+			Some(HashSet::from([authority.clone()])),
+		)
+	};
+
+	subsystem.handle_connect_disconnect(connect(old_peer));
+	// The authority reconnects under another peer while the old one is still connected.
+	subsystem.handle_connect_disconnect(connect(new_peer));
+	assert_eq!(subsystem.connected_authorities.get(&authority), Some(&new_peer));
+
+	subsystem.handle_connect_disconnect(NetworkBridgeEvent::PeerDisconnected(old_peer));
+	assert_eq!(subsystem.connected_authorities.get(&authority), Some(&new_peer));
+
+	subsystem.handle_connect_disconnect(NetworkBridgeEvent::PeerDisconnected(new_peer));
+	assert!(subsystem.connected_authorities.is_empty());
+}
