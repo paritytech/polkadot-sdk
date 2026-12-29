@@ -30,7 +30,7 @@ use frame_support::{
 		Currency, Get,
 	},
 };
-use sp_runtime::traits::Bounded;
+use sp_runtime::traits::{BlockNumberProvider, Bounded, One};
 
 use crate::Pallet as ConvictionVoting;
 
@@ -65,6 +65,12 @@ fn account_vote<T: Config<I>, I: 'static>(b: BalanceOf<T, I>) -> AccountVote<Bal
 	AccountVote::Standard { vote: v, balance: b }
 }
 
+/// Move to the next block, so that voting on a poll has to move its alarm to another block.
+fn advance_block<T: Config<I>, I: 'static>() {
+	let now = T::BlockNumberProvider::current_block_number();
+	T::BlockNumberProvider::set_block_number(now + One::one());
+}
+
 benchmarks_instance_pallet! {
 	where_clause {  where T::MaxVotes: core::fmt::Debug }
 
@@ -89,6 +95,7 @@ benchmarks_instance_pallet! {
 		assert_eq!(votes.len(), r as usize, "Votes were not recorded.");
 
 		let index = polls[0];
+		advance_block::<T, I>();
 	}: vote(RawOrigin::Signed(caller.clone()), index, account_vote)
 	verify {
 		assert_matches!(
@@ -119,6 +126,7 @@ benchmarks_instance_pallet! {
 
 		let new_account_vote = account_vote::<T, I>(200u32.into());
 		let index = polls[0];
+		advance_block::<T, I>();
 	}: vote(RawOrigin::Signed(caller.clone()), index, new_account_vote)
 	verify {
 		assert_matches!(
@@ -148,6 +156,7 @@ benchmarks_instance_pallet! {
 		assert_eq!(votes.len(), r, "Votes were not recorded.");
 
 		let index = polls[0];
+		advance_block::<T, I>();
 	}: _(RawOrigin::Signed(caller.clone()), Some(class.clone()), index)
 	verify {
 		assert_matches!(
