@@ -75,9 +75,7 @@ pub enum ArchiveError {
 /// An archived block and its height.
 #[derive(Encode, Decode, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Tip<H> {
-	/// Block hash.
 	pub hash: H,
-	/// Block number.
 	pub number: u64,
 }
 

@@ -125,7 +125,7 @@ pub(crate) async fn register_protocol<Block: NodeBlock, Net: NetworkBackend<Bloc
 	})
 }
 
-/// Spawn the archiver and the request handler and, on a collator, the receiver.
+/// Start the archiver, backfill and request handler. Collators also run the receiver.
 pub(crate) fn start<Block, RuntimeApi>(
 	config: &SpecMsgConfig,
 	client: Arc<ParachainClient<Block, RuntimeApi>>,

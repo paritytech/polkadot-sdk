@@ -22,7 +22,7 @@
 //!   loop never waits on the network.
 //! - [`provider`]: the collator's [`SpecMsgProvider`].
 //!
-//! Idle without `SpecMsgApi` or `ParachainHost` v17.
+//! Idle while the runtime has no `SpecMsgApi` or the relay runtime cannot name included roots.
 
 use crate::{
 	fetch::Transport,
