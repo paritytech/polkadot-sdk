@@ -128,7 +128,8 @@ struct InboundQueue {
 }
 
 impl InboundQueue {
-	/// Return the request to refuse, either the newcomer or the tail of a longer peer queue.
+	/// Return the request to refuse: the newcomer, the tail of a longer peer queue, or a range that
+	/// makes way for a small request.
 	fn push(&mut self, request: IncomingRequest, now: Instant) -> Option<IncomingRequest> {
 		let waiting = self.per_peer.get(&request.peer).map_or(0, VecDeque::len);
 		if waiting >= MAX_QUEUED_PER_PEER {
@@ -136,16 +137,25 @@ impl InboundQueue {
 		}
 		let displaced = if self.queued == INBOUND_QUEUE_SIZE {
 			// A difference of one would only swap the two queue lengths.
-			let Some(longest) = self
+			let longest = self
 				.per_peer
-				.values_mut()
-				.max_by_key(|q| q.len())
-				.filter(|q| q.len() > waiting + 1)
-			else {
-				return Some(request);
+				.iter()
+				.max_by_key(|(_, q)| q.len())
+				.filter(|(_, q)| q.len() > waiting + 1)
+				.map(|(peer, q)| (*peer, q.len() - 1));
+			// Only for a peer with a short queue, else a few peers could push out all ranges.
+			let range = || {
+				(waiting <= 1 && is_small(&request)).then_some(())?;
+				self.per_peer.iter().find_map(|(peer, q)| {
+					Some((*peer, q.iter().rposition(|(_, waiting)| !is_small(waiting))?))
+				})
 			};
-			self.queued -= 1;
-			longest.pop_back().map(|(_, request)| request)
+			let Some((peer, position)) = longest.or_else(range) else { return Some(request) };
+			let displaced = self.remove(peer, position);
+			if !self.per_peer.contains_key(&peer) {
+				self.rotation.retain(|other| *other != peer);
+			}
+			displaced.map(|(_, request)| request)
 		} else {
 			None
 		};
@@ -174,13 +184,17 @@ impl InboundQueue {
 			Some((turn, queue.iter().position(|(_, request)| wanted(request))?))
 		})?;
 		let peer = self.rotation.remove(turn)?;
+		self.held.insert(peer);
+		self.remove(peer, position)
+	}
+
+	fn remove(&mut self, peer: PeerId, position: usize) -> Option<(Instant, IncomingRequest)> {
 		let queue = self.per_peer.get_mut(&peer)?;
 		let request = queue.remove(position)?;
 		self.queued -= 1;
 		if queue.is_empty() {
 			self.per_peer.remove(&peer);
 		}
-		self.held.insert(peer);
 		Some(request)
 	}
 
@@ -473,6 +487,31 @@ mod tests {
 		assert!(queue.pop().is_none());
 		queue.release(a);
 		assert_eq!(queue.pop().map(|(_, r)| r.peer), Some(a));
+	}
+
+	#[test]
+	fn small_requests_replace_waiting_ranges_in_a_full_queue() {
+		let mut queue = InboundQueue::default();
+		let now = Instant::now();
+		let range = |max| messages(channel(2000), 0, Default::default(), max).encode();
+		for _ in 0..INBOUND_QUEUE_SIZE {
+			assert!(queue.push(request(PeerId::random(), range(1)).0, now).is_none());
+		}
+
+		let peer = PeerId::random();
+		assert!(queue.push(request(peer, range(1)).0, now).is_some_and(|r| r.peer == peer));
+		for _ in 0..2 {
+			let displaced = queue.push(request(peer, range(0)).0, now).expect("the queue is full");
+			assert!(displaced.peer != peer && !is_small(&displaced));
+		}
+		// A peer with more requests waiting cannot push out others.
+		assert!(queue.push(request(peer, range(0)).0, now).is_some_and(|r| r.peer == peer));
+
+		assert!(queue.pop_where(is_small).is_some_and(|(_, r)| r.peer == peer));
+		queue.release(peer);
+		let left = std::iter::from_fn(|| queue.pop()).count();
+		assert_eq!((left, queue.queued), (INBOUND_QUEUE_SIZE - 1, 0));
+		assert!(queue.rotation.is_empty());
 	}
 
 	#[test]
