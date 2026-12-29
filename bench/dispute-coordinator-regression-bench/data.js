@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798489380875,
+  "lastUpdate": 1798572992393,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "OmarAbdulla7@hotmail.com",
-            "name": "Omar",
-            "username": "0xOmarA"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "415d6539c5d15df9e6397ed08621ad4730c7b43b",
-          "message": "[pallet-revive] Test Versioning Invariants and Conventions (#12522)\n\n# Description\n\nThis PR just adds a single test which checks that the invariants and\nconventions that we have for versioning are upheld in code.\n\nThe test is `test_versioned_runtime_api_invariants` in the dev-node's\nruntime crate. The reason for it being in that crate rather than other\ncrates is because it's the only place where we have access to the\nmetadata and to the runtime which we depend on heavily for this test.\n\nThe primary methodology of this test is asserting that the data that we\nobserve in the frame metadata for pallet-revive matches the expectations\nwe have. This is made more comprehensive due to the fact that the entire\ntypes registry is in the metadata so we can do checks such as \"check\nthat this function has a single argument which is an enum of this name\nand that has these variants\", so the fact that we have a schema for\nthese types allows us to perform type-system assertions outside of the\ntype-system.\n\nThe test asserts the following:\n\n1. For each versioned runtime API function:\n    1. That its name ends with the `_versioned` postfix.\n2. That if it has an unversioned counterpart (e.g., `eth_block` and\n`eth_block_versioned`) that the unversioned runtime API has been\ndeprecated in order to push people to use the versioned runtime API\nfunctions.\n    3. That is has exactly one input argument.\n4. That the input argument is of the type\n`${function-name}VersionedInputPayload` and that the output is of the\ntype `${function-name}VersionedOutputPayload`.\n    5. That the input and output types are enums.\n6. That the input and output type enums have an equal number of variants\nwhich is non-zero.\n    7. For each variant on the input and output enums:\n1. That the variants have a scale index of `N - 1` where N is the\nversion. In this way, v1 would have a scale index of 0, v2 would have a\nscale index of 1, and so on.\n2. That the variant name is `V` followed by the version number where the\nversion number is contiguous, without gaps, and starts from 1.\n        3. That it has a single un-named field.\n4. That if the field is an input field then it's of the type\n`${function-name}InputPayloadV{N}` and if it's an output field then it's\nof the type `${function-name}OutputPayloadV{N}`.\n8. That it has a declaration in the\n`ReviveRuntimeApiVersionDeclarations` type.\n9. That the declared version matches the highest observed versions in\nthe enum variants.\n10. That the `ReviveRuntimeApiVersionDeclarations` does not contain more\ndeclarations than it should.\n\nThis test protects from a number of things which we could get wrong as\nwe evolve. Below are just some examples:\n\n1. Accidentally adding a V5 input without a corresponding V5 output (or\nvice versa).\n2. Accidentally not declaring that we support V5 of a given runtime API\nfunction through the `ReviveRuntimeApiVersionDeclarations` when it's\nindeed supported.\n3. Accidentally changing the scale encoding of the versioned payloads to\nuse indices which aren't the convention with versioning.\n4. Accidentally versioning a runtime API function without deprecating\nthe old unversioned runtime API function.\n5. Accidentally not following the conventions we have for versioning of\nthe runtime API functions.\n6. Accidentally reusing a v2 input in a v3 variant.\n\nThere are more things that this test protects from, but the above is\njust a short list of the stuff.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-03T14:43:46Z",
-          "tree_id": "da3a7811414b434405f64af5b144e2b0b3ac99d9",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/415d6539c5d15df9e6397ed08621ad4730c7b43b"
-        },
-        "date": 1783096124987,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.009985648079999984,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.002596227640000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009301428489999989,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010847386740000008,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "5588131+kianenigma@users.noreply.github.com",
+            "name": "Kian Paimani",
+            "username": "kianenigma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637",
+          "message": "pallet-nfts: track and return deposits by their recorded depositor (#14402)\n\n# Description\n\nEvery attribute and item metadata deposit in `pallet-nfts` records who\npaid it: an account, or `None` for the collection owner. Not all code\npaths followed that record. Now they do:\n\n- `CollectionDetails::owner_deposit` includes an attribute or item\nmetadata deposit exactly when it is recorded without a depositor.\nSetting an attribute or item metadata, clearing item metadata and\nburning an item update it based on the record.\n- `cancel_item_attributes_approval` returns every deposit to the account\nthat paid it.\n\n## Integration\n\nNo API or storage layout changes. The benchmark of\n`cancel_item_attributes_approval` changed, so runtimes should regenerate\nthe `pallet-nfts` weights.\n\n---------\n\nCo-authored-by: vkpagenttt <vkpagenttt@proton.me>\nCo-authored-by: vkpagenttt <322504660+vkpagenttt@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-29T17:53:30Z",
+          "tree_id": "5c3d1ef7f0fc8b289279cfb2f8a3d954ac9fb313",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637"
+        },
+        "date": 1798572951819,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.00253489053,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009449646759999989,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011335726899999995,
             "unit": "seconds"
           }
         ]
