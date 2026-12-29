@@ -1,62 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798489148871,
+  "lastUpdate": 1798572793960,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "nasihudeen04@gmail.com",
-            "name": "Nasihudeen Jimoh",
-            "username": "Kanasjnr"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "58e88cf5ed5f6ad0cb7b7e247bf283a0b454db0d",
-          "message": "Remove deprecated BlockAnnounceValidator type alias (#12501)\n\n## Summary\nRemoves the deprecated `BlockAnnounceValidator` type alias from\n`cumulus-client-network`. Use `RequireSecondedInBlockAnnounce` directly.\nPart of #11561\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-07-07T11:08:38Z",
-          "tree_id": "366ad5e7f87d15c53ce7dc6ac8dbd264d099d29c",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/58e88cf5ed5f6ad0cb7b7e247bf283a0b454db0d"
-        },
-        "date": 1783429273326,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 433.3333333333332,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 18481.666666666653,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-distribution",
-            "value": 0.007548877459999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "bitfield-distribution",
-            "value": 0.023808204080000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "availability-store",
-            "value": 0.1481443499866667,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010420349639999972,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26999,6 +26945,60 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.010117187079999977,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "5588131+kianenigma@users.noreply.github.com",
+            "name": "Kian Paimani",
+            "username": "kianenigma"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637",
+          "message": "pallet-nfts: track and return deposits by their recorded depositor (#14402)\n\n# Description\n\nEvery attribute and item metadata deposit in `pallet-nfts` records who\npaid it: an account, or `None` for the collection owner. Not all code\npaths followed that record. Now they do:\n\n- `CollectionDetails::owner_deposit` includes an attribute or item\nmetadata deposit exactly when it is recorded without a depositor.\nSetting an attribute or item metadata, clearing item metadata and\nburning an item update it based on the record.\n- `cancel_item_attributes_approval` returns every deposit to the account\nthat paid it.\n\n## Integration\n\nNo API or storage layout changes. The benchmark of\n`cancel_item_attributes_approval` changed, so runtimes should regenerate\nthe `pallet-nfts` weights.\n\n---------\n\nCo-authored-by: vkpagenttt <vkpagenttt@proton.me>\nCo-authored-by: vkpagenttt <322504660+vkpagenttt@users.noreply.github.com>\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-29T17:53:30Z",
+          "tree_id": "5c3d1ef7f0fc8b289279cfb2f8a3d954ac9fb313",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/a5bcdc8f2b02eddc5fe9b9ed7a53fafc26112637"
+        },
+        "date": 1798572753515,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 433.3333333333332,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 18481.666666666653,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.010082168959999985,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-store",
+            "value": 0.15155646934000006,
+            "unit": "seconds"
+          },
+          {
+            "name": "availability-distribution",
+            "value": 0.007835888813333332,
+            "unit": "seconds"
+          },
+          {
+            "name": "bitfield-distribution",
+            "value": 0.024522387813333327,
             "unit": "seconds"
           }
         ]
