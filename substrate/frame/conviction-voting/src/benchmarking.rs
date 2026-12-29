@@ -65,10 +65,25 @@ fn account_vote<T: Config<I>, I: 'static>(b: BalanceOf<T, I>) -> AccountVote<Bal
 	AccountVote::Standard { vote: v, balance: b }
 }
 
-/// Move to the next block, so that voting on a poll has to move its alarm to another block.
-fn advance_block<T: Config<I>, I: 'static>() {
+/// The most polls that `delegate` and `undelegate` are measured with.
+///
+/// Voting sets an alarm for the poll in the next block, and all of them have to fit into the
+/// scheduler's agenda of that block.
+const MAX_DELEGATED_POLLS: u32 = 50;
+
+/// Vote on a poll and move to the next block.
+///
+/// Voting sets an alarm for the poll in the next block. One vote per block keeps the scheduler's
+/// agenda from overflowing, and a later vote on the same poll has to move the alarm.
+fn vote_and_advance<T: Config<I>, I: 'static>(
+	who: &T::AccountId,
+	index: IndexOf<T, I>,
+	vote: AccountVote<BalanceOf<T, I>>,
+) -> DispatchResult {
+	ConvictionVoting::<T, I>::vote(RawOrigin::Signed(who.clone()).into(), index, vote)?;
 	let now = T::BlockNumberProvider::current_block_number();
 	T::BlockNumberProvider::set_block_number(now + One::one());
+	Ok(())
 }
 
 benchmarks_instance_pallet! {
@@ -86,7 +101,7 @@ benchmarks_instance_pallet! {
 		let r = polls.len() - 1;
 		// We need to create existing votes
 		for i in polls.iter().skip(1) {
-			ConvictionVoting::<T, I>::vote(RawOrigin::Signed(caller.clone()).into(), *i, account_vote)?;
+			vote_and_advance::<T, I>(&caller, *i, account_vote)?;
 		}
 		let votes = match VotingFor::<T, I>::get(&caller, &class) {
 			Voting::Casting(Casting { votes, .. }) => votes,
@@ -95,7 +110,6 @@ benchmarks_instance_pallet! {
 		assert_eq!(votes.len(), r as usize, "Votes were not recorded.");
 
 		let index = polls[0];
-		advance_block::<T, I>();
 	}: vote(RawOrigin::Signed(caller.clone()), index, account_vote)
 	verify {
 		assert_matches!(
@@ -116,7 +130,7 @@ benchmarks_instance_pallet! {
 		let r = polls.len();
 		// We need to create existing votes
 		for i in polls.iter() {
-			ConvictionVoting::<T, I>::vote(RawOrigin::Signed(caller.clone()).into(), *i, old_account_vote)?;
+			vote_and_advance::<T, I>(&caller, *i, old_account_vote)?;
 		}
 		let votes = match VotingFor::<T, I>::get(&caller, &class) {
 			Voting::Casting(Casting { votes, .. }) => votes,
@@ -126,7 +140,6 @@ benchmarks_instance_pallet! {
 
 		let new_account_vote = account_vote::<T, I>(200u32.into());
 		let index = polls[0];
-		advance_block::<T, I>();
 	}: vote(RawOrigin::Signed(caller.clone()), index, new_account_vote)
 	verify {
 		assert_matches!(
@@ -147,7 +160,7 @@ benchmarks_instance_pallet! {
 		let r = polls.len();
 		// We need to create existing votes
 		for i in polls.iter() {
-			ConvictionVoting::<T, I>::vote(RawOrigin::Signed(caller.clone()).into(), *i, old_account_vote)?;
+			vote_and_advance::<T, I>(&caller, *i, old_account_vote)?;
 		}
 		let votes = match VotingFor::<T, I>::get(&caller, &class) {
 			Voting::Casting(Casting { votes, .. }) => votes,
@@ -156,7 +169,6 @@ benchmarks_instance_pallet! {
 		assert_eq!(votes.len(), r, "Votes were not recorded.");
 
 		let index = polls[0];
-		advance_block::<T, I>();
 	}: _(RawOrigin::Signed(caller.clone()), Some(class.clone()), index)
 	verify {
 		assert_matches!(
@@ -179,7 +191,7 @@ benchmarks_instance_pallet! {
 		let r = polls.len();
 		// We need to create existing votes
 		for i in polls.iter() {
-			ConvictionVoting::<T, I>::vote(RawOrigin::Signed(voter.clone()).into(), *i, old_account_vote)?;
+			vote_and_advance::<T, I>(&voter, *i, old_account_vote)?;
 		}
 		let votes = match VotingFor::<T, I>::get(&caller, &class) {
 			Voting::Casting(Casting { votes, .. }) => votes,
@@ -198,7 +210,7 @@ benchmarks_instance_pallet! {
 	}
 
 	delegate {
-		let r in 0 .. T::MaxVotes::get().min(T::Polls::max_ongoing().1);
+		let r in 0 .. T::MaxVotes::get().min(T::Polls::max_ongoing().1).min(MAX_DELEGATED_POLLS);
 
 		let all_polls = fill_voting::<T, I>().1;
 		let class = T::Polls::max_ongoing().0;
@@ -226,7 +238,7 @@ benchmarks_instance_pallet! {
 	}
 
 	undelegate {
-		let r in 0 .. T::MaxVotes::get().min(T::Polls::max_ongoing().1);
+		let r in 0 .. T::MaxVotes::get().min(T::Polls::max_ongoing().1).min(MAX_DELEGATED_POLLS);
 
 		let all_polls = fill_voting::<T, I>().1;
 		let class = T::Polls::max_ongoing().0;
@@ -274,7 +286,7 @@ benchmarks_instance_pallet! {
 		for (class, polls) in all_polls.iter() {
 			assert!(polls.len() > 0);
 			for i in polls.iter() {
-				ConvictionVoting::<T, I>::vote(RawOrigin::Signed(caller.clone()).into(), *i, normal_account_vote)?;
+				vote_and_advance::<T, I>(&caller, *i, normal_account_vote)?;
 			}
 		}
 
