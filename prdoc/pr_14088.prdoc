@@ -1,0 +1,9 @@
+title: 'frame-benchmarking: document the bounds of Linear'
+doc:
+- audience: Runtime Dev
+  description: |-
+    The documentation of the `benchmarking::v2` macros now describes the bounds of `Linear`,
+    including bounds that are braced expressions using the pallet's `Config`.
+crates:
+- name: frame-benchmarking
+  bump: patch
