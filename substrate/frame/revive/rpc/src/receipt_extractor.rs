@@ -516,6 +516,7 @@ impl ReceiptExtractor {
 		transaction_hash: H256,
 		transaction_index: usize,
 		receipt_gas_info: ReceiptGasInfoV1,
+		cumulative_gas_used: U256,
 		reverted: bool,
 		logs: Vec<Log>,
 	) -> Result<(TransactionSigned, ReceiptInfo), ClientError> {
@@ -554,6 +555,7 @@ impl ReceiptExtractor {
 			tx_info.to,
 			receipt_gas_info.effective_gas_price,
 			U256::from(receipt_gas_info.gas_used),
+			cumulative_gas_used,
 			!reverted,
 			transaction_hash,
 			transaction_index.into(),
@@ -583,6 +585,7 @@ impl ReceiptExtractor {
 		eth_block_number: U256,
 		transaction_index: usize,
 		gas_info: ReceiptGasInfoV1,
+		cumulative_gas_used: U256,
 		logs: Vec<Log>,
 	) -> Result<(TransactionSigned, ReceiptInfo), ClientError> {
 		let (payload, transaction_hash) = self.synthetic_tx(eth_block_number);
@@ -597,6 +600,7 @@ impl ReceiptExtractor {
 			None,
 			gas_info.effective_gas_price,
 			U256::from(gas_info.gas_used),
+			cumulative_gas_used,
 			true,
 			transaction_hash,
 			transaction_index.into(),
@@ -629,13 +633,14 @@ impl ReceiptExtractor {
 		}
 
 		let (extrinsics, synthetic, synthetic_tx_index) = self.get_block_extrinsics(block).await?;
-		let eth_tx_by_index: BTreeMap<usize, (EthTransact, H256, ReceiptGasInfoV1)> = extrinsics
-			.into_iter()
-			.map(|(call, receipt_gas_info, extrinsic_index)| {
-				let hash = H256(keccak_256(&call.payload));
-				(extrinsic_index, (call, hash, receipt_gas_info))
-			})
-			.collect();
+		let eth_tx_by_index: BTreeMap<usize, (EthTransact, H256, ReceiptGasInfoV1, U256)> =
+			extrinsics
+				.into_iter()
+				.map(|(call, receipt_gas_info, cumulative_gas_used, extrinsic_index)| {
+					let hash = H256(keccak_256(&call.payload));
+					(extrinsic_index, (call, hash, receipt_gas_info, cumulative_gas_used))
+				})
+				.collect();
 
 		// Nothing to reconstruct: no ethereum transactions and no synthetic transaction (the
 		// latter is present iff the runtime reported one).
@@ -655,37 +660,43 @@ impl ReceiptExtractor {
 				substrate_block_number,
 				eth_block_number,
 				eth_block_hash,
-				|idx| eth_tx_by_index.get(&idx).map(|(_, hash, _)| *hash),
+				|idx| eth_tx_by_index.get(&idx).map(|(_, hash, ..)| *hash),
 				synthetic_tx_hash,
 				synthetic_tx_index,
 			);
 
 		let mut receipts: Vec<_> = eth_tx_by_index
 			.into_iter()
-			.map(|(transaction_index, (call, transaction_hash, receipt_gas_info))| {
-				let reverted = reverted_extrinsics.contains(&transaction_index);
-				let logs = logs_by_extrinsic.remove(&transaction_index).unwrap_or_default();
-				self.decode_transaction_and_build_receipt(
-					eth_block_hash,
-					eth_block_number,
-					call,
-					transaction_hash,
+			.map(
+				|(
 					transaction_index,
-					receipt_gas_info,
-					reverted,
-					logs,
-				)
-				.inspect_err(|err| {
-					log::warn!(target: LOG_TARGET, "Error extracting extrinsic: {err:?}");
-				})
-			})
+					(call, transaction_hash, receipt_gas_info, cumulative_gas_used),
+				)| {
+					let reverted = reverted_extrinsics.contains(&transaction_index);
+					let logs = logs_by_extrinsic.remove(&transaction_index).unwrap_or_default();
+					self.decode_transaction_and_build_receipt(
+						eth_block_hash,
+						eth_block_number,
+						call,
+						transaction_hash,
+						transaction_index,
+						receipt_gas_info,
+						cumulative_gas_used,
+						reverted,
+						logs,
+					)
+					.inspect_err(|err| {
+						log::warn!(target: LOG_TARGET, "Error extracting extrinsic: {err:?}");
+					})
+				},
+			)
 			.collect::<Result<Vec<_>, _>>()?;
 
 		// Append the synthetic transaction receipt for the block's outside-of-frame logs. Keyed on
 		// the runtime's entry — the same condition `extract_from_transaction` uses — because that
 		// entry is what the block header commits to. Deciding on the decoded logs instead would
 		// omit a transaction the block contains whenever the logs fail to decode.
-		if let Some(synthetic) = synthetic {
+		if let Some((synthetic, cumulative_gas_used)) = synthetic {
 			let logs = select_committed_outside_frame_logs(
 				outside_frame_logs,
 				&synthetic.log_event_indices,
@@ -698,6 +709,7 @@ impl ReceiptExtractor {
 				eth_block_number,
 				synthetic_tx_index,
 				synthetic.gas_info,
+				cumulative_gas_used,
 				logs,
 			)?);
 		}
@@ -705,16 +717,23 @@ impl ReceiptExtractor {
 		Ok(receipts)
 	}
 
-	/// Return the ETH extrinsics of the block grouped with reconstruction receipt info and
-	/// extrinsic index, plus the block's synthetic transaction when it has one and the index it
-	/// is served at.
+	/// Return the ETH extrinsics of the block grouped with reconstruction receipt info, cumulative
+	/// gas used and extrinsic index, plus the block's synthetic transaction and its cumulative gas
+	/// used when it has one, and the index it is served at.
+	///
+	/// The cumulative gas is summed in block order, the synthetic transaction last, as the runtime
+	/// does for the receipts it commits to in `receiptsRoot`.
 	///
 	/// See [`check_receipt_data_len`] for how the gas entries are reconciled.
 	async fn get_block_extrinsics(
 		&self,
 		block: &SubstrateBlock,
 	) -> Result<
-		(Vec<(EthTransact, ReceiptGasInfoV1, usize)>, Option<SyntheticTransactionV1>, usize),
+		(
+			Vec<(EthTransact, ReceiptGasInfoV1, U256, usize)>,
+			Option<(SyntheticTransactionV1, U256)>,
+			usize,
+		),
 		ClientError,
 	> {
 		let block_extrinsics = block.extrinsics().fetch().await.inspect_err(|err| {
@@ -742,15 +761,21 @@ impl ReceiptExtractor {
 
 		check_receipt_data_len(&receipt_data, extrinsics.len())?;
 
-		Ok((
-			extrinsics
-				.into_iter()
-				.zip(receipt_data)
-				.map(|((call, ext_idx), rec)| (call, rec, ext_idx))
-				.collect(),
-			synthetic,
-			synthetic_tx_index,
-		))
+		let mut cumulative_gas_used = U256::zero();
+		let extrinsics = extrinsics
+			.into_iter()
+			.zip(receipt_data)
+			.map(|((call, ext_idx), rec)| {
+				cumulative_gas_used = cumulative_gas_used.saturating_add(rec.gas_used);
+				(call, rec, cumulative_gas_used, ext_idx)
+			})
+			.collect();
+		let synthetic = synthetic.map(|synthetic| {
+			let total = cumulative_gas_used.saturating_add(synthetic.gas_info.gas_used);
+			(synthetic, total)
+		});
+
+		Ok((extrinsics, synthetic, synthetic_tx_index))
 	}
 
 	/// Extract a [`TransactionSigned`] and a [`ReceiptInfo`] for a specific transaction in a
@@ -761,12 +786,12 @@ impl ReceiptExtractor {
 		transaction_index: usize,
 	) -> Result<(TransactionSigned, ReceiptInfo), ClientError> {
 		let (extrinsics, synthetic, synthetic_tx_index) = self.get_block_extrinsics(block).await?;
-		let mut eth_tx_by_index: BTreeMap<usize, (EthTransact, H256, ReceiptGasInfoV1)> =
+		let mut eth_tx_by_index: BTreeMap<usize, (EthTransact, H256, ReceiptGasInfoV1, U256)> =
 			extrinsics
 				.into_iter()
-				.map(|(call, receipt_gas_info, extrinsic_index)| {
+				.map(|(call, receipt_gas_info, cumulative_gas_used, extrinsic_index)| {
 					let hash = H256(keccak_256(&call.payload));
-					(extrinsic_index, (call, hash, receipt_gas_info))
+					(extrinsic_index, (call, hash, receipt_gas_info, cumulative_gas_used))
 				})
 				.collect();
 
@@ -793,13 +818,14 @@ impl ReceiptExtractor {
 				substrate_block_number,
 				eth_block_number,
 				eth_block_hash,
-				|idx| eth_tx_by_index.get(&idx).map(|(_, hash, _)| *hash),
+				|idx| eth_tx_by_index.get(&idx).map(|(_, hash, ..)| *hash),
 				synthetic_tx_hash,
 				synthetic_tx_index,
 			);
 
 		if is_synthetic {
-			let synthetic = synthetic.expect("is_synthetic implies Some; qed");
+			let (synthetic, cumulative_gas_used) =
+				synthetic.expect("is_synthetic implies Some; qed");
 			let logs = select_committed_outside_frame_logs(
 				outside_frame_logs,
 				&synthetic.log_event_indices,
@@ -811,11 +837,12 @@ impl ReceiptExtractor {
 				eth_block_number,
 				synthetic_tx_index,
 				synthetic.gas_info,
+				cumulative_gas_used,
 				logs,
 			);
 		}
 
-		let (eth_call, transaction_hash, receipt_gas_info) =
+		let (eth_call, transaction_hash, receipt_gas_info, cumulative_gas_used) =
 			eth_tx_by_index.remove(&transaction_index).expect("presence checked above; qed");
 		let reverted = reverted_extrinsics.contains(&transaction_index);
 		let logs = logs_by_extrinsic.remove(&transaction_index).unwrap_or_default();
@@ -826,6 +853,7 @@ impl ReceiptExtractor {
 			transaction_hash,
 			transaction_index,
 			receipt_gas_info,
+			cumulative_gas_used,
 			reverted,
 			logs,
 		)
@@ -886,6 +914,7 @@ mod tests {
 				tx_hash,
 				3,
 				gas_info(),
+				U256::from(21_000),
 				false,
 				vec![],
 			)
@@ -912,6 +941,7 @@ mod tests {
 				tx_hash,
 				3,
 				gas_info(),
+				U256::from(21_000),
 				true,
 				vec![],
 			)
@@ -941,6 +971,7 @@ mod tests {
 				tx_hash,
 				0,
 				gas_info(),
+				U256::from(21_000),
 				false,
 				vec![],
 			)
@@ -967,6 +998,7 @@ mod tests {
 				hash,
 				0,
 				gas_info(),
+				U256::from(21_000),
 				false,
 				vec![],
 			)
@@ -988,6 +1020,7 @@ mod tests {
 				hash,
 				0,
 				gas_info(),
+				U256::from(21_000),
 				false,
 				vec![],
 			)
@@ -1588,6 +1621,13 @@ mod tests {
 			"log_index follows transaction order"
 		);
 
+		assert_eq!(eth_receipt.cumulative_gas_used, U256::from(21_000));
+		assert_eq!(
+			synthetic_receipt.cumulative_gas_used,
+			U256::from(42_000),
+			"the synthetic transaction is the block's last"
+		);
+
 		let (_, single) = extractor.extract_from_transaction(&block, 2).await.unwrap();
 		assert_eq!(&single, synthetic_receipt, "the single-receipt path serves the same receipt");
 	}
@@ -1599,6 +1639,55 @@ mod tests {
 				Box::pin(std::future::ready(receipt_data())) as Pin<Box<_>>
 			}),
 			..ReceiptExtractor::new_mock()
+		}
+	}
+
+	#[tokio::test]
+	async fn cumulative_gas_used_sums_the_block_up_to_each_transaction_on_both_paths() {
+		let account = Account::default();
+		let eth_transact = |nonce: u64| {
+			let tx = TransactionUnsigned::from(TransactionLegacyUnsigned {
+				chain_id: Some(U256::from(1)),
+				to: Some(account.address()),
+				gas: U256::from(21_000),
+				nonce: U256::from(nonce),
+				..Default::default()
+			});
+			let (call, _) = signed_call(&account, tx);
+			encode_bare(revive_dev_runtime::RuntimeCall::Revive(
+				pallet_revive::Call::eth_transact { payload: call.payload },
+			))
+		};
+		// The plain extrinsic has no gas entry, so extrinsic indices and gas entries diverge.
+		let extrinsics = vec![eth_transact(0), non_revive_extrinsic(), eth_transact(1)];
+		let block = mocked_block(extrinsics, EventsBuilder::new().encode()).await;
+		let extractor = extractor_answering(|| ReceiptData::Available {
+			receipt_data: [7_814, 16_232]
+				.map(|gas_used| ReceiptGasInfoV1 { gas_used: U256::from(gas_used), ..gas_info() })
+				.to_vec(),
+			synthetic: None,
+		});
+
+		let receipts = extractor.extract_from_block(&block).await.unwrap();
+		let gas = receipts
+			.iter()
+			.map(|(_, receipt)| {
+				(receipt.transaction_index, receipt.gas_used, receipt.cumulative_gas_used)
+			})
+			.collect::<Vec<_>>();
+		assert_eq!(
+			gas,
+			[(0, 7_814, 7_814), (2, 16_232, 24_046)].map(|(index, used, total)| (
+				index.into(),
+				used.into(),
+				total.into()
+			))
+		);
+
+		for (_, receipt) in &receipts {
+			let index = receipt.transaction_index.as_usize();
+			let (_, single) = extractor.extract_from_transaction(&block, index).await.unwrap();
+			assert_eq!(&single, receipt, "both paths serve the same receipt");
 		}
 	}
 
