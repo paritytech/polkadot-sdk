@@ -182,7 +182,7 @@ fn construct_extrinsic_with_nonce(
 	let payload = sp_runtime::generic::SignedPayload::new(call.clone(), tx_ext.clone()).unwrap();
 	let signature = payload.using_encoded(|e| sender.sign(e));
 	UncheckedExtrinsic::new_signed_transaction(
-		call,
+		call.into(),
 		account_id.into(),
 		MultiSignature::Sr25519(signature),
 		tx_ext,

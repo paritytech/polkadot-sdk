@@ -126,6 +126,9 @@ pub fn create_benchmark_extrinsic(
 		frame_system::WeightReclaim::<runtime::Runtime>::new(),
 	);
 
+	// The extrinsic holds the call in a `CachedCall`.
+	let call: <runtime::UncheckedExtrinsic as sp_runtime::traits::ExtrinsicCall>::Call =
+		call.into();
 	let raw_payload = runtime::SignedPayload::from_raw(
 		call.clone(),
 		tx_ext.clone(),

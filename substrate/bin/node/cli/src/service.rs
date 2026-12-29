@@ -114,7 +114,8 @@ pub fn create_extrinsic(
 	function: impl Into<kitchensink_runtime::RuntimeCall>,
 	nonce: Option<u32>,
 ) -> kitchensink_runtime::UncheckedExtrinsic {
-	let function = function.into();
+	let function: kitchensink_runtime::RuntimeCall = function.into();
+	let function = frame_support::dispatch::CachedCall::new(function);
 	let genesis_hash = client.block_hash(0).ok().flatten().expect("Genesis block exists; qed");
 	let best_hash = client.chain_info().best_hash;
 	let best_block = client.chain_info().best_number;
@@ -1121,10 +1122,12 @@ mod tests {
 				};
 				let signer = charlie.clone();
 
-				let function = RuntimeCall::Balances(BalancesCall::transfer_allow_death {
-					dest: to.into(),
-					value: amount,
-				});
+				let function: frame_support::dispatch::CachedCall<RuntimeCall> =
+					RuntimeCall::Balances(BalancesCall::transfer_allow_death {
+						dest: to.into(),
+						value: amount,
+					})
+					.into();
 
 				let authorize_call = frame_system::AuthorizeCall::new();
 				let check_non_zero_sender = frame_system::CheckNonZeroSender::new();

@@ -73,7 +73,8 @@ pub fn extrinsic_set_time(client: &TestClient) -> OpaqueExtrinsic {
 	cumulus_test_runtime::UncheckedExtrinsic::new_bare(
 		cumulus_test_runtime::RuntimeCall::Timestamp(pallet_timestamp::Call::set {
 			now: timestamp,
-		}),
+		})
+		.into(),
 	)
 	.into()
 }
@@ -114,7 +115,8 @@ pub fn extrinsic_set_validation_data(
 				data,
 				inbound_messages_data,
 			},
-		),
+		)
+		.into(),
 	)
 	.into()
 }

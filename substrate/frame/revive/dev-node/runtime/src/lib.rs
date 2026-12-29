@@ -25,9 +25,12 @@ extern crate alloc;
 
 use alloc::{vec, vec::Vec};
 use currency::*;
-use frame_support::weights::{
-	constants::{BlockExecutionWeight, ExtrinsicBaseWeight, WEIGHT_REF_TIME_PER_SECOND},
-	Weight,
+use frame_support::{
+	dispatch::CachedCallValidator,
+	weights::{
+		constants::{BlockExecutionWeight, ExtrinsicBaseWeight, WEIGHT_REF_TIME_PER_SECOND},
+		Weight,
+	},
 };
 use frame_system::limits::BlockWeights;
 use pallet_revive::{
@@ -219,7 +222,7 @@ type Executive = frame_executive::Executive<
 	Runtime,
 	Block,
 	frame_system::ChainContext<Runtime>,
-	Runtime,
+	CachedCallValidator<Runtime>,
 	AllPalletsWithSystem,
 >;
 

@@ -112,14 +112,14 @@ fn construct_extrinsic(
 		let payload = sp_runtime::generic::SignedPayload::new(call.clone(), tx_ext.clone())?;
 		let signature = payload.using_encoded(|e| s.sign(e));
 		Ok(UncheckedExtrinsic::new_signed(
-			call,
+			call.into(),
 			account_id.into(),
 			PcSignature::Sr25519(signature),
 			tx_ext,
 		))
 	} else {
 		// Unsigned call.
-		Ok(UncheckedExtrinsic::new_transaction(call, tx_ext))
+		Ok(UncheckedExtrinsic::new_transaction(call.into(), tx_ext))
 	}
 }
 

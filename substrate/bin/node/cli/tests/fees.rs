@@ -57,7 +57,7 @@ fn fee_multiplier_increases_and_decreases_on_big_weight() {
 		vec![
 			CheckedExtrinsic {
 				format: sp_runtime::generic::ExtrinsicFormat::Bare,
-				function: RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: time1 }),
+				function: RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: time1 }).into(),
 			},
 			CheckedExtrinsic {
 				format: sp_runtime::generic::ExtrinsicFormat::Signed(charlie(), tx_ext(0, 0)),
@@ -68,7 +68,8 @@ fn fee_multiplier_increases_and_decreases_on_big_weight() {
 						})
 						.into(),
 					),
-				}),
+				})
+				.into(),
 			},
 		],
 		(time1 / SLOT_DURATION).into(),
@@ -83,11 +84,12 @@ fn fee_multiplier_increases_and_decreases_on_big_weight() {
 		vec![
 			CheckedExtrinsic {
 				format: sp_runtime::generic::ExtrinsicFormat::Bare,
-				function: RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: time2 }),
+				function: RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: time2 }).into(),
 			},
 			CheckedExtrinsic {
 				format: sp_runtime::generic::ExtrinsicFormat::Signed(charlie(), tx_ext(1, 0)),
-				function: RuntimeCall::System(frame_system::Call::remark { remark: vec![0; 1] }),
+				function: RuntimeCall::System(frame_system::Call::remark { remark: vec![0; 1] })
+					.into(),
 			},
 		],
 		(time2 / SLOT_DURATION).into(),
@@ -153,7 +155,7 @@ fn transaction_fee_is_correct() {
 	let tip = 1_000_000;
 	let xt = sign(CheckedExtrinsic {
 		format: sp_runtime::generic::ExtrinsicFormat::Signed(alice(), tx_ext(0, tip)),
-		function: RuntimeCall::Balances(default_transfer_call()),
+		function: RuntimeCall::Balances(default_transfer_call()).into(),
 	});
 
 	let r = executor_call(&mut t, "Core_initialize_block", &vec![].and(&from_block_number(1u32))).0;
