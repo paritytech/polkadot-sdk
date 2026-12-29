@@ -32,8 +32,8 @@ use prometheus_endpoint::Registry;
 use sc_chain_spec::{get_extension, ChainSpec};
 use sc_client_api::{
 	execution_extensions::ExecutionExtensions, proof_provider::ProofProvider, BadBlocks,
-	BlockBackend, BlockchainEvents, ExecutorProvider, ForkBlocks, KeysIter, StorageProvider,
-	TrieCacheContext, UsageProvider,
+	BlockBackend, BlockchainEvents, ExecutorProvider, ForkBlocks, KeysIter, PartialStateImport,
+	StorageProvider, TrieCacheContext, UsageProvider,
 };
 use sc_client_db::{Backend, BlocksPruning, DatabaseSettings, PruningMode};
 use sc_consensus::import_queue::{ImportQueue, ImportQueueService};
@@ -73,7 +73,7 @@ use sc_rpc::{
 	offchain::OffchainApiServer,
 	state::{ChildStateApiServer, StateApiServer},
 	system::SystemApiServer,
-	DenyUnsafe, SubscriptionTaskExecutor,
+	DenyUnsafe, MaxResponseSize, SubscriptionTaskExecutor,
 };
 use sc_rpc_spec_v2::{
 	archive::ArchiveApiServer,
@@ -457,6 +457,7 @@ pub trait ClientForService<Block: BlockT>:
 	+ HeaderBackend<Block>
 	+ BlockBackend<Block>
 	+ ProofProvider<Block>
+	+ PartialStateImport<Block>
 	+ BlockchainEvents<Block>
 	+ 'static
 {
@@ -468,6 +469,7 @@ impl<Block: BlockT, T> ClientForService<Block> for T where
 		+ HeaderBackend<Block>
 		+ BlockBackend<Block>
 		+ ProofProvider<Block>
+		+ PartialStateImport<Block>
 		+ BlockchainEvents<Block>
 		+ 'static
 {
@@ -695,6 +697,8 @@ where
 	let in_memory_rpc = {
 		let mut module = gen_rpc_module()?;
 		module.extensions_mut().insert(DenyUnsafe::No);
+		// Responses of in-memory requests are not limited in size.
+		module.extensions_mut().insert(MaxResponseSize(u32::MAX));
 		module
 	};
 
@@ -1443,6 +1447,7 @@ where
 		+ BlockBackend<Block>
 		+ HeaderMetadata<Block, Error = sp_blockchain::Error>
 		+ ProofProvider<Block>
+		+ PartialStateImport<Block>
 		+ Send
 		+ Sync
 		+ 'static,
@@ -1577,6 +1582,7 @@ where
 		+ BlockBackend<Block>
 		+ HeaderMetadata<Block, Error = sp_blockchain::Error>
 		+ ProofProvider<Block>
+		+ PartialStateImport<Block>
 		+ Send
 		+ Sync
 		+ 'static,

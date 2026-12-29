@@ -362,7 +362,7 @@ fn staking_operator_proxy_manages_session_keys_only() {
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 		index: 0,
-		call: Box::new(remark()),
+		call: Box::new(remark().into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
 		delegate: AccountId::from(ALICE).into(),
@@ -375,4 +375,14 @@ fn staking_operator_proxy_manages_session_keys_only() {
 	assert!(ProxyType::NonTransfer.is_superset(&operator));
 	assert!(!ProxyType::Collator.is_superset(&operator));
 	assert!(!operator.is_superset(&ProxyType::NonTransfer));
+}
+
+/// The trap account migration of `pallet_xcm` funds the trap account and keeps the existing traps
+/// claimable as legacy traps.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		collator_session_keys(),
+		1004,
+	)
 }

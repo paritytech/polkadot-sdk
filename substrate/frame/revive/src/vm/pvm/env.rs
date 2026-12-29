@@ -25,7 +25,10 @@ use crate::{
 	limits,
 	metering::EngineMeter,
 	primitives::ExecReturnValue,
-	vm::{BytecodeType, ExportedFunction, RuntimeCosts, calculate_code_deposit},
+	vm::{
+		BytecodeType, CodeBytes, ExportedFunction, RuntimeCosts, StipendAndProtections,
+		calculate_code_deposit,
+	},
 };
 use alloc::vec::Vec;
 use core::mem;
@@ -37,7 +40,7 @@ use sp_io::hashing::keccak_256;
 use sp_runtime::{DispatchError, SaturatedConversion};
 
 impl<T: Config> ContractBlob<T> {
-	/// Compile and instantiate contract.
+	/// Compile and instantiate contract, and allocate its memory.
 	///
 	/// With the interpreter backend the instance starts with the frame's gas plus a credit for
 	/// the first allocation of the interpreter's map of compiled blocks:
@@ -47,6 +50,9 @@ impl<T: Config> ContractBlob<T> {
 	/// transaction uploads. The frame's meter keeps accounting against the gas it handed over, so
 	/// the credit is not counted as the callee's consumption. Other backends do not charge for the
 	/// map and get no credit.
+	///
+	/// The read-write data and the stack of the instance are allocated in full before the
+	/// contract runs, see `PreparedCall::allocate_memory`.
 	pub fn prepare_call<E: Ext<T = T>>(
 		self,
 		mut runtime: Runtime<E, polkavm::RawInstance>,
@@ -76,7 +82,8 @@ impl<T: Config> ContractBlob<T> {
 		module_config.set_page_size(limits::PAGE_SIZE);
 		module_config.set_gas_metering(Some(polkavm::GasMeteringKind::Sync));
 		module_config.set_interpreter_compilation_cost(Some(compilation_cost));
-		let blob = polkavm::ProgramBlob::parse(self.code.into()).map_err(|err| {
+		let CodeBytes::Pvm(code) = self.code else { return Err(Error::<T>::CodeRejected.into()) };
+		let blob = polkavm::ProgramBlob::parse(code).map_err(|err| {
 			log::debug!(target: LOG_TARGET, "failed to parse polkavm blob: {err:?}");
 			Error::<T>::CodeRejected
 		})?;
@@ -119,7 +126,9 @@ impl<T: Config> ContractBlob<T> {
 			.map_err(|_| Error::<T>::CodeRejected)?;
 		instance.prepare_call_untyped(entry_program_counter, &[]);
 
-		Ok(PreparedCall { module, instance, runtime })
+		let mut prepared_call = PreparedCall { module, instance, runtime };
+		prepared_call.allocate_memory()?;
+		Ok(prepared_call)
 	}
 }
 
@@ -142,7 +151,7 @@ impl<T: Config> ContractBlob<T> {
 			behaviour_version: Default::default(),
 		};
 		let code_hash = H256(sp_io::hashing::keccak_256(&code));
-		Ok(ContractBlob { code, code_info, code_hash })
+		Ok(ContractBlob { code: CodeBytes::Pvm(code.into()), code_info, code_hash })
 	}
 }
 
@@ -323,7 +332,7 @@ pub mod env {
 		self.call(
 			memory,
 			CallFlags::from_bits(flags).ok_or(Error::<E::T>::InvalidCallFlags)?,
-			CallType::Call { value_ptr },
+			CallType::Call { value_ptr, stipend_limited: false },
 			callee_ptr,
 			&CallResources::from_weight_and_deposit(weight, deposit_limit),
 			input_data_ptr,
@@ -345,22 +354,29 @@ pub mod env {
 		input_data: u64,
 		output_data: u64,
 	) -> Result<ReturnErrorCode, TrapReason> {
+		let call_flags = CallFlags::from_bits(flags);
 		let (input_data_len, input_data_ptr) = extract_hi_lo(input_data);
 		let (output_len_ptr, output_ptr) = extract_hi_lo(output_data);
-		let resources = if gas == u64::MAX {
-			CallResources::NoLimits
+		let (resources, stipend_limited) = if gas == u64::MAX {
+			(CallResources::NoLimits, false)
 		} else {
 			self.charge_gas(RuntimeCosts::CopyFromContract(32))?;
 			let value = memory.read_u256(value_ptr)?;
-			// We also need to detect the 2300: We need to add something scaled.
-			let add_stipend = !value.is_zero() || gas == revm::interpreter::gas::CALL_STIPEND;
-			CallResources::from_ethereum_gas(gas.into(), add_stipend)
+			let read_only = call_flags.is_some_and(|flags| flags.contains(CallFlags::READ_ONLY));
+			let stipend_and_protections = StipendAndProtections::new(value, Some(gas), read_only);
+			(
+				CallResources::from_ethereum_gas(
+					gas.into(),
+					stipend_and_protections.gets_stipend(),
+				),
+				stipend_and_protections.is_stipend_limited(),
+			)
 		};
 
 		self.call(
 			memory,
-			CallFlags::from_bits(flags).ok_or(Error::<E::T>::InvalidCallFlags)?,
-			CallType::Call { value_ptr },
+			call_flags.ok_or(Error::<E::T>::InvalidCallFlags)?,
+			CallType::Call { value_ptr, stipend_limited },
 			callee,
 			&resources,
 			input_data_ptr,
@@ -393,7 +409,7 @@ pub mod env {
 		self.call(
 			memory,
 			CallFlags::from_bits(flags).ok_or(Error::<E::T>::InvalidCallFlags)?,
-			CallType::DelegateCall,
+			CallType::DelegateCall { stipend_limited: false },
 			address_ptr,
 			&CallResources::from_weight_and_deposit(weight, deposit_limit),
 			input_data_ptr,
@@ -416,16 +432,24 @@ pub mod env {
 	) -> Result<ReturnErrorCode, TrapReason> {
 		let (input_data_len, input_data_ptr) = extract_hi_lo(input_data);
 		let (output_len_ptr, output_ptr) = extract_hi_lo(output_data);
-		let resources = if gas == u64::MAX {
-			CallResources::NoLimits
+		let (resources, stipend_limited) = if gas == u64::MAX {
+			(CallResources::NoLimits, false)
 		} else {
-			CallResources::from_ethereum_gas(gas.into(), false)
+			let stipend_and_protections =
+				StipendAndProtections::new(U256::zero(), Some(gas), false);
+			(
+				CallResources::from_ethereum_gas(
+					gas.into(),
+					stipend_and_protections.gets_stipend(),
+				),
+				stipend_and_protections.is_stipend_limited(),
+			)
 		};
 
 		self.call(
 			memory,
 			CallFlags::from_bits(flags).ok_or(Error::<E::T>::InvalidCallFlags)?,
-			CallType::DelegateCall,
+			CallType::DelegateCall { stipend_limited },
 			callee,
 			&resources,
 			input_data_ptr,
@@ -448,6 +472,7 @@ pub mod env {
 		output_data: u64,
 		address_and_salt: u64,
 	) -> Result<ReturnErrorCode, TrapReason> {
+		self.ext.ensure_not_stipend_limited()?;
 		let (deposit_ptr, value_ptr) = extract_hi_lo(deposit_and_value);
 		let (input_data_len, code_hash_ptr) = extract_hi_lo(input_data);
 		let (output_len_ptr, output_ptr) = extract_hi_lo(output_data);
@@ -979,6 +1004,7 @@ pub mod env {
 	/// See [`pallet_revive_uapi::HostFn::terminate`].
 	#[mutating]
 	fn terminate(&mut self, memory: &mut M, beneficiary_ptr: u32) -> Result<(), TrapReason> {
+		self.ext.ensure_not_stipend_limited()?;
 		let charged = self.charge_gas(RuntimeCosts::Terminate { code_removed: true })?;
 		let beneficiary = memory.read_h160(beneficiary_ptr)?;
 		if matches!(self.ext.terminate_if_same_tx(&beneficiary)?, crate::CodeRemoved::No) {

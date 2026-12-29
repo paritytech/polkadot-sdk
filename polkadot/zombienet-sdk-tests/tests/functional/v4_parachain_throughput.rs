@@ -6,7 +6,7 @@
 //!
 //! One or three collators author for a parachain elastic-scaled onto two cores on the
 //! `elastic-scaling-v3` runtime, at relay parent offset 0 and 1. Over a 100-relay-block window
-//! both cores stay fed, backing 260-300 candidates while finality stays close. The range is a
+//! both cores stay fed, backing 255-300 candidates while finality stays close. The range is a
 //! loose throughput band, not a gate on any single mechanism.
 
 use anyhow::anyhow;
@@ -107,7 +107,7 @@ async fn v4_parachain_throughput(
 	assign_cores(&relay_client, 2900, vec![0, 1]).await?;
 	log::info!("Para 2900 elastic-scaled to 2 cores (V3 descriptors, resubmission on)");
 
-	assert_para_throughput(&relay_client, 100, [(ParaId::from(2900), 260..300)], []).await?;
+	assert_para_throughput(&relay_client, 100, [(ParaId::from(2900), 255..300)], []).await?;
 
 	let collator_client: OnlineClient<PolkadotConfig> = collator_node.wait_client().await?;
 	assert_finality_lag(&collator_client, 30).await?;

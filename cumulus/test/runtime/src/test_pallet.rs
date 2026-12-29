@@ -67,6 +67,10 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type TestMap<T: Config> = StorageMap<_, Twox64Concat, u32, (), ValueQuery>;
 
+	/// A storage map with 32-byte values, small enough to stay inline in their trie leaf.
+	#[pallet::storage]
+	pub type FixedValueMap<T: Config> = StorageMap<_, Twox64Concat, u32, [u8; 32], ValueQuery>;
+
 	/// Pending outbound HRMP messages queued by test extrinsics.
 	#[pallet::storage]
 	pub type PendingOutboundHrmpMessages<T: Config> =
@@ -224,6 +228,15 @@ pub mod pallet {
 		pub fn store_values_in_map(_: OriginFor<T>, max_key: u32) -> DispatchResult {
 			for i in 0..=max_key {
 				TestMap::<T>::insert(i, ());
+			}
+			Ok(())
+		}
+
+		/// Stores a 32-byte value in `FixedValueMap` for keys from 0 up to `max_key`.
+		#[pallet::weight(0)]
+		pub fn store_fixed_values_in_map(_: OriginFor<T>, max_key: u32) -> DispatchResult {
+			for i in 0..=max_key {
+				FixedValueMap::<T>::insert(i, [1u8; 32]);
 			}
 			Ok(())
 		}

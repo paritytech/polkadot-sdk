@@ -15,12 +15,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::VmBinaryModule;
+use super::{Contract, VmBinaryModule};
 use crate::{
 	SENTINEL,
-	limits::code::{BASIC_BLOCK_SIZE, INTERPRETER_CACHE_BYTES, check_pvm_code},
+	exec::Key,
+	limits::{
+		self,
+		code::{BASIC_BLOCK_SIZE, INTERPRETER_CACHE_BYTES, check_pvm_code},
+	},
 	metering::{INDIRECT_JUMP_GAS, LOAD_CHAIN_GAS},
+	tests::{ExtBuilder, Test},
 };
+use frame_support::storage::child;
 use polkavm_common::program::{
 	INTERPRETER_CACHE_ENTRY_SIZE, ISA_ReviveV1, Instruction, ParsedInstruction, ProgramBlob,
 };
@@ -246,4 +252,90 @@ fn interpreter_code_map_per_byte_benchmark_contracts() {
 		assert_eq!(instructions[1].kind, Instruction::fallthrough);
 		assert_eq!(check_pvm_code(&module.code), Ok(()), "code_bytes = {code_bytes}");
 	}
+}
+
+/// The contracts of the `pvm_memory_*_per_page` benchmarks declare the requested memory, come
+/// with the requested initial contents at an odd offset and are within the limits of the upload
+/// check.
+#[test]
+fn pvm_memory_benchmark_contracts() {
+	use crate::limits::PAGE_SIZE;
+
+	let (max_rw_data, max_stack, max_rw_data_init) = (
+		VmBinaryModule::MAX_RW_DATA_PAGES,
+		VmBinaryModule::MAX_STACK_PAGES,
+		VmBinaryModule::MAX_RW_DATA_INIT_PAGES,
+	);
+	let benchmarked = (0..=max_rw_data)
+		.map(|pages| (pages, 0, 0))
+		.chain((0..=max_stack).map(|pages| (0, pages, 0)))
+		.chain((0..=max_rw_data_init).map(|pages| (0, 0, pages)))
+		.chain([(31, 32, 2)]);
+	for (rw_data_pages, stack_pages, rw_data_init_pages) in benchmarked {
+		let module = VmBinaryModule::with_memory(rw_data_pages, stack_pages, rw_data_init_pages);
+		let blob = ProgramBlob::parse(module.code[..].into()).unwrap();
+		assert_eq!(blob.rw_data_size(), (rw_data_pages + rw_data_init_pages) * PAGE_SIZE);
+		assert_eq!(blob.stack_size(), stack_pages * PAGE_SIZE);
+		// The initial contents are whole pages without a zero byte: the interpreter has to copy
+		// every one of them, from an address that is not word aligned.
+		assert_eq!(blob.rw_data().len(), (rw_data_init_pages * PAGE_SIZE) as usize);
+		assert!(blob.rw_data().iter().all(|&byte| byte == VmBinaryModule::RW_DATA_INIT_BYTE));
+		assert_ne!(VmBinaryModule::RW_DATA_INIT_BYTE, 0);
+		match module.rw_data_offset() {
+			Some(offset) => {
+				assert_eq!(offset % 2, 1, "rw_data_init_pages = {rw_data_init_pages}");
+				let initial = &module.code[offset..offset + blob.rw_data().len()];
+				assert_eq!(initial, blob.rw_data());
+			},
+			None => assert_eq!(rw_data_init_pages, 0),
+		}
+
+		let instructions = call_instructions(&module);
+		assert_eq!(instructions.len(), 1);
+		assert!(matches!(instructions[0].kind, Instruction::jump_indirect(..)));
+
+		let largest = [max_rw_data, max_stack, max_rw_data_init];
+		if [rw_data_pages, stack_pages, rw_data_init_pages]
+			.iter()
+			.any(|n| largest.contains(n))
+		{
+			assert_eq!(
+				check_pvm_code(&module.code),
+				Ok(()),
+				"rw_data_pages = {rw_data_pages}, stack_pages = {stack_pages}, \
+				rw_data_init_pages = {rw_data_init_pages}"
+			);
+		}
+	}
+}
+
+/// The trie of the `deletion_queue_per_trie_key` contract holds `k` values of the maximum size,
+/// each under a key of the maximum length a contract can write.
+#[test]
+fn deletion_queue_per_trie_key_benchmark_contract() {
+	let longest = vec![0u8; limits::STORAGE_KEY_BYTES as usize];
+	assert!(Key::try_from_var([longest.as_slice(), &[0]].concat()).is_err());
+	let max_key_len = Key::try_from_var(longest).unwrap().hash().len();
+	assert!(max_key_len > Key::Fix([0; 32]).hash().len());
+
+	let k = 32;
+	ExtBuilder::default().build().execute_with(|| {
+		let contract = Contract::<Test>::with_max_key_storage(
+			VmBinaryModule::dummy(),
+			k,
+			limits::STORAGE_BYTES,
+		)
+		.unwrap();
+		let trie = contract.info().unwrap().child_trie_info();
+
+		let mut keys = 0;
+		let mut next = sp_io::default_child_storage::next_key(trie.storage_key(), &[]);
+		while let Some(key) = next {
+			assert_eq!(key.len(), max_key_len);
+			assert_eq!(child::len(&trie, &key), Some(limits::STORAGE_BYTES));
+			keys += 1;
+			next = sp_io::default_child_storage::next_key(trie.storage_key(), &key);
+		}
+		assert_eq!(keys, k);
+	});
 }

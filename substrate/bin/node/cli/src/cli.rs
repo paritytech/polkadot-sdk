@@ -45,7 +45,13 @@ pub struct Cli {
 
 	/// Route statements through the DHT instead of gossiping them to every peer.
 	#[arg(long, hide = true)]
-	pub statement_v2_dht: bool,
+	pub statement_dht: bool,
+
+	/// Offer `statement/staging`, carrying message formats still in development.
+	///
+	/// Test networks only: staging nodes from different commits may not understand each other.
+	#[arg(long, hide = true, requires = "statement_dht")]
+	pub statement_staging_protocol: bool,
 
 	/// Number of concurrent workers for statement validation from the network.
 	///
@@ -91,7 +97,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(long = "statement-affinity-topic", value_name = "TOPIC", hide = true)]
 	pub statement_affinity_topics: Vec<sc_statement_store::Topic>,
 
@@ -100,7 +106,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(long = "statement-affinity-topics-file", value_name = "PATH", hide = true)]
 	pub statement_affinity_topics_file: Option<sc_statement_store::AffinityTopicsFile>,
 
@@ -108,7 +114,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(
 		long,
 		value_name = "K",
@@ -122,7 +128,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(
 		long,
 		value_name = "COUNT",
@@ -135,7 +141,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(
 		long,
 		value_name = "N",
@@ -148,7 +154,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(
 		long,
 		value_name = "RATE",
@@ -162,7 +168,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(long, value_name = "SEED", hide = true)]
 	pub statement_bloom_seed: Option<u128>,
 
@@ -171,7 +177,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(long, value_name = "BYTES", hide = true)]
 	pub statement_store_max_dht_affinity_size: Option<usize>,
 
@@ -180,7 +186,7 @@ pub struct Cli {
 	///
 	/// Only relevant when `--enable-statement-store` is used.
 	///
-	/// Hidden: takes effect only with `--statement-v2-dht`.
+	/// Hidden: takes effect only with `--statement-dht`.
 	#[arg(long, value_name = "BYTES", hide = true)]
 	pub statement_store_max_transient_size: Option<usize>,
 

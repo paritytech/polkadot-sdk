@@ -22,6 +22,7 @@ use crate::{
 	FreezeReason, H160, HoldReason, NativeDepositOf,
 	address::AddressMapper,
 	deposit_payment::{Deposit, Funds},
+	evm::fees::InfoT as _,
 	storage::AccountType,
 	test_utils::{
 		ALICE, BOB, BOB_ADDR, CHARLIE, DJANGO_ADDR,
@@ -42,7 +43,7 @@ use frame_support::{
 	assert_err, assert_ok,
 	traits::{
 		OnIdle,
-		fungible::{Inspect as _, InspectHold, Mutate as _},
+		fungible::{Balanced as _, Inspect as _, InspectHold, Mutate as _},
 		tokens::{
 			Fortitude, Precision, Preservation,
 			fungibles::{
@@ -134,6 +135,15 @@ fn refund_on_hold(from: &AccountId32, to: &AccountId32, amount: u128) -> Dispatc
 	)
 }
 
+/// Sets up `contract` the way instantiation does before any deposit is charged: the provider and
+/// the consumer reference of the pallet keep the account alive, and the deposit backend sets up
+/// its balance state. The account holds no native currency.
+fn init_contract(contract: &AccountId32) -> DispatchResult {
+	System::inc_providers(contract);
+	System::inc_consumers(contract)?;
+	<<Test as Config>::Deposit as Deposit<Test>>::init_contract(contract)
+}
+
 fn run(TestCase { accounts, charges, refund, expected_after_refund }: TestCase) {
 	let pgas_balances = accounts
 		.iter()
@@ -148,9 +158,8 @@ fn run(TestCase { accounts, charges, refund, expected_after_refund }: TestCase) 
 			for AccountSetup { account, native, .. } in accounts {
 				Balances::set_balance(&account, native);
 			}
-			// Mint the native and PGAS ED onto the contract account, mirroring what
-			// `init_contract` does at contract creation time.
-			assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::init_contract(&BOB));
+			// Set up the contract account the way contract creation does.
+			assert_ok!(init_contract(&BOB));
 
 			for (i, charge) in charges.iter().enumerate() {
 				assert_ok!(charge_and_hold(&charge.payer, &BOB, charge.amount));
@@ -257,7 +266,7 @@ fn burn_held_on_sub_ed_hold_works() {
 		.build()
 		.execute_with(|| {
 			Balances::set_balance(&ALICE, 1_000);
-			assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::init_contract(&BOB));
+			assert_ok!(init_contract(&BOB));
 
 			// PGAS branch: 50 transferred on top of the ED minted by `init_contract`.
 			assert_ok!(charge_and_hold(&ALICE, &BOB, 50));
@@ -292,7 +301,7 @@ fn burn_held_on_sub_ed_hold_partial_refund() {
 		.build()
 		.execute_with(|| {
 			Balances::set_balance(&ALICE, 1_000);
-			assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::init_contract(&BOB));
+			assert_ok!(init_contract(&BOB));
 
 			assert_ok!(charge_and_hold(&ALICE, &BOB, 50));
 			assert_ok!(refund_on_hold(&BOB, &ALICE, 20));
@@ -309,40 +318,31 @@ fn burn_held_on_sub_ed_hold_partial_refund() {
 		});
 }
 
-/// `init_contract` mints the native ED (deactivated) and the PGAS ED into the contract.
-/// `destroy_contract` is its exact inverse: total_issuance, inactive_issuance, and active
-/// issuance all return to their starting values.
+/// `init_contract` mints the PGAS ED into the contract and leaves the native currency alone.
+/// `destroy_contract` is its exact inverse: the PGAS total issuance returns to its starting
+/// value. The native total and inactive issuance never move.
 #[test]
 fn init_and_destroy_contract_round_trip() {
 	ExtBuilder::default().existential_deposit(50).build().execute_with(|| {
 		let native_total_before = Balances::total_issuance();
 		let native_inactive_before = Balances::inactive_issuance();
-		let native_active_before = Balances::active_issuance();
 		let pgas_total_before = Assets::total_issuance(PGAS_ASSET_ID);
-
-		assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::init_contract(&BOB));
-
-		// BOB has the native ED in free balance, deactivated.
-		assert_eq!(Balances::balance(&BOB), 50, "BOB should have native ED minted");
-		assert_eq!(Balances::total_issuance(), native_total_before + 50);
-		assert_eq!(Balances::inactive_issuance(), native_inactive_before + 50);
-		assert_eq!(
-			Balances::active_issuance(),
-			native_active_before,
-			"deactivate keeps active issuance pinned"
-		);
-
 		let pgas_ed = Assets::minimum_balance(PGAS_ASSET_ID);
+
+		assert_ok!(init_contract(&BOB));
+
+		assert_eq!(Balances::total_balance(&BOB), 0, "BOB holds no native currency");
+		assert_eq!(Balances::total_issuance(), native_total_before);
+		assert_eq!(Balances::inactive_issuance(), native_inactive_before);
 		assert_eq!(Assets::balance(PGAS_ASSET_ID, &BOB), pgas_ed);
 		assert_eq!(Assets::total_issuance(PGAS_ASSET_ID), pgas_total_before + pgas_ed);
 
 		assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::destroy_contract(&BOB));
 
-		assert_eq!(Balances::balance(&BOB), 0, "native ED has been burned out of BOB");
+		assert_eq!(Balances::total_balance(&BOB), 0);
 		assert_eq!(Assets::balance(PGAS_ASSET_ID, &BOB), 0);
 		assert_eq!(Balances::total_issuance(), native_total_before);
 		assert_eq!(Balances::inactive_issuance(), native_inactive_before);
-		assert_eq!(Balances::active_issuance(), native_active_before);
 		assert_eq!(Assets::total_issuance(PGAS_ASSET_ID), pgas_total_before);
 	});
 }
@@ -358,7 +358,7 @@ fn minted_contract_can_receive_sub_ed_pgas() {
 		.build()
 		.execute_with(|| {
 			Balances::set_balance(&ALICE, 1_000);
-			assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::init_contract(&BOB));
+			assert_ok!(init_contract(&BOB));
 
 			assert_eq!(Assets::balance(PGAS_ASSET_ID, &BOB), 100);
 
@@ -374,46 +374,157 @@ fn minted_contract_can_receive_sub_ed_pgas() {
 		});
 }
 
-/// After `init_contract`, the contract has a native account too, so a sub-ED native
-/// transfer into it also succeeds.
-#[test]
-fn minted_contract_can_receive_sub_ed_native() {
+/// A contract account that holds no native currency takes a native deposit of any size. The
+/// deposit goes on hold directly, so the free balance of the account stays zero and never has to
+/// reach the existential deposit. The hold depends on the references of the pallet. The
+/// refund returns the whole deposit and leaves the account without any native currency again.
+#[test_case(10; "below the existential deposit")]
+#[test_case(50; "equal to the existential deposit")]
+#[test_case(70; "above the existential deposit")]
+fn contract_without_native_balance_takes_native_deposit(amount: u128) {
 	ExtBuilder::default().existential_deposit(50).build().execute_with(|| {
+		let hold = HoldReason::StorageDepositReserve.into();
 		Balances::set_balance(&ALICE, 1_000);
-		assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::init_contract(&BOB));
+		assert_ok!(init_contract(&BOB));
+		let issuance = Balances::total_issuance();
 
-		assert_eq!(Balances::balance(&BOB), 50);
+		assert_ok!(charge_and_hold(&ALICE, &BOB, amount));
+		assert_eq!(Balances::balance(&ALICE), 1_000 - amount);
+		assert_eq!(Balances::balance(&BOB), 0);
+		assert_eq!(Balances::balance_on_hold(&hold, &BOB), amount);
+		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), amount);
+		assert_eq!(
+			(System::providers(&BOB), System::consumers(&BOB)),
+			(1, 2),
+			"the pallet provides for and consumes the account, and the hold consumes it as well",
+		);
 
-		assert_ok!(Balances::transfer(&ALICE, &BOB, 10, Preservation::Preserve));
-		assert_eq!(Balances::balance(&BOB), 60);
-		assert_eq!(Balances::balance(&ALICE), 990);
+		assert_ok!(refund_on_hold(&BOB, &ALICE, amount));
+		assert_eq!(Balances::balance(&ALICE), 1_000);
+		assert_eq!(Balances::total_balance(&BOB), 0);
+		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), 0);
+		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 1));
+		assert_eq!(Balances::total_issuance(), issuance);
 	});
 }
 
-/// The native ED minted by `init_contract` is NOT extractable while the contract has a
-/// system consumer. Burning the ED directly is rejected by the underlying balance pallet
-/// because `can_dec_provider` is false (consumer pinned).
+/// The same for an Ethereum transaction, where the deposit comes out of the prepaid fee and
+/// the refund goes back into it. The fee is a credit, and a credit only turns into a hold
+/// through a free balance. A deposit the contract account cannot take as free balance passes
+/// through the pallet account, which keeps its own balance.
+#[test_case(10; "below the existential deposit")]
+#[test_case(50; "equal to the existential deposit")]
+#[test_case(70; "above the existential deposit")]
+fn contract_without_native_balance_takes_native_deposit_from_tx_fee(amount: u128) {
+	ExtBuilder::default().existential_deposit(50).build().execute_with(|| {
+		let hold = HoldReason::StorageDepositReserve.into();
+		let pallet_account = crate::Pallet::<Test>::account_id();
+		Balances::set_balance(&pallet_account, 50);
+		<Test as Config>::FeeInfo::deposit_txfee(Balances::issue(1_000));
+		assert_ok!(init_contract(&BOB));
+		let issuance = Balances::total_issuance();
+
+		assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::charge_and_hold(
+			HoldReason::StorageDepositReserve,
+			Funds::TxFee(&ALICE),
+			&BOB,
+			amount,
+		));
+		assert_eq!(<Test as Config>::FeeInfo::remaining_txfee(), 1_000 - amount);
+		assert_eq!(Balances::balance(&BOB), 0);
+		assert_eq!(Balances::balance_on_hold(&hold, &BOB), amount);
+		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), amount);
+		assert_eq!(Balances::total_balance(&pallet_account), 50);
+
+		assert_ok!(<<Test as Config>::Deposit as Deposit<Test>>::refund_on_hold(
+			HoldReason::StorageDepositReserve,
+			&BOB,
+			Funds::TxFee(&ALICE),
+			amount,
+		));
+		assert_eq!(<Test as Config>::FeeInfo::remaining_txfee(), 1_000);
+		assert_eq!(Balances::total_balance(&BOB), 0);
+		assert_eq!(NativeDepositOf::<Test>::get(&BOB, &ALICE), 0);
+		assert_eq!(Balances::total_balance(&pallet_account), 50);
+		assert_eq!((System::providers(&BOB), System::consumers(&BOB)), (1, 1));
+		assert_eq!(Balances::total_issuance(), issuance);
+	});
+}
+
+/// The hold helpers of the currency refuse an amount that would leave the free balance of the
+/// receiving account below the existential deposit, although the amount goes on hold and never
+/// becomes free balance. This is why the native backend does not use them for a contract account
+/// that holds no native currency. The hold itself only needs a provider reference.
 #[test]
-fn minted_contract_native_ed_not_extractable_with_consumer() {
+fn currency_hold_helpers_require_the_existential_deposit() {
+	use frame_support::traits::fungible::{MutateHold, UnbalancedHold};
+	use sp_runtime::TokenError;
+
+	ExtBuilder::default().existential_deposit(50).build().execute_with(|| {
+		let hold: <Test as Config>::RuntimeHoldReason = HoldReason::StorageDepositReserve.into();
+		Balances::set_balance(&ALICE, 1_000);
+		let transfer_and_hold = |amount| {
+			Balances::transfer_and_hold(
+				&hold,
+				&ALICE,
+				&BOB,
+				amount,
+				Precision::Exact,
+				Preservation::Preserve,
+				Fortitude::Polite,
+			)
+		};
+
+		// Without a provider reference the account cannot have a hold at all.
+		assert_err!(transfer_and_hold(70), TokenError::CannotCreateHold);
+
+		System::inc_providers(&BOB);
+		assert_err!(transfer_and_hold(10), TokenError::CannotCreate);
+		assert_ok!(transfer_and_hold(70));
+		assert_eq!(Balances::balance(&BOB), 0);
+		assert_eq!(Balances::balance_on_hold(&hold, &BOB), 70);
+
+		// Releasing less than the existential deposit into the free balance is refused as well.
+		assert_err!(Balances::release(&hold, &BOB, 10, Precision::Exact), TokenError::CannotCreate);
+		// The hold can grow and shrink by any amount when the free balance is not involved.
+		assert_ok!(Balances::increase_balance_on_hold(&hold, &BOB, 10, Precision::Exact));
+		assert_ok!(Balances::decrease_balance_on_hold(&hold, &BOB, 75, Precision::Exact));
+		assert_eq!(Balances::balance_on_hold(&hold, &BOB), 5);
+		assert_eq!(Balances::balance(&BOB), 0);
+	});
+}
+
+/// A contract does not depend on the native balance of its account. The existential deposit
+/// (ED) that the account receives with its first value transfer is ordinary free balance, like
+/// the value. When the free balance is taken away, the account and the contract stay in place:
+/// the references of the pallet keep the account alive, and the storage deposit stays on hold.
+#[test]
+fn contract_outlives_the_native_balance_of_its_account() {
 	let (binary, _) = compile_module("dummy").unwrap();
 	ExtBuilder::default().existential_deposit(50).build().execute_with(|| {
+		let hold = HoldReason::StorageDepositReserve.into();
 		Balances::set_balance(&ALICE, 1_000_000);
-		let Contract { account_id, .. } =
-			builder::bare_instantiate(Code::Upload(binary)).build_and_unwrap_contract();
+		let Contract { addr, account_id } = builder::bare_instantiate(Code::Upload(binary))
+			.native_value(10)
+			.build_and_unwrap_contract();
+		assert_eq!(Balances::balance(&account_id), 50 + 10);
+		let held = Balances::balance_on_hold(&hold, &account_id);
+		assert!(held > 0);
+		// One provider reference of the pallet and one for the free balance.
+		assert_eq!(System::providers(&account_id), 2);
 
-		let before = Balances::balance(&account_id);
-		let result = Balances::burn_from(
+		assert_ok!(Balances::burn_from(
 			&account_id,
-			50,
+			50 + 10,
 			Preservation::Expendable,
 			Precision::Exact,
 			Fortitude::Force,
-		);
-		assert!(
-			result.is_err(),
-			"the consumer pin must keep the native ED non-extractable; got {result:?}"
-		);
-		assert_eq!(Balances::balance(&account_id), before, "balance unchanged");
+		));
+
+		assert_eq!(Balances::balance(&account_id), 0);
+		assert_eq!(Balances::balance_on_hold(&hold, &account_id), held);
+		assert_eq!(System::providers(&account_id), 1);
+		assert!(get_contract_checked(&addr).is_some());
 	});
 }
 

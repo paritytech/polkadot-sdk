@@ -206,7 +206,7 @@ pub fn validate_block(
 	let mut ext = TestExternalities::default();
 	let mut ext_ext = ext.ext();
 
-	let heap_pages = HeapAllocStrategy::Static { extra_pages: 2048 };
+	let heap_pages = HeapAllocStrategy::Static { extra_pages: 8192 };
 	let executor = WasmExecutor::<(
 		sp_io::SubstrateHostFunctions,
 		cumulus_primitives_proof_size_hostfunction::storage_proof_size::HostFunctions,

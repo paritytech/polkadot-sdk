@@ -43,7 +43,6 @@ use crate::{
 
 const VERSION_KEY: &[u8] = b"grandpa_schema_version";
 const SET_STATE_KEY: &[u8] = b"grandpa_completed_round";
-const CONCLUDED_ROUNDS: &[u8] = b"grandpa_concluded_rounds";
 const AUTHORITY_SET_KEY: &[u8] = b"grandpa_voters";
 const BEST_JUSTIFICATION: &[u8] = b"grandpa_best_justification";
 
@@ -486,18 +485,6 @@ pub(crate) fn write_voter_set_state<Block: BlockT, B: AuxStore>(
 	backend.insert_aux(&[(SET_STATE_KEY, state.encode().as_slice())], &[])
 }
 
-/// Write concluded round.
-pub(crate) fn write_concluded_round<Block: BlockT, B: AuxStore>(
-	backend: &B,
-	round_data: &CompletedRound<Block>,
-) -> ClientResult<()> {
-	let mut key = CONCLUDED_ROUNDS.to_vec();
-	let round_number = round_data.number;
-	round_number.using_encoded(|n| key.extend(n));
-
-	backend.insert_aux(&[(&key[..], round_data.encode().as_slice())], &[])
-}
-
 #[cfg(test)]
 pub(crate) fn load_authorities<B: AuxStore, H: Decode, N: Decode + Clone + Ord>(
 	backend: &B,
@@ -765,34 +752,6 @@ mod test {
 				AuthoritySetChanges::empty(),
 			)
 			.unwrap(),
-		);
-	}
-
-	#[test]
-	fn write_read_concluded_rounds() {
-		let client = substrate_test_runtime_client::new();
-		let hash = H256::random();
-		let round_state = RoundState::genesis((hash, 0));
-
-		let completed_round = CompletedRound::<substrate_test_runtime_client::runtime::Block> {
-			number: 42,
-			state: round_state.clone(),
-			base: round_state.prevote_ghost.unwrap(),
-			votes: vec![],
-		};
-
-		assert!(write_concluded_round(&client, &completed_round).is_ok());
-
-		let round_number = completed_round.number;
-		let mut key = CONCLUDED_ROUNDS.to_vec();
-		round_number.using_encoded(|n| key.extend(n));
-
-		assert_eq!(
-			load_decode::<_, CompletedRound::<substrate_test_runtime_client::runtime::Block>>(
-				&client, &key
-			)
-			.unwrap(),
-			Some(completed_round),
 		);
 	}
 }

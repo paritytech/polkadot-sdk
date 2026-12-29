@@ -112,6 +112,7 @@ pub type Migrations = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 );
 
 /// This runtime version.
@@ -387,6 +388,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
+	type ConsumptionRecordSource = ();
 }
 
 impl pallet_message_queue::Config for Runtime {
