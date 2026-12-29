@@ -34,10 +34,11 @@
 //! ### Primary Features
 //!
 //! - Calls that should never be paused can be added to a whitelist.
-//! - Separate origins are configurable for pausing and pausing.
+//! - Separate origins are configurable for pausing and unpausing.
 //! - Pausing is triggered using the string representation of the call.
-//! - Pauses can target a single extrinsic or an entire pallet.
-//! - Pauses can target future extrinsics or pallets.
+//! - Pauses target a single extrinsic, identified by its pallet and call name. Pausing a whole
+//!   pallet is not supported.
+//! - Pauses can target extrinsics that do not exist yet.
 //!
 //! ### Example
 //!
@@ -55,8 +56,8 @@
 #![doc = docify::embed!("src/tests.rs", can_pause_specific_call)]
 //! Unpause specific all:
 #![doc = docify::embed!("src/tests.rs", can_unpause_specific_call)]
-//! Pause all calls in a pallet:
-#![doc = docify::embed!("src/tests.rs", can_pause_all_calls_in_pallet_except_on_whitelist)]
+//! Pause a call of another pallet:
+#![doc = docify::embed!("src/tests.rs", can_pause_call_of_another_pallet)]
 //! ## Low Level / Implementation Details
 //!
 //! ### Use Cost
@@ -160,9 +161,9 @@ pub mod pallet {
 	#[pallet::event]
 	#[pallet::generate_deposit(pub(super) fn deposit_event)]
 	pub enum Event<T: Config> {
-		/// This pallet, or a specific call is now paused.
+		/// A specific call is now paused.
 		CallPaused { full_name: RuntimeCallNameOf<T> },
-		/// This pallet, or a specific call is now unpaused.
+		/// A specific call is now unpaused.
 		CallUnpaused { full_name: RuntimeCallNameOf<T> },
 	}
 
