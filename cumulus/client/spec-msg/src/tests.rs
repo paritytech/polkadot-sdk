@@ -36,7 +36,13 @@ use cumulus_primitives_spec_messaging_protocol::{
 };
 use parking_lot::{Mutex, RwLock};
 use sc_network::PeerId;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+	collections::BTreeMap,
+	sync::{
+		atomic::{AtomicUsize, Ordering},
+		Arc,
+	},
+};
 
 pub(crate) const EMPTY_RING: Option<&crate::relay::FinalizedRing> =
 	Some(&crate::relay::FinalizedRing { covered: u64::MAX, roots: Vec::new() });
@@ -486,32 +492,71 @@ fn pruned(from: usize) -> (PeerId, TestPeer) {
 }
 
 #[test]
-fn a_bad_floor_does_not_stop_the_backfill() {
-	struct OneLies(PeerId, ArchiveTransport);
+fn a_lying_peer_cannot_block_backfill_or_force_repeated_floor_retries() {
+	/// Serves the first `pages` requests from `full`, then refuses with the floor `lie` returns.
+	struct Liar {
+		id: PeerId,
+		full: TestArchive,
+		pages: usize,
+		lie: fn(u64) -> u64,
+		asked: AtomicUsize,
+		honest: ArchiveTransport,
+	}
 
 	#[async_trait::async_trait]
-	impl Transport for OneLies {
+	impl Transport for Liar {
 		fn peers(&self, source: ParaId) -> Vec<PeerId> {
-			[vec![self.0], self.1.peers(source)].concat()
+			[vec![self.id], self.honest.peers(source)].concat()
 		}
 		async fn request(&self, peer: PeerId, request: Vec<u8>) -> Result<Vec<u8>, String> {
-			if peer == self.0 {
-				let lowest = MessagePosition(0);
-				return Ok(FetchResponse::Err(FetchError::OutsideHorizon { lowest }).encode());
+			if peer != self.id {
+				return self.honest.request(peer, request).await;
 			}
-			self.1.request(peer, request).await
+			if self.asked.fetch_add(1, Ordering::Relaxed) < self.pages {
+				return protocol::answer(&self.full, &request).ok_or("refused".into());
+			}
+			let Ok(MessagesRequest::Range { start, .. }) = Decode::decode(&mut &request[..]) else {
+				panic!("backfill requests ranges")
+			};
+			let lowest = MessagePosition((self.lie)(start.0));
+			Ok(FetchResponse::Err(FetchError::OutsideHorizon { lowest }).encode())
 		}
 	}
 
-	let (seeded, _, model, root) = seeded_and_full();
-	let seeded = RwLock::new(seeded);
-	let peers = OneLies(PeerId::random(), ArchiveTransport(vec![pruned(3)]));
-	let transport = Rotating::new(Arc::new(peers));
-	futures::executor::block_on(backfill(&seeded, &10, 2000.into(), &transport));
-	assert_eq!(
-		served(&seeded.read(), &messages(channel(1), 3, root, u32::MAX)),
-		Ok(model.0[&channel(1)][3..].to_vec())
-	);
+	// A page holds ten of these, and the honest peer kept the last five.
+	let stream = channel(1);
+	let sent: Vec<_> = (0..30).map(|i| vec![i; 100_000]).collect();
+	let seeded = |root| {
+		let mut archive = TestArchive::open(Arc::new(MemoryStore::default()));
+		archive
+			.seed(10, 9, 10, vec![(stream, frontier_at(&sent, 30))], Some(root))
+			.unwrap();
+		archive
+	};
+	let lies: [(usize, fn(u64) -> u64); 3] = [(0, |_| 0), (0, |at| at + 1), (1, |at| at + 1)];
+	for (pages, lie) in lies {
+		let mut full = TestArchive::open(Arc::new(MemoryStore::default()));
+		let root = import(&mut full, &mut Model::default(), 1, vec![(stream, sent.clone())]);
+		let mut pruned = seeded(root);
+		pruned.backfill(stream, &frontier_at(&sent, 25), &sent[25..]).unwrap();
+		let archive = RwLock::new(seeded(root));
+		let peers = Arc::new(Liar {
+			id: PeerId::random(),
+			full,
+			pages,
+			lie,
+			asked: AtomicUsize::new(0),
+			honest: ArchiveTransport(vec![honest(&Arc::new(pruned))]),
+		});
+		let transport = Rotating::new(peers.clone());
+		futures::executor::block_on(backfill(&archive, &10, 2000.into(), &transport));
+		assert_eq!(archive.read().backfill_range(&stream), 0..25);
+		assert_eq!(
+			served(&archive.read(), &messages(stream, 25, root, u32::MAX)),
+			Ok(sent[25..].to_vec())
+		);
+		assert!(peers.asked.load(Ordering::Relaxed) <= 4);
+	}
 }
 
 #[test]
