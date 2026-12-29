@@ -20,7 +20,9 @@ use zombienet_sdk::{
 	NetworkConfigBuilder,
 };
 
-use crate::utils::{assert_candidates_version, assert_validator_backed_candidates};
+use crate::utils::{
+	assert_candidates_version, assert_validator_backed_candidates, babe_secondary_slots_only,
+};
 
 const RELAY_LOG_ARGS: &str = "-lparachain=debug,runtime=debug,basic-authorship=debug";
 
@@ -30,19 +32,13 @@ const RELAY_LOG_ARGS: &str = "-lparachain=debug,runtime=debug,basic-authorship=d
 /// and checks that the candidates for both parachains are being backed at expected throughput.
 ///
 /// RPO = relay parent offset
-///
-/// TODO: For the moment the v3 throughput is low and unpredictable. This should stabilise after
-/// adding resubmissions support and a catch-up mechanism:
-/// - https://github.com/paritytech/polkadot-sdk/issues/10836
-/// - https://github.com/paritytech/polkadot-sdk/issues/11903
-/// The expected throughput ranges should be adjusted after we have this.
 #[rstest]
 #[case::rpo_0_max_session_age_0("v3", 0, 20, 16..21)]
 #[case::rpo_2_max_session_age_0("v3-rpo-2", 0, 20, 6..20)]
-#[case::rpo_2_max_session_age_1("v3-rpo-2", 1, 40, 15..30)]
-#[case::rpo_4_max_session_age_1("v3-rpo-4", 1, 40, 15..30)]
-#[case::rpo_6_max_session_age_1("v3-rpo-6", 1, 40, 15..30)]
-#[case::rpo_15_max_session_age_2("v3-rpo-15", 2, 60, 24..40)]
+#[case::rpo_2_max_session_age_1("v3-rpo-2", 1, 40, 28..37)]
+#[case::rpo_4_max_session_age_1("v3-rpo-4", 1, 40, 28..37)]
+#[case::rpo_6_max_session_age_1("v3-rpo-6", 1, 40, 28..37)]
+#[case::rpo_15_max_session_age_2("v3-rpo-15", 2, 60, 41..52)]
 #[tokio::test(flavor = "multi_thread")]
 async fn scheduling_v2_and_v3_collator_with_v3_validators(
 	#[case] parachain: &str,
@@ -67,6 +63,7 @@ async fn scheduling_v2_and_v3_collator_with_v3_validators(
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![RELAY_LOG_ARGS.into()])
 				.with_genesis_overrides(json!({
+					"babe": babe_secondary_slots_only(),
 					"configuration": {
 						"config": {
 							"scheduler_params": {
@@ -223,6 +220,7 @@ async fn scheduling_v3_es_collator_with_v3_validators() -> Result<(), anyhow::Er
 				.with_default_image(images.polkadot.as_str())
 				.with_default_args(vec![RELAY_LOG_ARGS.into()])
 				.with_genesis_overrides(json!({
+					"babe": babe_secondary_slots_only(),
 					"configuration": {
 						"config": {
 							"scheduler_params": {

@@ -9,6 +9,7 @@
 //! both cores stay fed, backing 255-300 candidates while finality stays close. The range is a
 //! loose throughput band, not a gate on any single mechanism.
 
+use crate::utils::babe_secondary_slots_only;
 use anyhow::anyhow;
 use cumulus_zombienet_sdk_helpers::{assert_finality_lag, assert_para_throughput, assign_cores};
 use polkadot_primitives::Id as ParaId;
@@ -48,6 +49,7 @@ async fn v4_parachain_throughput(
 					"--experimental-collator-protocol".into(),
 				])
 				.with_genesis_overrides(json!({
+					"babe": babe_secondary_slots_only(),
 					"configuration": {
 						"config": {
 							"scheduler_params": {
