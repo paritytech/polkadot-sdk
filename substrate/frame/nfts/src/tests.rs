@@ -4530,6 +4530,57 @@ fn owner_deposit_follows_item_metadata_depositor() {
 }
 
 #[test]
+fn owner_deposit_excludes_removed_item_metadata() {
+	new_test_ext().execute_with(|| {
+		// Given two items, both with metadata of 1 byte that the collection owner paid for.
+		collection_with_item();
+		let other_item = ITEM + 1;
+		assert_ok!(Nfts::mint(
+			RuntimeOrigin::signed(collection_owner()),
+			COLLECTION,
+			other_item,
+			item_owner(),
+			None
+		));
+		for item in [ITEM, other_item] {
+			assert_ok!(Nfts::set_metadata(
+				RuntimeOrigin::signed(collection_owner()),
+				COLLECTION,
+				item,
+				bvec![0]
+			));
+		}
+		assert_owner_deposit(collection_deposit() + 2 * metadata_deposit(1));
+		assert_eq!(
+			Balances::reserved_balance(&collection_owner()),
+			collection_deposit() + 2 * item_deposit() + 2 * metadata_deposit(1)
+		);
+
+		// When the metadata of one item is cleared, then its deposit is returned and no longer
+		// included.
+		assert_ok!(Nfts::clear_metadata(
+			RuntimeOrigin::signed(collection_owner()),
+			COLLECTION,
+			ITEM
+		));
+		assert_owner_deposit(collection_deposit() + metadata_deposit(1));
+		assert_eq!(
+			Balances::reserved_balance(&collection_owner()),
+			collection_deposit() + 2 * item_deposit() + metadata_deposit(1)
+		);
+
+		// When the other item is burned, then the deposits of the item and of its metadata are
+		// returned, and the latter is no longer included.
+		assert_ok!(Nfts::burn(RuntimeOrigin::signed(item_owner()), COLLECTION, other_item));
+		assert_owner_deposit(collection_deposit());
+		assert_eq!(
+			Balances::reserved_balance(&collection_owner()),
+			collection_deposit() + item_deposit()
+		);
+	});
+}
+
+#[test]
 fn owner_deposit_excludes_recorded_depositor_that_is_the_owner() {
 	new_test_ext().execute_with(|| {
 		// Given an attribute of `ITEM`, and metadata of `ITEM` and `other_item`, all paid by the
