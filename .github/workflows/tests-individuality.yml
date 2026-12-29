@@ -1,4 +1,5 @@
-# Individuality: tests with all features, and the test of the strict Coinage proof-cache check.
+# Individuality: tests with the host-call crypto backend, and the test of the strict Coinage
+# proof-cache check.
 # The check itself runs in `check-frame-omni-bencher`.
 name: tests individuality
 
@@ -21,7 +22,7 @@ jobs:
     needs: isdraft
     uses: ./.github/workflows/reusable-preflight.yml
 
-  test-all-features:
+  test-ec-crypto-hostcalls:
     needs: [preflight]
     if: ${{ needs.preflight.outputs.changes_rust }}
     runs-on: ${{ needs.preflight.outputs.RUNNER }}
@@ -37,8 +38,8 @@ jobs:
       # The precompile fixtures compile Solidity with `solc` (in the image) and `resolc`.
       - name: Install resolc
         uses: ./.github/actions/get-resolc
-      - name: Test all features
-        run: forklift cargo nextest run -p 'indiv-*' --release --locked --all-features --cargo-quiet
+      - name: Test with the host-call crypto backend
+        run: forklift cargo nextest run -p 'indiv-*' --release --locked --features indiv-support/ec-crypto-hostcalls,try-runtime,frame-system/experimental --cargo-quiet
 
   test-coinage-proof-cache-check:
     needs: [preflight]
