@@ -17,7 +17,9 @@
 
 //! The archiver: keeps the [`Archive`] current.
 //!
-//! - **Every imported block:** archive its sends against its parent, during major sync too.
+//! - **Every imported block:** archive its sends against its parent, during major sync too. Only an
+//!   empty archive skips blocks while finality is more than `MAX_FINALITY_LAG` behind, and starts
+//!   at the next finalized block.
 //! - **First start:** replay from the first block whose runtime has `SpecMsgApi`. If that block's
 //!   state is pruned (warp sync, or spec-msg enabled late), seed the archive at the newest
 //!   finalized block instead: each stream is then served from its leaf count there, until
@@ -60,9 +62,9 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 /// the relay parent of any sealed block a collator may still resubmit.
 pub const ARCHIVE_PRUNING: u64 = 45_000;
 
-/// Finality further behind the best block than this means a full sync, or that finality stalled.
-/// Lower than the distance at which unfinalized states are pruned.
-const MAX_FINALITY_LAG: u64 = 1_000;
+/// Match the client's forced canonicalization delay. Beyond it, unfinalized states may already have
+/// been pruned.
+const MAX_FINALITY_LAG: u64 = 4_096;
 
 /// Keep `archive` in step with `client` until the client's notification streams end. Calls the
 /// runtime and the store synchronously; spawn it as a blocking task.
