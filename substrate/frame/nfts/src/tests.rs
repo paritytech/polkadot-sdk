@@ -20,7 +20,7 @@
 use crate::{mock::*, Event, SystemConfig, *};
 use enumflags2::BitFlags;
 use frame_support::{
-	assert_noop, assert_ok,
+	assert_err, assert_noop, assert_ok,
 	traits::{
 		tokens::nonfungibles_v2::{Create, Destroy, Inspect, Mutate},
 		Currency, Get, LockableCurrency, WithdrawReasons,
@@ -90,6 +90,14 @@ fn attributes(
 		k.2.clone()
 	});
 	s
+}
+
+fn attributes_counted(collection: u32) -> u32 {
+	Collection::<Test>::get(collection).unwrap().attributes
+}
+
+fn attributes_stored(collection: u32) -> u32 {
+	Attribute::<Test>::iter_prefix((collection,)).count() as u32
 }
 
 fn approvals(collection_id: u32, item_id: u32) -> Vec<(AccountIdOf<Test>, Option<u64>)> {
@@ -456,6 +464,383 @@ fn mint_should_work() {
 				Some(MintWitness { owned_item: Some(43), ..Default::default() })
 			),
 			Error::<Test>::AlreadyClaimed
+		);
+	});
+}
+
+#[test]
+fn holder_of_mint_in_same_collection_counts_used_to_claim_attribute() {
+	new_test_ext().execute_with(|| {
+		let owner = account(1);
+		let holder = account(2);
+		let collection = 0;
+		let ticket = 7;
+		Balances::make_free_balance_be(&holder, 100);
+
+		// Holders of an item of the collection can mint another item of it.
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			owner.clone(),
+			default_collection_config()
+		));
+		assert_ok!(Nfts::update_mint_settings(
+			RuntimeOrigin::signed(owner.clone()),
+			collection,
+			MintSettings { mint_type: MintType::HolderOf(collection), ..Default::default() }
+		));
+		assert_ok!(Nfts::force_mint(
+			RuntimeOrigin::signed(owner),
+			collection,
+			ticket,
+			holder.clone(),
+			default_item_config()
+		));
+
+		assert_ok!(Nfts::mint(
+			RuntimeOrigin::signed(holder.clone()),
+			collection,
+			42,
+			holder,
+			Some(MintWitness { owned_item: Some(ticket), ..Default::default() })
+		));
+		assert_eq!(attributes_stored(collection), 1);
+		assert_eq!(attributes_counted(collection), 1);
+	});
+}
+
+#[test]
+fn holder_of_mint_takes_used_to_claim_attribute_deposit() {
+	new_test_ext().execute_with(|| {
+		let owner = account(1);
+		let holder = account(2);
+		let collection_a = 0;
+		let collection_c = 1;
+		let tickets = [7, 8];
+		Balances::make_free_balance_be(&holder, 100);
+
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			owner.clone(),
+			default_collection_config()
+		));
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			owner.clone(),
+			default_collection_config()
+		));
+		assert_ok!(Nfts::update_mint_settings(
+			RuntimeOrigin::signed(owner.clone()),
+			collection_c,
+			MintSettings { mint_type: MintType::HolderOf(collection_a), ..Default::default() }
+		));
+
+		// The holder pays the deposit of the attribute (6) with every mint in C.
+		for ticket in tickets {
+			assert_ok!(Nfts::force_mint(
+				RuntimeOrigin::signed(owner.clone()),
+				collection_a,
+				ticket,
+				holder.clone(),
+				default_item_config()
+			));
+			assert_ok!(Nfts::mint(
+				RuntimeOrigin::signed(holder.clone()),
+				collection_c,
+				ticket,
+				holder.clone(),
+				Some(MintWitness { owned_item: Some(ticket), ..Default::default() })
+			));
+		}
+		assert_eq!(Balances::reserved_balance(&holder), 12);
+		assert_eq!(attributes_stored(collection_a), 2);
+		assert_eq!(attributes_counted(collection_a), 2);
+		assert_eq!(attributes_stored(collection_c), 0);
+		assert_eq!(attributes_counted(collection_c), 0);
+
+		let clear = |who: AccountIdOf<Test>, ticket: u32| {
+			Nfts::clear_attribute(
+				RuntimeOrigin::signed(who),
+				collection_a,
+				Some(ticket),
+				AttributeNamespace::Pallet,
+				Nfts::construct_attribute_key(
+					PalletAttributes::<u32>::UsedToClaim(collection_c).encode(),
+				)
+				.unwrap(),
+			)
+		};
+
+		// The attribute stays while the ticket and C exist.
+		assert_noop!(clear(holder.clone(), 7), Error::<Test>::NoPermission);
+
+		// Once the ticket is burned, only the depositor can clear the attribute.
+		assert_ok!(Nfts::burn(RuntimeOrigin::signed(holder.clone()), collection_a, 7));
+		assert_noop!(clear(owner.clone(), 7), Error::<Test>::NoPermission);
+		assert_ok!(clear(holder.clone(), 7));
+		assert_eq!(Balances::reserved_balance(&holder), 6);
+
+		// The same once C is destroyed.
+		assert_noop!(clear(holder.clone(), 8), Error::<Test>::NoPermission);
+		for item in tickets {
+			assert_ok!(Nfts::burn(RuntimeOrigin::signed(holder.clone()), collection_c, item));
+		}
+		assert_ok!(Nfts::destroy(
+			RuntimeOrigin::signed(owner),
+			collection_c,
+			Nfts::get_destroy_witness(&collection_c).unwrap()
+		));
+		assert_ok!(clear(holder.clone(), 8));
+		assert_eq!(Balances::reserved_balance(&holder), 0);
+		assert_eq!(attributes_stored(collection_a), 0);
+		assert_eq!(attributes_counted(collection_a), 0);
+	});
+}
+
+/// Creates collection 0, and collection 1 where the holders of an item of collection 0 can mint.
+fn create_holder_of_collection() {
+	for _ in 0..2 {
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+	}
+	assert_ok!(Nfts::update_mint_settings(
+		RuntimeOrigin::signed(account(1)),
+		1,
+		MintSettings { mint_type: MintType::HolderOf(0), ..Default::default() }
+	));
+}
+
+#[test]
+fn holder_of_mint_fails_without_used_to_claim_attribute_deposit() {
+	new_test_ext().execute_with(|| {
+		let holder = account(2);
+		// The deposit of the attribute is 6.
+		Balances::make_free_balance_be(&holder, 5);
+		create_holder_of_collection();
+		assert_ok!(Nfts::force_mint(
+			RuntimeOrigin::signed(account(1)),
+			0,
+			7,
+			holder.clone(),
+			default_item_config()
+		));
+
+		assert_noop!(
+			Nfts::mint(
+				RuntimeOrigin::signed(holder.clone()),
+				1,
+				42,
+				holder,
+				Some(MintWitness { owned_item: Some(7), ..Default::default() })
+			),
+			BalancesError::<Test, _>::InsufficientBalance
+		);
+		assert_eq!(attributes_stored(0), 0);
+	});
+}
+
+#[test]
+fn mint_returns_weight_of_mint_type() {
+	new_test_ext().execute_with(|| {
+		let holder = account(2);
+		Balances::make_free_balance_be(&holder, 100);
+		create_holder_of_collection();
+
+		let post_info =
+			Nfts::mint(RuntimeOrigin::signed(account(1)), 0, 7, holder.clone(), None).unwrap();
+		assert_eq!(post_info.actual_weight, Some(<Test as Config>::WeightInfo::mint()));
+
+		let post_info = Nfts::mint(
+			RuntimeOrigin::signed(holder.clone()),
+			1,
+			42,
+			holder,
+			Some(MintWitness { owned_item: Some(7), ..Default::default() }),
+		)
+		.unwrap();
+		assert_eq!(post_info.actual_weight, Some(<Test as Config>::WeightInfo::mint_holder_of()));
+	});
+}
+
+#[test]
+fn clear_attribute_keeps_other_pallet_attributes() {
+	new_test_ext().execute_with(|| {
+		let holder = account(2);
+		create_holder_of_collection();
+		assert_ok!(Nfts::force_mint(
+			RuntimeOrigin::signed(account(1)),
+			0,
+			7,
+			holder.clone(),
+			default_item_config()
+		));
+		assert_ok!(Nfts::burn(RuntimeOrigin::signed(holder.clone()), 0, 7));
+
+		let key = |attribute: PalletAttributes<u32>| {
+			Nfts::construct_attribute_key(attribute.encode()).unwrap()
+		};
+		let transfer_disabled = key(PalletAttributes::TransferDisabled);
+		let used_to_claim = key(PalletAttributes::UsedToClaim(1));
+		// The item is burned and has `TransferDisabled` with the holder as the depositor, and
+		// `UsedToClaim` without a depositor.
+		for (set_as, key) in [(Some(holder.clone()), &transfer_disabled), (None, &used_to_claim)] {
+			assert_ok!(Nfts::force_set_attribute(
+				RuntimeOrigin::root(),
+				set_as,
+				0,
+				Some(7),
+				AttributeNamespace::Pallet,
+				key.clone(),
+				bvec![],
+			));
+		}
+
+		for key in [&transfer_disabled, &used_to_claim] {
+			assert_noop!(
+				Nfts::clear_attribute(
+					RuntimeOrigin::signed(holder.clone()),
+					0,
+					Some(7),
+					AttributeNamespace::Pallet,
+					key.clone(),
+				),
+				Error::<Test>::NoPermission
+			);
+		}
+		assert_ok!(Nfts::clear_attribute(
+			RuntimeOrigin::root(),
+			0,
+			Some(7),
+			AttributeNamespace::Pallet,
+			used_to_claim,
+		));
+		assert_eq!(attributes_stored(0), 1);
+		assert_eq!(attributes_counted(0), 1);
+	});
+}
+
+fn item_with_delegate_attributes(count: u8) {
+	let owner = account(1);
+	let delegate = account(2);
+	Balances::make_free_balance_be(&delegate, 100);
+
+	assert_ok!(Nfts::force_create(
+		RuntimeOrigin::root(),
+		owner.clone(),
+		default_collection_config()
+	));
+	assert_ok!(Nfts::mint(RuntimeOrigin::signed(owner.clone()), 0, 0, owner.clone(), None));
+	assert_ok!(Nfts::approve_item_attributes(RuntimeOrigin::signed(owner), 0, 0, delegate.clone()));
+	for key in 0..count {
+		assert_ok!(Nfts::set_attribute(
+			RuntimeOrigin::signed(delegate.clone()),
+			0,
+			Some(0),
+			AttributeNamespace::Account(delegate.clone()),
+			bvec![key],
+			bvec![0],
+		));
+	}
+}
+
+#[test]
+fn cancel_item_attributes_approval_uncounts_removed_attributes() {
+	new_test_ext().execute_with(|| {
+		item_with_delegate_attributes(2);
+		assert_eq!(attributes_counted(0), 2);
+
+		assert_ok!(Nfts::cancel_item_attributes_approval(
+			RuntimeOrigin::signed(account(1)),
+			0,
+			0,
+			account(2),
+			CancelAttributesApprovalWitness { account_attributes: 2 },
+		));
+		assert_eq!(attributes_stored(0), 0);
+		assert_eq!(attributes_counted(0), 0);
+	});
+}
+
+#[test]
+fn cancel_item_attributes_approval_stops_at_witness() {
+	new_test_ext().execute_with(|| {
+		item_with_delegate_attributes(5);
+		assert_err!(
+			Nfts::do_cancel_item_attributes_approval(
+				account(1),
+				0,
+				0,
+				account(2),
+				CancelAttributesApprovalWitness { account_attributes: 2 },
+			),
+			Error::<Test>::BadWitness
+		);
+		assert_eq!(attributes_stored(0), 2);
+	});
+}
+
+#[test]
+fn destroy_rejects_more_attributes_than_counted() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+		// An attribute that the counter of the collection misses.
+		let key: BoundedVec<u8, <Test as Config>::KeyLimit> = bvec![0];
+		let value: BoundedVec<u8, <Test as Config>::ValueLimit> = bvec![0];
+		let deposit: AttributeDepositOf<Test, ()> = AttributeDeposit { account: None, amount: 0 };
+		Attribute::<Test>::insert(
+			(0, None::<u32>, AttributeNamespace::<AccountIdOf<Test>>::Pallet, key),
+			(value, deposit),
+		);
+		assert_eq!(attributes_stored(0), 1);
+		assert_eq!(attributes_counted(0), 0);
+
+		let witness = Collection::<Test>::get(0).unwrap().destroy_witness();
+		assert_noop!(
+			Nfts::destroy(RuntimeOrigin::signed(account(1)), 0, witness),
+			Error::<Test>::BadWitness
+		);
+
+		// The witness can be more than the counter, and the weight is of the removed attributes.
+		let post_info = Nfts::destroy(
+			RuntimeOrigin::signed(account(1)),
+			0,
+			DestroyWitness { attributes: 5, ..witness },
+		)
+		.unwrap();
+		assert_eq!(post_info.actual_weight, Some(<Test as Config>::WeightInfo::destroy(0, 0, 1)));
+		assert_eq!(attributes_stored(0), 0);
+	});
+}
+
+#[test]
+fn destroy_rejects_more_item_metadatas_than_counted() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(Nfts::force_create(
+			RuntimeOrigin::root(),
+			account(1),
+			default_collection_config()
+		));
+		// An item metadata that the counter of the collection misses.
+		ItemMetadataOf::<Test>::insert(
+			0,
+			42,
+			ItemMetadata {
+				deposit: ItemMetadataDeposit { account: None, amount: 0 },
+				data: bvec![0],
+			},
+		);
+		assert_eq!(Collection::<Test>::get(0).unwrap().item_metadatas, 0);
+
+		let witness = Collection::<Test>::get(0).unwrap().destroy_witness();
+		assert_noop!(
+			Nfts::destroy(RuntimeOrigin::signed(account(1)), 0, witness),
+			Error::<Test>::BadWitness
 		);
 	});
 }
