@@ -84,11 +84,31 @@ impl sp_runtime::traits::Convert<sp_runtime::AccountId32, VersionedLocatableAcco
 	}
 }
 
+/// Source of the ids returned by [`LocalPay`].
+pub trait PaymentIdProvider {
+	/// Return an id that was not returned before.
+	fn next() -> QueryId;
+}
+
+/// A [`PaymentIdProvider`] that keeps a counter under a fixed raw storage key.
+///
+/// No pallet owns the key. Use another provider if a pallet in the runtime is named `LocalPay`.
+pub struct StoragePaymentId;
+impl PaymentIdProvider for StoragePaymentId {
+	fn next() -> QueryId {
+		let key = frame_support::storage::storage_prefix(b"LocalPay", b"NextPaymentId");
+		let id: QueryId = frame_support::storage::unhashed::get_or_default(&key);
+		frame_support::storage::unhashed::put(&key, &id.saturating_add(1));
+		id
+	}
+}
+
 /// Pay on the local chain with `fungibles` implementation if the beneficiary and the asset are both
-/// local.
-pub struct LocalPay<F, A, C>(core::marker::PhantomData<(F, A, C)>);
-impl<A, F, C> frame_support::traits::tokens::Pay for LocalPay<F, A, C>
+/// local. Every payment gets an id from `I`.
+pub struct LocalPay<F, A, C, I = StoragePaymentId>(core::marker::PhantomData<(F, A, C, I)>);
+impl<A, F, C, I> frame_support::traits::tokens::Pay for LocalPay<F, A, C, I>
 where
+	I: PaymentIdProvider,
 	A: TypedGet,
 	F: fungibles::Mutate<A::Type, AssetId = xcm::v5::Location> + fungibles::Create<A::Type>,
 	C: ConvertLocation<A::Type>,
@@ -113,11 +133,8 @@ where
 			amount,
 			Preservation::Expendable,
 		)?;
-		// We use `QueryId::MAX` as a constant identifier for these payments since they are always
-		// processed immediately and successfully on the local chain. The `QueryId` type is used to
-		// maintain compatibility with XCM payment implementations.
-		Ok(Self::Id::MAX) // Always returns the same ID, breaks the expectation that payment IDs should be
-		            // unique. See Issue #10450.
+		// The `QueryId` type is used to maintain compatibility with XCM payment implementations.
+		Ok(I::next())
 	}
 	fn check_payment(_: Self::Id) -> PaymentStatus {
 		PaymentStatus::Success
@@ -132,7 +149,7 @@ where
 	fn ensure_concluded(_: Self::Id) {}
 }
 
-impl<A, F, C> LocalPay<F, A, C> {
+impl<A, F, C, I> LocalPay<F, A, C, I> {
 	fn match_location<T>(who: &VersionedLocatableAccount) -> Result<T, ()>
 	where
 		T: Eq + Clone,
@@ -171,8 +188,9 @@ impl<A, F, C> LocalPay<F, A, C> {
 }
 
 // Implement PayWithSource for LocalPay
-impl<A, F, C> PayWithSource for LocalPay<F, A, C>
+impl<A, F, C, I> PayWithSource for LocalPay<F, A, C, I>
 where
+	I: PaymentIdProvider,
 	A: Eq + Clone,
 	F: fungibles::Mutate<A, AssetId = xcm::v5::Location> + fungibles::Create<A>,
 	C: ConvertLocation<A>,
@@ -199,10 +217,7 @@ where
 			amount,
 			Preservation::Expendable,
 		)?;
-		// We use `QueryId::MAX` as a constant identifier for these payments since they are always
-		// processed immediately and successfully on the local chain. The `QueryId` type is used to
-		// maintain compatibility with XCM payment implementations.
-		Ok(Self::Id::MAX)
+		Ok(I::next())
 	}
 	fn check_payment(_: Self::Id) -> PaymentStatus {
 		PaymentStatus::Success
@@ -294,5 +309,18 @@ pub mod benchmarks {
 				account_id: Location::new(0, [AccountId32 { network: None, id: seed }]),
 			}
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn storage_payment_ids_are_unique() {
+		sp_io::TestExternalities::default().execute_with(|| {
+			let ids: alloc::vec::Vec<_> = (0..3).map(|_| StoragePaymentId::next()).collect();
+			assert_eq!(ids, [0, 1, 2]);
+		});
 	}
 }
