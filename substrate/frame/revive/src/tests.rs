@@ -24,11 +24,7 @@ mod pallet_dummy;
 mod precompiles;
 pub use precompiles::{INoInfo, IWithInfo, NoInfo, WithInfo};
 mod pvm;
-<<<<<<< HEAD
-=======
 mod pvm_memory;
-mod root_storage_deposit;
->>>>>>> cba83f3 (pallet-revive: charge caller for PVM callee frame memory (#14298))
 mod sol;
 mod stipends;
 mod storage_layout;
