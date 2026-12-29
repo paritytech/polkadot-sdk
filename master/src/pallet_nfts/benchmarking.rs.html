@@ -735,388 +735,389 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#585 id=585 data-nosnippet>585</a>			item,
 <a href=#586 id=586 data-nosnippet>586</a>			target_lookup.clone(),
 <a href=#587 id=587 data-nosnippet>587</a>		)<span class="question-mark">?</span>;
-<a href=#588 id=588 data-nosnippet>588</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>target, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#589 id=589 data-nosnippet>589</a>		<span class="kw">let </span>value: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::ValueLimit::get() <span class="kw">as </span>usize].try_into().unwrap();
-<a href=#590 id=590 data-nosnippet>590</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..n {
-<a href=#591 id=591 data-nosnippet>591</a>			<span class="kw">let </span>key = make_filled_vec(i <span class="kw">as </span>u16, T::KeyLimit::get() <span class="kw">as </span>usize);
-<a href=#592 id=592 data-nosnippet>592</a>			Nfts::&lt;T, I&gt;::set_attribute(
-<a href=#593 id=593 data-nosnippet>593</a>				SystemOrigin::Signed(target.clone()).into(),
-<a href=#594 id=594 data-nosnippet>594</a>				T::Helper::collection(<span class="number">0</span>),
+<a href=#588 id=588 data-nosnippet>588</a>		<span class="kw">let </span>value: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::ValueLimit::get() <span class="kw">as </span>usize].try_into().unwrap();
+<a href=#589 id=589 data-nosnippet>589</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..n {
+<a href=#590 id=590 data-nosnippet>590</a>			<span class="kw">let </span>key = make_filled_vec(i <span class="kw">as </span>u16, T::KeyLimit::get() <span class="kw">as </span>usize);
+<a href=#591 id=591 data-nosnippet>591</a>			<span class="comment">// Worst case: every attribute has another depositor.
+<a href=#592 id=592 data-nosnippet>592</a>			</span>Nfts::&lt;T, I&gt;::do_set_attribute(
+<a href=#593 id=593 data-nosnippet>593</a>				target.clone(),
+<a href=#594 id=594 data-nosnippet>594</a>				collection,
 <a href=#595 id=595 data-nosnippet>595</a>				<span class="prelude-val">Some</span>(item),
 <a href=#596 id=596 data-nosnippet>596</a>				AttributeNamespace::Account(target.clone()),
 <a href=#597 id=597 data-nosnippet>597</a>				key.try_into().unwrap(),
 <a href=#598 id=598 data-nosnippet>598</a>				value.clone(),
-<a href=#599 id=599 data-nosnippet>599</a>			)<span class="question-mark">?</span>;
-<a href=#600 id=600 data-nosnippet>600</a>		}
-<a href=#601 id=601 data-nosnippet>601</a>		<span class="kw">let </span>witness = CancelAttributesApprovalWitness { account_attributes: n };
-<a href=#602 id=602 data-nosnippet>602</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, item, target_lookup, witness)
-<a href=#603 id=603 data-nosnippet>603</a>	verify {
-<a href=#604 id=604 data-nosnippet>604</a>		assert_last_event::&lt;T, I&gt;(
-<a href=#605 id=605 data-nosnippet>605</a>			Event::ItemAttributesApprovalRemoved {
-<a href=#606 id=606 data-nosnippet>606</a>				collection,
-<a href=#607 id=607 data-nosnippet>607</a>				item,
-<a href=#608 id=608 data-nosnippet>608</a>				delegate: target,
-<a href=#609 id=609 data-nosnippet>609</a>			}
-<a href=#610 id=610 data-nosnippet>610</a>			.into(),
-<a href=#611 id=611 data-nosnippet>611</a>		);
-<a href=#612 id=612 data-nosnippet>612</a>	}
-<a href=#613 id=613 data-nosnippet>613</a>
-<a href=#614 id=614 data-nosnippet>614</a>	set_metadata {
-<a href=#615 id=615 data-nosnippet>615</a>		<span class="kw">let </span>data: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::StringLimit::get() <span class="kw">as </span>usize].try_into().unwrap();
-<a href=#616 id=616 data-nosnippet>616</a>
-<a href=#617 id=617 data-nosnippet>617</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#618 id=618 data-nosnippet>618</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#619 id=619 data-nosnippet>619</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, item, data.clone())
-<a href=#620 id=620 data-nosnippet>620</a>	verify {
-<a href=#621 id=621 data-nosnippet>621</a>		assert_last_event::&lt;T, I&gt;(Event::ItemMetadataSet { collection, item, data }.into());
-<a href=#622 id=622 data-nosnippet>622</a>	}
-<a href=#623 id=623 data-nosnippet>623</a>
-<a href=#624 id=624 data-nosnippet>624</a>	clear_metadata {
-<a href=#625 id=625 data-nosnippet>625</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#626 id=626 data-nosnippet>626</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#627 id=627 data-nosnippet>627</a>		add_item_metadata::&lt;T, I&gt;(item);
-<a href=#628 id=628 data-nosnippet>628</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, item)
-<a href=#629 id=629 data-nosnippet>629</a>	verify {
-<a href=#630 id=630 data-nosnippet>630</a>		assert_last_event::&lt;T, I&gt;(Event::ItemMetadataCleared { collection, item }.into());
-<a href=#631 id=631 data-nosnippet>631</a>	}
-<a href=#632 id=632 data-nosnippet>632</a>
-<a href=#633 id=633 data-nosnippet>633</a>	set_collection_metadata {
-<a href=#634 id=634 data-nosnippet>634</a>		<span class="kw">let </span>data: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::StringLimit::get() <span class="kw">as </span>usize].try_into().unwrap();
-<a href=#635 id=635 data-nosnippet>635</a>
-<a href=#636 id=636 data-nosnippet>636</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#637 id=637 data-nosnippet>637</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, data.clone())
-<a href=#638 id=638 data-nosnippet>638</a>	verify {
-<a href=#639 id=639 data-nosnippet>639</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMetadataSet { collection, data }.into());
-<a href=#640 id=640 data-nosnippet>640</a>	}
-<a href=#641 id=641 data-nosnippet>641</a>
-<a href=#642 id=642 data-nosnippet>642</a>	clear_collection_metadata {
-<a href=#643 id=643 data-nosnippet>643</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#644 id=644 data-nosnippet>644</a>		add_collection_metadata::&lt;T, I&gt;();
-<a href=#645 id=645 data-nosnippet>645</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection)
-<a href=#646 id=646 data-nosnippet>646</a>	verify {
-<a href=#647 id=647 data-nosnippet>647</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMetadataCleared { collection }.into());
-<a href=#648 id=648 data-nosnippet>648</a>	}
-<a href=#649 id=649 data-nosnippet>649</a>
-<a href=#650 id=650 data-nosnippet>650</a>	approve_transfer {
-<a href=#651 id=651 data-nosnippet>651</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#652 id=652 data-nosnippet>652</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#653 id=653 data-nosnippet>653</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
-<a href=#654 id=654 data-nosnippet>654</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
-<a href=#655 id=655 data-nosnippet>655</a>		<span class="kw">let </span>deadline = BlockNumberFor::&lt;T, I&gt;::max_value();
-<a href=#656 id=656 data-nosnippet>656</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item, delegate_lookup, <span class="prelude-val">Some</span>(deadline))
-<a href=#657 id=657 data-nosnippet>657</a>	verify {
-<a href=#658 id=658 data-nosnippet>658</a>		assert_last_event::&lt;T, I&gt;(Event::TransferApproved { collection, item, owner: caller, delegate, deadline: <span class="prelude-val">Some</span>(deadline) }.into());
-<a href=#659 id=659 data-nosnippet>659</a>	}
-<a href=#660 id=660 data-nosnippet>660</a>
-<a href=#661 id=661 data-nosnippet>661</a>	cancel_approval {
-<a href=#662 id=662 data-nosnippet>662</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#663 id=663 data-nosnippet>663</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#664 id=664 data-nosnippet>664</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
-<a href=#665 id=665 data-nosnippet>665</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
-<a href=#666 id=666 data-nosnippet>666</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone()).into();
-<a href=#667 id=667 data-nosnippet>667</a>		<span class="kw">let </span>deadline = BlockNumberFor::&lt;T, I&gt;::max_value();
-<a href=#668 id=668 data-nosnippet>668</a>		Nfts::&lt;T, I&gt;::approve_transfer(origin, collection, item, delegate_lookup.clone(), <span class="prelude-val">Some</span>(deadline))<span class="question-mark">?</span>;
-<a href=#669 id=669 data-nosnippet>669</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item, delegate_lookup)
-<a href=#670 id=670 data-nosnippet>670</a>	verify {
-<a href=#671 id=671 data-nosnippet>671</a>		assert_last_event::&lt;T, I&gt;(Event::ApprovalCancelled { collection, item, owner: caller, delegate }.into());
-<a href=#672 id=672 data-nosnippet>672</a>	}
-<a href=#673 id=673 data-nosnippet>673</a>
-<a href=#674 id=674 data-nosnippet>674</a>	clear_all_transfer_approvals {
-<a href=#675 id=675 data-nosnippet>675</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#676 id=676 data-nosnippet>676</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#677 id=677 data-nosnippet>677</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
-<a href=#678 id=678 data-nosnippet>678</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
-<a href=#679 id=679 data-nosnippet>679</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone()).into();
-<a href=#680 id=680 data-nosnippet>680</a>		<span class="kw">let </span>deadline = BlockNumberFor::&lt;T, I&gt;::max_value();
-<a href=#681 id=681 data-nosnippet>681</a>		Nfts::&lt;T, I&gt;::approve_transfer(origin, collection, item, delegate_lookup.clone(), <span class="prelude-val">Some</span>(deadline))<span class="question-mark">?</span>;
-<a href=#682 id=682 data-nosnippet>682</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item)
-<a href=#683 id=683 data-nosnippet>683</a>	verify {
-<a href=#684 id=684 data-nosnippet>684</a>		assert_last_event::&lt;T, I&gt;(Event::AllApprovalsCancelled {collection, item, owner: caller}.into());
-<a href=#685 id=685 data-nosnippet>685</a>	}
-<a href=#686 id=686 data-nosnippet>686</a>
-<a href=#687 id=687 data-nosnippet>687</a>	set_accept_ownership {
-<a href=#688 id=688 data-nosnippet>688</a>		<span class="kw">let </span>caller: T::AccountId = whitelisted_caller();
-<a href=#689 id=689 data-nosnippet>689</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>caller, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#690 id=690 data-nosnippet>690</a>		<span class="kw">let </span>collection = T::Helper::collection(<span class="number">0</span>);
-<a href=#691 id=691 data-nosnippet>691</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), <span class="prelude-val">Some</span>(collection))
-<a href=#692 id=692 data-nosnippet>692</a>	verify {
-<a href=#693 id=693 data-nosnippet>693</a>		assert_last_event::&lt;T, I&gt;(Event::OwnershipAcceptanceChanged {
-<a href=#694 id=694 data-nosnippet>694</a>			who: caller,
-<a href=#695 id=695 data-nosnippet>695</a>			maybe_collection: <span class="prelude-val">Some</span>(collection),
-<a href=#696 id=696 data-nosnippet>696</a>		}.into());
-<a href=#697 id=697 data-nosnippet>697</a>	}
-<a href=#698 id=698 data-nosnippet>698</a>
-<a href=#699 id=699 data-nosnippet>699</a>	set_collection_max_supply {
-<a href=#700 id=700 data-nosnippet>700</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#701 id=701 data-nosnippet>701</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, u32::MAX)
-<a href=#702 id=702 data-nosnippet>702</a>	verify {
-<a href=#703 id=703 data-nosnippet>703</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMaxSupplySet {
-<a href=#704 id=704 data-nosnippet>704</a>			collection,
-<a href=#705 id=705 data-nosnippet>705</a>			max_supply: u32::MAX,
-<a href=#706 id=706 data-nosnippet>706</a>		}.into());
-<a href=#707 id=707 data-nosnippet>707</a>	}
-<a href=#708 id=708 data-nosnippet>708</a>
-<a href=#709 id=709 data-nosnippet>709</a>	update_mint_settings {
-<a href=#710 id=710 data-nosnippet>710</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#711 id=711 data-nosnippet>711</a>		<span class="kw">let </span>mint_settings = MintSettings {
-<a href=#712 id=712 data-nosnippet>712</a>			mint_type: MintType::HolderOf(T::Helper::collection(<span class="number">0</span>)),
-<a href=#713 id=713 data-nosnippet>713</a>			start_block: <span class="prelude-val">Some</span>(One::one()),
-<a href=#714 id=714 data-nosnippet>714</a>			end_block: <span class="prelude-val">Some</span>(One::one()),
-<a href=#715 id=715 data-nosnippet>715</a>			price: <span class="prelude-val">Some</span>(ItemPrice::&lt;T, I&gt;::from(<span class="number">1u32</span>)),
-<a href=#716 id=716 data-nosnippet>716</a>			default_item_settings: ItemSettings::all_enabled(),
-<a href=#717 id=717 data-nosnippet>717</a>		};
-<a href=#718 id=718 data-nosnippet>718</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, mint_settings)
-<a href=#719 id=719 data-nosnippet>719</a>	verify {
-<a href=#720 id=720 data-nosnippet>720</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMintSettingsUpdated { collection }.into());
-<a href=#721 id=721 data-nosnippet>721</a>	}
-<a href=#722 id=722 data-nosnippet>722</a>
-<a href=#723 id=723 data-nosnippet>723</a>	set_price {
-<a href=#724 id=724 data-nosnippet>724</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#725 id=725 data-nosnippet>725</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#726 id=726 data-nosnippet>726</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
-<a href=#727 id=727 data-nosnippet>727</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
-<a href=#728 id=728 data-nosnippet>728</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">100u32</span>);
-<a href=#729 id=729 data-nosnippet>729</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item, <span class="prelude-val">Some</span>(price), <span class="prelude-val">Some</span>(delegate_lookup))
-<a href=#730 id=730 data-nosnippet>730</a>	verify {
-<a href=#731 id=731 data-nosnippet>731</a>		assert_last_event::&lt;T, I&gt;(Event::ItemPriceSet {
-<a href=#732 id=732 data-nosnippet>732</a>			collection,
-<a href=#733 id=733 data-nosnippet>733</a>			item,
-<a href=#734 id=734 data-nosnippet>734</a>			price,
-<a href=#735 id=735 data-nosnippet>735</a>			whitelisted_buyer: <span class="prelude-val">Some</span>(delegate),
-<a href=#736 id=736 data-nosnippet>736</a>		}.into());
-<a href=#737 id=737 data-nosnippet>737</a>	}
-<a href=#738 id=738 data-nosnippet>738</a>
-<a href=#739 id=739 data-nosnippet>739</a>	buy_item {
-<a href=#740 id=740 data-nosnippet>740</a>		<span class="kw">let </span>(collection, seller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#741 id=741 data-nosnippet>741</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#742 id=742 data-nosnippet>742</a>		<span class="kw">let </span>buyer: T::AccountId = account(<span class="string">"buyer"</span>, <span class="number">0</span>, SEED);
-<a href=#743 id=743 data-nosnippet>743</a>		<span class="kw">let </span>buyer_lookup = T::Lookup::unlookup(buyer.clone());
-<a href=#744 id=744 data-nosnippet>744</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">0u32</span>);
-<a href=#745 id=745 data-nosnippet>745</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(seller.clone()).into();
-<a href=#746 id=746 data-nosnippet>746</a>		Nfts::&lt;T, I&gt;::set_price(origin, collection, item, <span class="prelude-val">Some</span>(price), <span class="prelude-val">Some</span>(buyer_lookup))<span class="question-mark">?</span>;
-<a href=#747 id=747 data-nosnippet>747</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>buyer, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#748 id=748 data-nosnippet>748</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(buyer.clone()), collection, item, price)
-<a href=#749 id=749 data-nosnippet>749</a>	verify {
-<a href=#750 id=750 data-nosnippet>750</a>		assert_last_event::&lt;T, I&gt;(Event::ItemBought {
-<a href=#751 id=751 data-nosnippet>751</a>			collection,
-<a href=#752 id=752 data-nosnippet>752</a>			item,
-<a href=#753 id=753 data-nosnippet>753</a>			price,
-<a href=#754 id=754 data-nosnippet>754</a>			seller,
-<a href=#755 id=755 data-nosnippet>755</a>			buyer,
-<a href=#756 id=756 data-nosnippet>756</a>		}.into());
-<a href=#757 id=757 data-nosnippet>757</a>	}
-<a href=#758 id=758 data-nosnippet>758</a>
-<a href=#759 id=759 data-nosnippet>759</a>	<span class="comment">// Worst case: every tip is paid to a distinct account that the transfer creates.
-<a href=#760 id=760 data-nosnippet>760</a>	</span>pay_tips {
-<a href=#761 id=761 data-nosnippet>761</a>		<span class="kw">let </span>n <span class="kw">in </span><span class="number">0 </span>.. T::MaxTips::get() <span class="kw">as </span>u32;
-<a href=#762 id=762 data-nosnippet>762</a>		<span class="comment">// The transfer of a zero amount does nothing, and an amount below the minimum balance
-<a href=#763 id=763 data-nosnippet>763</a>		// can't create the receiver.
-<a href=#764 id=764 data-nosnippet>764</a>		</span><span class="kw">let </span>amount = T::Currency::minimum_balance().max(<span class="number">1u32</span>.into());
-<a href=#765 id=765 data-nosnippet>765</a>		<span class="kw">let </span>caller: T::AccountId = whitelisted_caller();
-<a href=#766 id=766 data-nosnippet>766</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>caller, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#767 id=767 data-nosnippet>767</a>		<span class="kw">let </span>collection = T::Helper::collection(<span class="number">0</span>);
-<a href=#768 id=768 data-nosnippet>768</a>		<span class="kw">let </span>item = T::Helper::item(<span class="number">0</span>);
-<a href=#769 id=769 data-nosnippet>769</a>		<span class="comment">// The transfer to the caller itself does nothing, the receivers must be other accounts.
-<a href=#770 id=770 data-nosnippet>770</a>		</span><span class="kw">let </span>receivers: Vec&lt;T::AccountId&gt; =
-<a href=#771 id=771 data-nosnippet>771</a>			(<span class="number">0</span>..n).map(|i| account(<span class="string">"receiver"</span>, i, SEED)).collect();
-<a href=#772 id=772 data-nosnippet>772</a>		<span class="kw">let </span>tips: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = receivers
-<a href=#773 id=773 data-nosnippet>773</a>			.iter()
-<a href=#774 id=774 data-nosnippet>774</a>			.map(|receiver| ItemTip { collection, item, receiver: receiver.clone(), amount })
-<a href=#775 id=775 data-nosnippet>775</a>			.collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
-<a href=#776 id=776 data-nosnippet>776</a>			.try_into()
-<a href=#777 id=777 data-nosnippet>777</a>			.unwrap();
-<a href=#778 id=778 data-nosnippet>778</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), tips)
-<a href=#779 id=779 data-nosnippet>779</a>	verify {
-<a href=#780 id=780 data-nosnippet>780</a>		<span class="kw">for </span>receiver <span class="kw">in </span>receivers.iter() {
-<a href=#781 id=781 data-nosnippet>781</a>			<span class="macro">assert_eq!</span>(T::Currency::free_balance(receiver), amount);
-<a href=#782 id=782 data-nosnippet>782</a>		}
-<a href=#783 id=783 data-nosnippet>783</a>		<span class="kw">if let </span><span class="prelude-val">Some</span>(receiver) = receivers.last() {
-<a href=#784 id=784 data-nosnippet>784</a>			assert_last_event::&lt;T, I&gt;(Event::TipSent {
-<a href=#785 id=785 data-nosnippet>785</a>				collection,
-<a href=#786 id=786 data-nosnippet>786</a>				item,
-<a href=#787 id=787 data-nosnippet>787</a>				sender: caller.clone(),
-<a href=#788 id=788 data-nosnippet>788</a>				receiver: receiver.clone(),
-<a href=#789 id=789 data-nosnippet>789</a>				amount,
-<a href=#790 id=790 data-nosnippet>790</a>			}.into());
-<a href=#791 id=791 data-nosnippet>791</a>		}
-<a href=#792 id=792 data-nosnippet>792</a>	}
-<a href=#793 id=793 data-nosnippet>793</a>
-<a href=#794 id=794 data-nosnippet>794</a>	create_swap {
-<a href=#795 id=795 data-nosnippet>795</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#796 id=796 data-nosnippet>796</a>		<span class="kw">let </span>(item1, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#797 id=797 data-nosnippet>797</a>		<span class="kw">let </span>(item2, ..) = mint_item::&lt;T, I&gt;(<span class="number">1</span>);
-<a href=#798 id=798 data-nosnippet>798</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">100u32</span>);
-<a href=#799 id=799 data-nosnippet>799</a>		<span class="kw">let </span>price_direction = PriceDirection::Receive;
-<a href=#800 id=800 data-nosnippet>800</a>		<span class="kw">let </span>price_with_direction = PriceWithDirection { amount: price, direction: price_direction };
-<a href=#801 id=801 data-nosnippet>801</a>		<span class="kw">let </span>duration = T::MaxDeadlineDuration::get();
-<a href=#802 id=802 data-nosnippet>802</a>		T::BlockNumberProvider::set_block_number(One::one());
-<a href=#803 id=803 data-nosnippet>803</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item1, collection, <span class="prelude-val">Some</span>(item2), <span class="prelude-val">Some</span>(price_with_direction.clone()), duration)
-<a href=#804 id=804 data-nosnippet>804</a>	verify {
-<a href=#805 id=805 data-nosnippet>805</a>		<span class="kw">let </span>current_block = T::BlockNumberProvider::current_block_number();
-<a href=#806 id=806 data-nosnippet>806</a>		assert_last_event::&lt;T, I&gt;(Event::SwapCreated {
-<a href=#807 id=807 data-nosnippet>807</a>			offered_collection: collection,
-<a href=#808 id=808 data-nosnippet>808</a>			offered_item: item1,
-<a href=#809 id=809 data-nosnippet>809</a>			desired_collection: collection,
-<a href=#810 id=810 data-nosnippet>810</a>			desired_item: <span class="prelude-val">Some</span>(item2),
-<a href=#811 id=811 data-nosnippet>811</a>			price: <span class="prelude-val">Some</span>(price_with_direction),
-<a href=#812 id=812 data-nosnippet>812</a>			deadline: current_block.saturating_add(duration),
-<a href=#813 id=813 data-nosnippet>813</a>		}.into());
-<a href=#814 id=814 data-nosnippet>814</a>	}
-<a href=#815 id=815 data-nosnippet>815</a>
-<a href=#816 id=816 data-nosnippet>816</a>	cancel_swap {
-<a href=#817 id=817 data-nosnippet>817</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#818 id=818 data-nosnippet>818</a>		<span class="kw">let </span>(item1, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#819 id=819 data-nosnippet>819</a>		<span class="kw">let </span>(item2, ..) = mint_item::&lt;T, I&gt;(<span class="number">1</span>);
-<a href=#820 id=820 data-nosnippet>820</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">100u32</span>);
-<a href=#821 id=821 data-nosnippet>821</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone()).into();
-<a href=#822 id=822 data-nosnippet>822</a>		<span class="kw">let </span>duration = T::MaxDeadlineDuration::get();
-<a href=#823 id=823 data-nosnippet>823</a>		<span class="kw">let </span>price_direction = PriceDirection::Receive;
-<a href=#824 id=824 data-nosnippet>824</a>		<span class="kw">let </span>price_with_direction = PriceWithDirection { amount: price, direction: price_direction };
-<a href=#825 id=825 data-nosnippet>825</a>		T::BlockNumberProvider::set_block_number(One::one());
-<a href=#826 id=826 data-nosnippet>826</a>		Nfts::&lt;T, I&gt;::create_swap(origin, collection, item1, collection, <span class="prelude-val">Some</span>(item2), <span class="prelude-val">Some</span>(price_with_direction.clone()), duration)<span class="question-mark">?</span>;
-<a href=#827 id=827 data-nosnippet>827</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item1)
-<a href=#828 id=828 data-nosnippet>828</a>	verify {
-<a href=#829 id=829 data-nosnippet>829</a>		assert_last_event::&lt;T, I&gt;(Event::SwapCancelled {
-<a href=#830 id=830 data-nosnippet>830</a>			offered_collection: collection,
-<a href=#831 id=831 data-nosnippet>831</a>			offered_item: item1,
-<a href=#832 id=832 data-nosnippet>832</a>			desired_collection: collection,
-<a href=#833 id=833 data-nosnippet>833</a>			desired_item: <span class="prelude-val">Some</span>(item2),
-<a href=#834 id=834 data-nosnippet>834</a>			price: <span class="prelude-val">Some</span>(price_with_direction),
-<a href=#835 id=835 data-nosnippet>835</a>			deadline: duration.saturating_add(One::one()),
-<a href=#836 id=836 data-nosnippet>836</a>		}.into());
-<a href=#837 id=837 data-nosnippet>837</a>	}
-<a href=#838 id=838 data-nosnippet>838</a>
-<a href=#839 id=839 data-nosnippet>839</a>	claim_swap {
-<a href=#840 id=840 data-nosnippet>840</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#841 id=841 data-nosnippet>841</a>		<span class="kw">let </span>(item1, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
-<a href=#842 id=842 data-nosnippet>842</a>		<span class="kw">let </span>(item2, ..) = mint_item::&lt;T, I&gt;(<span class="number">1</span>);
-<a href=#843 id=843 data-nosnippet>843</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">0u32</span>);
-<a href=#844 id=844 data-nosnippet>844</a>		<span class="kw">let </span>price_direction = PriceDirection::Receive;
-<a href=#845 id=845 data-nosnippet>845</a>		<span class="kw">let </span>price_with_direction = PriceWithDirection { amount: price, direction: price_direction };
-<a href=#846 id=846 data-nosnippet>846</a>		<span class="kw">let </span>duration = T::MaxDeadlineDuration::get();
-<a href=#847 id=847 data-nosnippet>847</a>		<span class="kw">let </span>target: T::AccountId = account(<span class="string">"target"</span>, <span class="number">0</span>, SEED);
-<a href=#848 id=848 data-nosnippet>848</a>		<span class="kw">let </span>target_lookup = T::Lookup::unlookup(target.clone());
-<a href=#849 id=849 data-nosnippet>849</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>target, T::Currency::minimum_balance());
-<a href=#850 id=850 data-nosnippet>850</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone());
-<a href=#851 id=851 data-nosnippet>851</a>		T::BlockNumberProvider::set_block_number(One::one());
-<a href=#852 id=852 data-nosnippet>852</a>		Nfts::&lt;T, I&gt;::transfer(origin.clone().into(), collection, item2, target_lookup)<span class="question-mark">?</span>;
-<a href=#853 id=853 data-nosnippet>853</a>		Nfts::&lt;T, I&gt;::create_swap(
-<a href=#854 id=854 data-nosnippet>854</a>			origin.clone().into(),
-<a href=#855 id=855 data-nosnippet>855</a>			collection,
-<a href=#856 id=856 data-nosnippet>856</a>			item1,
-<a href=#857 id=857 data-nosnippet>857</a>			collection,
-<a href=#858 id=858 data-nosnippet>858</a>			<span class="prelude-val">Some</span>(item2),
-<a href=#859 id=859 data-nosnippet>859</a>			<span class="prelude-val">Some</span>(price_with_direction.clone()),
-<a href=#860 id=860 data-nosnippet>860</a>			duration,
-<a href=#861 id=861 data-nosnippet>861</a>		)<span class="question-mark">?</span>;
-<a href=#862 id=862 data-nosnippet>862</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(target.clone()), collection, item2, collection, item1, <span class="prelude-val">Some</span>(price_with_direction.clone()))
-<a href=#863 id=863 data-nosnippet>863</a>	verify {
-<a href=#864 id=864 data-nosnippet>864</a>		<span class="kw">let </span>current_block = T::BlockNumberProvider::current_block_number();
-<a href=#865 id=865 data-nosnippet>865</a>		assert_last_event::&lt;T, I&gt;(Event::SwapClaimed {
-<a href=#866 id=866 data-nosnippet>866</a>			sent_collection: collection,
-<a href=#867 id=867 data-nosnippet>867</a>			sent_item: item2,
-<a href=#868 id=868 data-nosnippet>868</a>			sent_item_owner: target,
-<a href=#869 id=869 data-nosnippet>869</a>			received_collection: collection,
-<a href=#870 id=870 data-nosnippet>870</a>			received_item: item1,
-<a href=#871 id=871 data-nosnippet>871</a>			received_item_owner: caller,
-<a href=#872 id=872 data-nosnippet>872</a>			price: <span class="prelude-val">Some</span>(price_with_direction),
-<a href=#873 id=873 data-nosnippet>873</a>			deadline: duration.saturating_add(One::one()),
-<a href=#874 id=874 data-nosnippet>874</a>		}.into());
-<a href=#875 id=875 data-nosnippet>875</a>	}
-<a href=#876 id=876 data-nosnippet>876</a>
-<a href=#877 id=877 data-nosnippet>877</a>	mint_pre_signed {
-<a href=#878 id=878 data-nosnippet>878</a>		<span class="kw">let </span>n <span class="kw">in </span><span class="number">0 </span>.. T::MaxAttributesPerCall::get() <span class="kw">as </span>u32;
-<a href=#879 id=879 data-nosnippet>879</a>		<span class="kw">let </span>(caller_public, caller) = T::Helper::signer();
-<a href=#880 id=880 data-nosnippet>880</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>caller, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#881 id=881 data-nosnippet>881</a>		<span class="kw">let </span>caller_lookup = T::Lookup::unlookup(caller.clone());
-<a href=#882 id=882 data-nosnippet>882</a>
-<a href=#883 id=883 data-nosnippet>883</a>		<span class="kw">let </span>collection = T::Helper::collection(<span class="number">0</span>);
-<a href=#884 id=884 data-nosnippet>884</a>		<span class="kw">let </span>item = T::Helper::item(<span class="number">0</span>);
-<a href=#885 id=885 data-nosnippet>885</a>		<span class="macro">assert_ok!</span>(Nfts::&lt;T, I&gt;::force_create(
-<a href=#886 id=886 data-nosnippet>886</a>			SystemOrigin::Root.into(),
-<a href=#887 id=887 data-nosnippet>887</a>			caller_lookup.clone(),
-<a href=#888 id=888 data-nosnippet>888</a>			default_collection_config::&lt;T, I&gt;()
-<a href=#889 id=889 data-nosnippet>889</a>		));
-<a href=#890 id=890 data-nosnippet>890</a>
-<a href=#891 id=891 data-nosnippet>891</a>		<span class="kw">let </span>metadata = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::StringLimit::get() <span class="kw">as </span>usize];
-<a href=#892 id=892 data-nosnippet>892</a>		<span class="kw">let </span><span class="kw-2">mut </span>attributes = <span class="macro">vec!</span>[];
-<a href=#893 id=893 data-nosnippet>893</a>		<span class="kw">let </span>attribute_value = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::ValueLimit::get() <span class="kw">as </span>usize];
-<a href=#894 id=894 data-nosnippet>894</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..n {
-<a href=#895 id=895 data-nosnippet>895</a>			<span class="kw">let </span>attribute_key = make_filled_vec(i <span class="kw">as </span>u16, T::KeyLimit::get() <span class="kw">as </span>usize);
-<a href=#896 id=896 data-nosnippet>896</a>			attributes.push((attribute_key, attribute_value.clone()));
-<a href=#897 id=897 data-nosnippet>897</a>		}
-<a href=#898 id=898 data-nosnippet>898</a>		<span class="kw">let </span>mint_data = PreSignedMint {
-<a href=#899 id=899 data-nosnippet>899</a>			collection,
-<a href=#900 id=900 data-nosnippet>900</a>			item,
-<a href=#901 id=901 data-nosnippet>901</a>			attributes,
-<a href=#902 id=902 data-nosnippet>902</a>			metadata: metadata.clone(),
-<a href=#903 id=903 data-nosnippet>903</a>			only_account: <span class="prelude-val">None</span>,
-<a href=#904 id=904 data-nosnippet>904</a>			deadline: One::one(),
-<a href=#905 id=905 data-nosnippet>905</a>			mint_price: <span class="prelude-val">Some</span>(DepositBalanceOf::&lt;T, I&gt;::min_value()),
-<a href=#906 id=906 data-nosnippet>906</a>		};
-<a href=#907 id=907 data-nosnippet>907</a>		<span class="kw">let </span>message = Encode::encode(<span class="kw-2">&amp;</span>mint_data);
-<a href=#908 id=908 data-nosnippet>908</a>		<span class="kw">let </span>signature = T::Helper::sign(<span class="kw-2">&amp;</span>caller_public, <span class="kw-2">&amp;</span>message);
-<a href=#909 id=909 data-nosnippet>909</a>
-<a href=#910 id=910 data-nosnippet>910</a>		<span class="kw">let </span>target: T::AccountId = account(<span class="string">"target"</span>, <span class="number">0</span>, SEED);
-<a href=#911 id=911 data-nosnippet>911</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>target, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#912 id=912 data-nosnippet>912</a>		T::BlockNumberProvider::set_block_number(One::one());
-<a href=#913 id=913 data-nosnippet>913</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(target.clone()), Box::new(mint_data), signature.into(), caller)
-<a href=#914 id=914 data-nosnippet>914</a>	verify {
-<a href=#915 id=915 data-nosnippet>915</a>		<span class="kw">let </span>metadata: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = metadata.try_into().unwrap();
-<a href=#916 id=916 data-nosnippet>916</a>		assert_last_event::&lt;T, I&gt;(Event::ItemMetadataSet { collection, item, data: metadata }.into());
-<a href=#917 id=917 data-nosnippet>917</a>	}
-<a href=#918 id=918 data-nosnippet>918</a>
-<a href=#919 id=919 data-nosnippet>919</a>	set_attributes_pre_signed {
-<a href=#920 id=920 data-nosnippet>920</a>		<span class="kw">let </span>n <span class="kw">in </span><span class="number">0 </span>.. T::MaxAttributesPerCall::get() <span class="kw">as </span>u32;
-<a href=#921 id=921 data-nosnippet>921</a>		<span class="kw">let </span>(collection, <span class="kw">_</span>, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
-<a href=#922 id=922 data-nosnippet>922</a>
-<a href=#923 id=923 data-nosnippet>923</a>		<span class="kw">let </span>item_owner: T::AccountId = account(<span class="string">"item_owner"</span>, <span class="number">0</span>, SEED);
-<a href=#924 id=924 data-nosnippet>924</a>		<span class="kw">let </span>item_owner_lookup = T::Lookup::unlookup(item_owner.clone());
-<a href=#925 id=925 data-nosnippet>925</a>
-<a href=#926 id=926 data-nosnippet>926</a>		<span class="kw">let </span>(signer_public, signer) = T::Helper::signer();
-<a href=#927 id=927 data-nosnippet>927</a>
-<a href=#928 id=928 data-nosnippet>928</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>item_owner, DepositBalanceOf::&lt;T, I&gt;::max_value());
-<a href=#929 id=929 data-nosnippet>929</a>
-<a href=#930 id=930 data-nosnippet>930</a>		<span class="kw">let </span>item = T::Helper::item(<span class="number">0</span>);
-<a href=#931 id=931 data-nosnippet>931</a>		<span class="macro">assert_ok!</span>(Nfts::&lt;T, I&gt;::force_mint(
-<a href=#932 id=932 data-nosnippet>932</a>			SystemOrigin::Root.into(),
-<a href=#933 id=933 data-nosnippet>933</a>			collection,
-<a href=#934 id=934 data-nosnippet>934</a>			item,
-<a href=#935 id=935 data-nosnippet>935</a>			item_owner_lookup.clone(),
-<a href=#936 id=936 data-nosnippet>936</a>			default_item_config(),
-<a href=#937 id=937 data-nosnippet>937</a>		));
-<a href=#938 id=938 data-nosnippet>938</a>
-<a href=#939 id=939 data-nosnippet>939</a>		<span class="kw">let </span><span class="kw-2">mut </span>attributes = <span class="macro">vec!</span>[];
-<a href=#940 id=940 data-nosnippet>940</a>		<span class="kw">let </span>attribute_value = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::ValueLimit::get() <span class="kw">as </span>usize];
-<a href=#941 id=941 data-nosnippet>941</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..n {
-<a href=#942 id=942 data-nosnippet>942</a>			<span class="kw">let </span>attribute_key = make_filled_vec(i <span class="kw">as </span>u16, T::KeyLimit::get() <span class="kw">as </span>usize);
-<a href=#943 id=943 data-nosnippet>943</a>			attributes.push((attribute_key, attribute_value.clone()));
-<a href=#944 id=944 data-nosnippet>944</a>		}
-<a href=#945 id=945 data-nosnippet>945</a>		<span class="kw">let </span>pre_signed_data = PreSignedAttributes {
-<a href=#946 id=946 data-nosnippet>946</a>			collection,
-<a href=#947 id=947 data-nosnippet>947</a>			item,
-<a href=#948 id=948 data-nosnippet>948</a>			attributes,
-<a href=#949 id=949 data-nosnippet>949</a>			namespace: AttributeNamespace::Account(signer.clone()),
-<a href=#950 id=950 data-nosnippet>950</a>			deadline: One::one(),
-<a href=#951 id=951 data-nosnippet>951</a>		};
-<a href=#952 id=952 data-nosnippet>952</a>		<span class="kw">let </span>message = Encode::encode(<span class="kw-2">&amp;</span>pre_signed_data);
-<a href=#953 id=953 data-nosnippet>953</a>		<span class="kw">let </span>signature = T::Helper::sign(<span class="kw-2">&amp;</span>signer_public, <span class="kw-2">&amp;</span>message);
-<a href=#954 id=954 data-nosnippet>954</a>
-<a href=#955 id=955 data-nosnippet>955</a>		T::BlockNumberProvider::set_block_number(One::one());
-<a href=#956 id=956 data-nosnippet>956</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(item_owner.clone()), pre_signed_data, signature.into(), signer.clone())
-<a href=#957 id=957 data-nosnippet>957</a>	verify {
-<a href=#958 id=958 data-nosnippet>958</a>		assert_last_event::&lt;T, I&gt;(
-<a href=#959 id=959 data-nosnippet>959</a>			Event::PreSignedAttributesSet {
-<a href=#960 id=960 data-nosnippet>960</a>				collection,
-<a href=#961 id=961 data-nosnippet>961</a>				item,
-<a href=#962 id=962 data-nosnippet>962</a>				namespace: AttributeNamespace::Account(signer.clone()),
-<a href=#963 id=963 data-nosnippet>963</a>			}
-<a href=#964 id=964 data-nosnippet>964</a>			.into(),
-<a href=#965 id=965 data-nosnippet>965</a>		);
-<a href=#966 id=966 data-nosnippet>966</a>	}
-<a href=#967 id=967 data-nosnippet>967</a>
-<a href=#968 id=968 data-nosnippet>968</a>	<span class="macro">impl_benchmark_test_suite!</span>(Nfts, <span class="kw">crate</span>::mock::new_test_ext(), <span class="kw">crate</span>::mock::Test);
-<a href=#969 id=969 data-nosnippet>969</a>}
+<a href=#599 id=599 data-nosnippet>599</a>				funded_account::&lt;T, I&gt;(<span class="string">"attribute_depositor"</span>, i),
+<a href=#600 id=600 data-nosnippet>600</a>			)<span class="question-mark">?</span>;
+<a href=#601 id=601 data-nosnippet>601</a>		}
+<a href=#602 id=602 data-nosnippet>602</a>		<span class="kw">let </span>witness = CancelAttributesApprovalWitness { account_attributes: n };
+<a href=#603 id=603 data-nosnippet>603</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, item, target_lookup, witness)
+<a href=#604 id=604 data-nosnippet>604</a>	verify {
+<a href=#605 id=605 data-nosnippet>605</a>		assert_last_event::&lt;T, I&gt;(
+<a href=#606 id=606 data-nosnippet>606</a>			Event::ItemAttributesApprovalRemoved {
+<a href=#607 id=607 data-nosnippet>607</a>				collection,
+<a href=#608 id=608 data-nosnippet>608</a>				item,
+<a href=#609 id=609 data-nosnippet>609</a>				delegate: target,
+<a href=#610 id=610 data-nosnippet>610</a>			}
+<a href=#611 id=611 data-nosnippet>611</a>			.into(),
+<a href=#612 id=612 data-nosnippet>612</a>		);
+<a href=#613 id=613 data-nosnippet>613</a>	}
+<a href=#614 id=614 data-nosnippet>614</a>
+<a href=#615 id=615 data-nosnippet>615</a>	set_metadata {
+<a href=#616 id=616 data-nosnippet>616</a>		<span class="kw">let </span>data: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::StringLimit::get() <span class="kw">as </span>usize].try_into().unwrap();
+<a href=#617 id=617 data-nosnippet>617</a>
+<a href=#618 id=618 data-nosnippet>618</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#619 id=619 data-nosnippet>619</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#620 id=620 data-nosnippet>620</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, item, data.clone())
+<a href=#621 id=621 data-nosnippet>621</a>	verify {
+<a href=#622 id=622 data-nosnippet>622</a>		assert_last_event::&lt;T, I&gt;(Event::ItemMetadataSet { collection, item, data }.into());
+<a href=#623 id=623 data-nosnippet>623</a>	}
+<a href=#624 id=624 data-nosnippet>624</a>
+<a href=#625 id=625 data-nosnippet>625</a>	clear_metadata {
+<a href=#626 id=626 data-nosnippet>626</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#627 id=627 data-nosnippet>627</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#628 id=628 data-nosnippet>628</a>		add_item_metadata::&lt;T, I&gt;(item);
+<a href=#629 id=629 data-nosnippet>629</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, item)
+<a href=#630 id=630 data-nosnippet>630</a>	verify {
+<a href=#631 id=631 data-nosnippet>631</a>		assert_last_event::&lt;T, I&gt;(Event::ItemMetadataCleared { collection, item }.into());
+<a href=#632 id=632 data-nosnippet>632</a>	}
+<a href=#633 id=633 data-nosnippet>633</a>
+<a href=#634 id=634 data-nosnippet>634</a>	set_collection_metadata {
+<a href=#635 id=635 data-nosnippet>635</a>		<span class="kw">let </span>data: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::StringLimit::get() <span class="kw">as </span>usize].try_into().unwrap();
+<a href=#636 id=636 data-nosnippet>636</a>
+<a href=#637 id=637 data-nosnippet>637</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#638 id=638 data-nosnippet>638</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection, data.clone())
+<a href=#639 id=639 data-nosnippet>639</a>	verify {
+<a href=#640 id=640 data-nosnippet>640</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMetadataSet { collection, data }.into());
+<a href=#641 id=641 data-nosnippet>641</a>	}
+<a href=#642 id=642 data-nosnippet>642</a>
+<a href=#643 id=643 data-nosnippet>643</a>	clear_collection_metadata {
+<a href=#644 id=644 data-nosnippet>644</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#645 id=645 data-nosnippet>645</a>		add_collection_metadata::&lt;T, I&gt;();
+<a href=#646 id=646 data-nosnippet>646</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller), collection)
+<a href=#647 id=647 data-nosnippet>647</a>	verify {
+<a href=#648 id=648 data-nosnippet>648</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMetadataCleared { collection }.into());
+<a href=#649 id=649 data-nosnippet>649</a>	}
+<a href=#650 id=650 data-nosnippet>650</a>
+<a href=#651 id=651 data-nosnippet>651</a>	approve_transfer {
+<a href=#652 id=652 data-nosnippet>652</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#653 id=653 data-nosnippet>653</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#654 id=654 data-nosnippet>654</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
+<a href=#655 id=655 data-nosnippet>655</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
+<a href=#656 id=656 data-nosnippet>656</a>		<span class="kw">let </span>deadline = BlockNumberFor::&lt;T, I&gt;::max_value();
+<a href=#657 id=657 data-nosnippet>657</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item, delegate_lookup, <span class="prelude-val">Some</span>(deadline))
+<a href=#658 id=658 data-nosnippet>658</a>	verify {
+<a href=#659 id=659 data-nosnippet>659</a>		assert_last_event::&lt;T, I&gt;(Event::TransferApproved { collection, item, owner: caller, delegate, deadline: <span class="prelude-val">Some</span>(deadline) }.into());
+<a href=#660 id=660 data-nosnippet>660</a>	}
+<a href=#661 id=661 data-nosnippet>661</a>
+<a href=#662 id=662 data-nosnippet>662</a>	cancel_approval {
+<a href=#663 id=663 data-nosnippet>663</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#664 id=664 data-nosnippet>664</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#665 id=665 data-nosnippet>665</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
+<a href=#666 id=666 data-nosnippet>666</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
+<a href=#667 id=667 data-nosnippet>667</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone()).into();
+<a href=#668 id=668 data-nosnippet>668</a>		<span class="kw">let </span>deadline = BlockNumberFor::&lt;T, I&gt;::max_value();
+<a href=#669 id=669 data-nosnippet>669</a>		Nfts::&lt;T, I&gt;::approve_transfer(origin, collection, item, delegate_lookup.clone(), <span class="prelude-val">Some</span>(deadline))<span class="question-mark">?</span>;
+<a href=#670 id=670 data-nosnippet>670</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item, delegate_lookup)
+<a href=#671 id=671 data-nosnippet>671</a>	verify {
+<a href=#672 id=672 data-nosnippet>672</a>		assert_last_event::&lt;T, I&gt;(Event::ApprovalCancelled { collection, item, owner: caller, delegate }.into());
+<a href=#673 id=673 data-nosnippet>673</a>	}
+<a href=#674 id=674 data-nosnippet>674</a>
+<a href=#675 id=675 data-nosnippet>675</a>	clear_all_transfer_approvals {
+<a href=#676 id=676 data-nosnippet>676</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#677 id=677 data-nosnippet>677</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#678 id=678 data-nosnippet>678</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
+<a href=#679 id=679 data-nosnippet>679</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
+<a href=#680 id=680 data-nosnippet>680</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone()).into();
+<a href=#681 id=681 data-nosnippet>681</a>		<span class="kw">let </span>deadline = BlockNumberFor::&lt;T, I&gt;::max_value();
+<a href=#682 id=682 data-nosnippet>682</a>		Nfts::&lt;T, I&gt;::approve_transfer(origin, collection, item, delegate_lookup.clone(), <span class="prelude-val">Some</span>(deadline))<span class="question-mark">?</span>;
+<a href=#683 id=683 data-nosnippet>683</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item)
+<a href=#684 id=684 data-nosnippet>684</a>	verify {
+<a href=#685 id=685 data-nosnippet>685</a>		assert_last_event::&lt;T, I&gt;(Event::AllApprovalsCancelled {collection, item, owner: caller}.into());
+<a href=#686 id=686 data-nosnippet>686</a>	}
+<a href=#687 id=687 data-nosnippet>687</a>
+<a href=#688 id=688 data-nosnippet>688</a>	set_accept_ownership {
+<a href=#689 id=689 data-nosnippet>689</a>		<span class="kw">let </span>caller: T::AccountId = whitelisted_caller();
+<a href=#690 id=690 data-nosnippet>690</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>caller, DepositBalanceOf::&lt;T, I&gt;::max_value());
+<a href=#691 id=691 data-nosnippet>691</a>		<span class="kw">let </span>collection = T::Helper::collection(<span class="number">0</span>);
+<a href=#692 id=692 data-nosnippet>692</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), <span class="prelude-val">Some</span>(collection))
+<a href=#693 id=693 data-nosnippet>693</a>	verify {
+<a href=#694 id=694 data-nosnippet>694</a>		assert_last_event::&lt;T, I&gt;(Event::OwnershipAcceptanceChanged {
+<a href=#695 id=695 data-nosnippet>695</a>			who: caller,
+<a href=#696 id=696 data-nosnippet>696</a>			maybe_collection: <span class="prelude-val">Some</span>(collection),
+<a href=#697 id=697 data-nosnippet>697</a>		}.into());
+<a href=#698 id=698 data-nosnippet>698</a>	}
+<a href=#699 id=699 data-nosnippet>699</a>
+<a href=#700 id=700 data-nosnippet>700</a>	set_collection_max_supply {
+<a href=#701 id=701 data-nosnippet>701</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#702 id=702 data-nosnippet>702</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, u32::MAX)
+<a href=#703 id=703 data-nosnippet>703</a>	verify {
+<a href=#704 id=704 data-nosnippet>704</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMaxSupplySet {
+<a href=#705 id=705 data-nosnippet>705</a>			collection,
+<a href=#706 id=706 data-nosnippet>706</a>			max_supply: u32::MAX,
+<a href=#707 id=707 data-nosnippet>707</a>		}.into());
+<a href=#708 id=708 data-nosnippet>708</a>	}
+<a href=#709 id=709 data-nosnippet>709</a>
+<a href=#710 id=710 data-nosnippet>710</a>	update_mint_settings {
+<a href=#711 id=711 data-nosnippet>711</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#712 id=712 data-nosnippet>712</a>		<span class="kw">let </span>mint_settings = MintSettings {
+<a href=#713 id=713 data-nosnippet>713</a>			mint_type: MintType::HolderOf(T::Helper::collection(<span class="number">0</span>)),
+<a href=#714 id=714 data-nosnippet>714</a>			start_block: <span class="prelude-val">Some</span>(One::one()),
+<a href=#715 id=715 data-nosnippet>715</a>			end_block: <span class="prelude-val">Some</span>(One::one()),
+<a href=#716 id=716 data-nosnippet>716</a>			price: <span class="prelude-val">Some</span>(ItemPrice::&lt;T, I&gt;::from(<span class="number">1u32</span>)),
+<a href=#717 id=717 data-nosnippet>717</a>			default_item_settings: ItemSettings::all_enabled(),
+<a href=#718 id=718 data-nosnippet>718</a>		};
+<a href=#719 id=719 data-nosnippet>719</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, mint_settings)
+<a href=#720 id=720 data-nosnippet>720</a>	verify {
+<a href=#721 id=721 data-nosnippet>721</a>		assert_last_event::&lt;T, I&gt;(Event::CollectionMintSettingsUpdated { collection }.into());
+<a href=#722 id=722 data-nosnippet>722</a>	}
+<a href=#723 id=723 data-nosnippet>723</a>
+<a href=#724 id=724 data-nosnippet>724</a>	set_price {
+<a href=#725 id=725 data-nosnippet>725</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#726 id=726 data-nosnippet>726</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#727 id=727 data-nosnippet>727</a>		<span class="kw">let </span>delegate: T::AccountId = account(<span class="string">"delegate"</span>, <span class="number">0</span>, SEED);
+<a href=#728 id=728 data-nosnippet>728</a>		<span class="kw">let </span>delegate_lookup = T::Lookup::unlookup(delegate.clone());
+<a href=#729 id=729 data-nosnippet>729</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">100u32</span>);
+<a href=#730 id=730 data-nosnippet>730</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item, <span class="prelude-val">Some</span>(price), <span class="prelude-val">Some</span>(delegate_lookup))
+<a href=#731 id=731 data-nosnippet>731</a>	verify {
+<a href=#732 id=732 data-nosnippet>732</a>		assert_last_event::&lt;T, I&gt;(Event::ItemPriceSet {
+<a href=#733 id=733 data-nosnippet>733</a>			collection,
+<a href=#734 id=734 data-nosnippet>734</a>			item,
+<a href=#735 id=735 data-nosnippet>735</a>			price,
+<a href=#736 id=736 data-nosnippet>736</a>			whitelisted_buyer: <span class="prelude-val">Some</span>(delegate),
+<a href=#737 id=737 data-nosnippet>737</a>		}.into());
+<a href=#738 id=738 data-nosnippet>738</a>	}
+<a href=#739 id=739 data-nosnippet>739</a>
+<a href=#740 id=740 data-nosnippet>740</a>	buy_item {
+<a href=#741 id=741 data-nosnippet>741</a>		<span class="kw">let </span>(collection, seller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#742 id=742 data-nosnippet>742</a>		<span class="kw">let </span>(item, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#743 id=743 data-nosnippet>743</a>		<span class="kw">let </span>buyer: T::AccountId = account(<span class="string">"buyer"</span>, <span class="number">0</span>, SEED);
+<a href=#744 id=744 data-nosnippet>744</a>		<span class="kw">let </span>buyer_lookup = T::Lookup::unlookup(buyer.clone());
+<a href=#745 id=745 data-nosnippet>745</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">0u32</span>);
+<a href=#746 id=746 data-nosnippet>746</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(seller.clone()).into();
+<a href=#747 id=747 data-nosnippet>747</a>		Nfts::&lt;T, I&gt;::set_price(origin, collection, item, <span class="prelude-val">Some</span>(price), <span class="prelude-val">Some</span>(buyer_lookup))<span class="question-mark">?</span>;
+<a href=#748 id=748 data-nosnippet>748</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>buyer, DepositBalanceOf::&lt;T, I&gt;::max_value());
+<a href=#749 id=749 data-nosnippet>749</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(buyer.clone()), collection, item, price)
+<a href=#750 id=750 data-nosnippet>750</a>	verify {
+<a href=#751 id=751 data-nosnippet>751</a>		assert_last_event::&lt;T, I&gt;(Event::ItemBought {
+<a href=#752 id=752 data-nosnippet>752</a>			collection,
+<a href=#753 id=753 data-nosnippet>753</a>			item,
+<a href=#754 id=754 data-nosnippet>754</a>			price,
+<a href=#755 id=755 data-nosnippet>755</a>			seller,
+<a href=#756 id=756 data-nosnippet>756</a>			buyer,
+<a href=#757 id=757 data-nosnippet>757</a>		}.into());
+<a href=#758 id=758 data-nosnippet>758</a>	}
+<a href=#759 id=759 data-nosnippet>759</a>
+<a href=#760 id=760 data-nosnippet>760</a>	<span class="comment">// Worst case: every tip is paid to a distinct account that the transfer creates.
+<a href=#761 id=761 data-nosnippet>761</a>	</span>pay_tips {
+<a href=#762 id=762 data-nosnippet>762</a>		<span class="kw">let </span>n <span class="kw">in </span><span class="number">0 </span>.. T::MaxTips::get() <span class="kw">as </span>u32;
+<a href=#763 id=763 data-nosnippet>763</a>		<span class="comment">// The transfer of a zero amount does nothing, and an amount below the minimum balance
+<a href=#764 id=764 data-nosnippet>764</a>		// can't create the receiver.
+<a href=#765 id=765 data-nosnippet>765</a>		</span><span class="kw">let </span>amount = T::Currency::minimum_balance().max(<span class="number">1u32</span>.into());
+<a href=#766 id=766 data-nosnippet>766</a>		<span class="kw">let </span>caller: T::AccountId = whitelisted_caller();
+<a href=#767 id=767 data-nosnippet>767</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>caller, DepositBalanceOf::&lt;T, I&gt;::max_value());
+<a href=#768 id=768 data-nosnippet>768</a>		<span class="kw">let </span>collection = T::Helper::collection(<span class="number">0</span>);
+<a href=#769 id=769 data-nosnippet>769</a>		<span class="kw">let </span>item = T::Helper::item(<span class="number">0</span>);
+<a href=#770 id=770 data-nosnippet>770</a>		<span class="comment">// The transfer to the caller itself does nothing, the receivers must be other accounts.
+<a href=#771 id=771 data-nosnippet>771</a>		</span><span class="kw">let </span>receivers: Vec&lt;T::AccountId&gt; =
+<a href=#772 id=772 data-nosnippet>772</a>			(<span class="number">0</span>..n).map(|i| account(<span class="string">"receiver"</span>, i, SEED)).collect();
+<a href=#773 id=773 data-nosnippet>773</a>		<span class="kw">let </span>tips: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = receivers
+<a href=#774 id=774 data-nosnippet>774</a>			.iter()
+<a href=#775 id=775 data-nosnippet>775</a>			.map(|receiver| ItemTip { collection, item, receiver: receiver.clone(), amount })
+<a href=#776 id=776 data-nosnippet>776</a>			.collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+<a href=#777 id=777 data-nosnippet>777</a>			.try_into()
+<a href=#778 id=778 data-nosnippet>778</a>			.unwrap();
+<a href=#779 id=779 data-nosnippet>779</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), tips)
+<a href=#780 id=780 data-nosnippet>780</a>	verify {
+<a href=#781 id=781 data-nosnippet>781</a>		<span class="kw">for </span>receiver <span class="kw">in </span>receivers.iter() {
+<a href=#782 id=782 data-nosnippet>782</a>			<span class="macro">assert_eq!</span>(T::Currency::free_balance(receiver), amount);
+<a href=#783 id=783 data-nosnippet>783</a>		}
+<a href=#784 id=784 data-nosnippet>784</a>		<span class="kw">if let </span><span class="prelude-val">Some</span>(receiver) = receivers.last() {
+<a href=#785 id=785 data-nosnippet>785</a>			assert_last_event::&lt;T, I&gt;(Event::TipSent {
+<a href=#786 id=786 data-nosnippet>786</a>				collection,
+<a href=#787 id=787 data-nosnippet>787</a>				item,
+<a href=#788 id=788 data-nosnippet>788</a>				sender: caller.clone(),
+<a href=#789 id=789 data-nosnippet>789</a>				receiver: receiver.clone(),
+<a href=#790 id=790 data-nosnippet>790</a>				amount,
+<a href=#791 id=791 data-nosnippet>791</a>			}.into());
+<a href=#792 id=792 data-nosnippet>792</a>		}
+<a href=#793 id=793 data-nosnippet>793</a>	}
+<a href=#794 id=794 data-nosnippet>794</a>
+<a href=#795 id=795 data-nosnippet>795</a>	create_swap {
+<a href=#796 id=796 data-nosnippet>796</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#797 id=797 data-nosnippet>797</a>		<span class="kw">let </span>(item1, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#798 id=798 data-nosnippet>798</a>		<span class="kw">let </span>(item2, ..) = mint_item::&lt;T, I&gt;(<span class="number">1</span>);
+<a href=#799 id=799 data-nosnippet>799</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">100u32</span>);
+<a href=#800 id=800 data-nosnippet>800</a>		<span class="kw">let </span>price_direction = PriceDirection::Receive;
+<a href=#801 id=801 data-nosnippet>801</a>		<span class="kw">let </span>price_with_direction = PriceWithDirection { amount: price, direction: price_direction };
+<a href=#802 id=802 data-nosnippet>802</a>		<span class="kw">let </span>duration = T::MaxDeadlineDuration::get();
+<a href=#803 id=803 data-nosnippet>803</a>		T::BlockNumberProvider::set_block_number(One::one());
+<a href=#804 id=804 data-nosnippet>804</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item1, collection, <span class="prelude-val">Some</span>(item2), <span class="prelude-val">Some</span>(price_with_direction.clone()), duration)
+<a href=#805 id=805 data-nosnippet>805</a>	verify {
+<a href=#806 id=806 data-nosnippet>806</a>		<span class="kw">let </span>current_block = T::BlockNumberProvider::current_block_number();
+<a href=#807 id=807 data-nosnippet>807</a>		assert_last_event::&lt;T, I&gt;(Event::SwapCreated {
+<a href=#808 id=808 data-nosnippet>808</a>			offered_collection: collection,
+<a href=#809 id=809 data-nosnippet>809</a>			offered_item: item1,
+<a href=#810 id=810 data-nosnippet>810</a>			desired_collection: collection,
+<a href=#811 id=811 data-nosnippet>811</a>			desired_item: <span class="prelude-val">Some</span>(item2),
+<a href=#812 id=812 data-nosnippet>812</a>			price: <span class="prelude-val">Some</span>(price_with_direction),
+<a href=#813 id=813 data-nosnippet>813</a>			deadline: current_block.saturating_add(duration),
+<a href=#814 id=814 data-nosnippet>814</a>		}.into());
+<a href=#815 id=815 data-nosnippet>815</a>	}
+<a href=#816 id=816 data-nosnippet>816</a>
+<a href=#817 id=817 data-nosnippet>817</a>	cancel_swap {
+<a href=#818 id=818 data-nosnippet>818</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#819 id=819 data-nosnippet>819</a>		<span class="kw">let </span>(item1, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#820 id=820 data-nosnippet>820</a>		<span class="kw">let </span>(item2, ..) = mint_item::&lt;T, I&gt;(<span class="number">1</span>);
+<a href=#821 id=821 data-nosnippet>821</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">100u32</span>);
+<a href=#822 id=822 data-nosnippet>822</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone()).into();
+<a href=#823 id=823 data-nosnippet>823</a>		<span class="kw">let </span>duration = T::MaxDeadlineDuration::get();
+<a href=#824 id=824 data-nosnippet>824</a>		<span class="kw">let </span>price_direction = PriceDirection::Receive;
+<a href=#825 id=825 data-nosnippet>825</a>		<span class="kw">let </span>price_with_direction = PriceWithDirection { amount: price, direction: price_direction };
+<a href=#826 id=826 data-nosnippet>826</a>		T::BlockNumberProvider::set_block_number(One::one());
+<a href=#827 id=827 data-nosnippet>827</a>		Nfts::&lt;T, I&gt;::create_swap(origin, collection, item1, collection, <span class="prelude-val">Some</span>(item2), <span class="prelude-val">Some</span>(price_with_direction.clone()), duration)<span class="question-mark">?</span>;
+<a href=#828 id=828 data-nosnippet>828</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(caller.clone()), collection, item1)
+<a href=#829 id=829 data-nosnippet>829</a>	verify {
+<a href=#830 id=830 data-nosnippet>830</a>		assert_last_event::&lt;T, I&gt;(Event::SwapCancelled {
+<a href=#831 id=831 data-nosnippet>831</a>			offered_collection: collection,
+<a href=#832 id=832 data-nosnippet>832</a>			offered_item: item1,
+<a href=#833 id=833 data-nosnippet>833</a>			desired_collection: collection,
+<a href=#834 id=834 data-nosnippet>834</a>			desired_item: <span class="prelude-val">Some</span>(item2),
+<a href=#835 id=835 data-nosnippet>835</a>			price: <span class="prelude-val">Some</span>(price_with_direction),
+<a href=#836 id=836 data-nosnippet>836</a>			deadline: duration.saturating_add(One::one()),
+<a href=#837 id=837 data-nosnippet>837</a>		}.into());
+<a href=#838 id=838 data-nosnippet>838</a>	}
+<a href=#839 id=839 data-nosnippet>839</a>
+<a href=#840 id=840 data-nosnippet>840</a>	claim_swap {
+<a href=#841 id=841 data-nosnippet>841</a>		<span class="kw">let </span>(collection, caller, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#842 id=842 data-nosnippet>842</a>		<span class="kw">let </span>(item1, ..) = mint_item::&lt;T, I&gt;(<span class="number">0</span>);
+<a href=#843 id=843 data-nosnippet>843</a>		<span class="kw">let </span>(item2, ..) = mint_item::&lt;T, I&gt;(<span class="number">1</span>);
+<a href=#844 id=844 data-nosnippet>844</a>		<span class="kw">let </span>price = ItemPrice::&lt;T, I&gt;::from(<span class="number">0u32</span>);
+<a href=#845 id=845 data-nosnippet>845</a>		<span class="kw">let </span>price_direction = PriceDirection::Receive;
+<a href=#846 id=846 data-nosnippet>846</a>		<span class="kw">let </span>price_with_direction = PriceWithDirection { amount: price, direction: price_direction };
+<a href=#847 id=847 data-nosnippet>847</a>		<span class="kw">let </span>duration = T::MaxDeadlineDuration::get();
+<a href=#848 id=848 data-nosnippet>848</a>		<span class="kw">let </span>target: T::AccountId = account(<span class="string">"target"</span>, <span class="number">0</span>, SEED);
+<a href=#849 id=849 data-nosnippet>849</a>		<span class="kw">let </span>target_lookup = T::Lookup::unlookup(target.clone());
+<a href=#850 id=850 data-nosnippet>850</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>target, T::Currency::minimum_balance());
+<a href=#851 id=851 data-nosnippet>851</a>		<span class="kw">let </span>origin = SystemOrigin::Signed(caller.clone());
+<a href=#852 id=852 data-nosnippet>852</a>		T::BlockNumberProvider::set_block_number(One::one());
+<a href=#853 id=853 data-nosnippet>853</a>		Nfts::&lt;T, I&gt;::transfer(origin.clone().into(), collection, item2, target_lookup)<span class="question-mark">?</span>;
+<a href=#854 id=854 data-nosnippet>854</a>		Nfts::&lt;T, I&gt;::create_swap(
+<a href=#855 id=855 data-nosnippet>855</a>			origin.clone().into(),
+<a href=#856 id=856 data-nosnippet>856</a>			collection,
+<a href=#857 id=857 data-nosnippet>857</a>			item1,
+<a href=#858 id=858 data-nosnippet>858</a>			collection,
+<a href=#859 id=859 data-nosnippet>859</a>			<span class="prelude-val">Some</span>(item2),
+<a href=#860 id=860 data-nosnippet>860</a>			<span class="prelude-val">Some</span>(price_with_direction.clone()),
+<a href=#861 id=861 data-nosnippet>861</a>			duration,
+<a href=#862 id=862 data-nosnippet>862</a>		)<span class="question-mark">?</span>;
+<a href=#863 id=863 data-nosnippet>863</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(target.clone()), collection, item2, collection, item1, <span class="prelude-val">Some</span>(price_with_direction.clone()))
+<a href=#864 id=864 data-nosnippet>864</a>	verify {
+<a href=#865 id=865 data-nosnippet>865</a>		<span class="kw">let </span>current_block = T::BlockNumberProvider::current_block_number();
+<a href=#866 id=866 data-nosnippet>866</a>		assert_last_event::&lt;T, I&gt;(Event::SwapClaimed {
+<a href=#867 id=867 data-nosnippet>867</a>			sent_collection: collection,
+<a href=#868 id=868 data-nosnippet>868</a>			sent_item: item2,
+<a href=#869 id=869 data-nosnippet>869</a>			sent_item_owner: target,
+<a href=#870 id=870 data-nosnippet>870</a>			received_collection: collection,
+<a href=#871 id=871 data-nosnippet>871</a>			received_item: item1,
+<a href=#872 id=872 data-nosnippet>872</a>			received_item_owner: caller,
+<a href=#873 id=873 data-nosnippet>873</a>			price: <span class="prelude-val">Some</span>(price_with_direction),
+<a href=#874 id=874 data-nosnippet>874</a>			deadline: duration.saturating_add(One::one()),
+<a href=#875 id=875 data-nosnippet>875</a>		}.into());
+<a href=#876 id=876 data-nosnippet>876</a>	}
+<a href=#877 id=877 data-nosnippet>877</a>
+<a href=#878 id=878 data-nosnippet>878</a>	mint_pre_signed {
+<a href=#879 id=879 data-nosnippet>879</a>		<span class="kw">let </span>n <span class="kw">in </span><span class="number">0 </span>.. T::MaxAttributesPerCall::get() <span class="kw">as </span>u32;
+<a href=#880 id=880 data-nosnippet>880</a>		<span class="kw">let </span>(caller_public, caller) = T::Helper::signer();
+<a href=#881 id=881 data-nosnippet>881</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>caller, DepositBalanceOf::&lt;T, I&gt;::max_value());
+<a href=#882 id=882 data-nosnippet>882</a>		<span class="kw">let </span>caller_lookup = T::Lookup::unlookup(caller.clone());
+<a href=#883 id=883 data-nosnippet>883</a>
+<a href=#884 id=884 data-nosnippet>884</a>		<span class="kw">let </span>collection = T::Helper::collection(<span class="number">0</span>);
+<a href=#885 id=885 data-nosnippet>885</a>		<span class="kw">let </span>item = T::Helper::item(<span class="number">0</span>);
+<a href=#886 id=886 data-nosnippet>886</a>		<span class="macro">assert_ok!</span>(Nfts::&lt;T, I&gt;::force_create(
+<a href=#887 id=887 data-nosnippet>887</a>			SystemOrigin::Root.into(),
+<a href=#888 id=888 data-nosnippet>888</a>			caller_lookup.clone(),
+<a href=#889 id=889 data-nosnippet>889</a>			default_collection_config::&lt;T, I&gt;()
+<a href=#890 id=890 data-nosnippet>890</a>		));
+<a href=#891 id=891 data-nosnippet>891</a>
+<a href=#892 id=892 data-nosnippet>892</a>		<span class="kw">let </span>metadata = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::StringLimit::get() <span class="kw">as </span>usize];
+<a href=#893 id=893 data-nosnippet>893</a>		<span class="kw">let </span><span class="kw-2">mut </span>attributes = <span class="macro">vec!</span>[];
+<a href=#894 id=894 data-nosnippet>894</a>		<span class="kw">let </span>attribute_value = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::ValueLimit::get() <span class="kw">as </span>usize];
+<a href=#895 id=895 data-nosnippet>895</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..n {
+<a href=#896 id=896 data-nosnippet>896</a>			<span class="kw">let </span>attribute_key = make_filled_vec(i <span class="kw">as </span>u16, T::KeyLimit::get() <span class="kw">as </span>usize);
+<a href=#897 id=897 data-nosnippet>897</a>			attributes.push((attribute_key, attribute_value.clone()));
+<a href=#898 id=898 data-nosnippet>898</a>		}
+<a href=#899 id=899 data-nosnippet>899</a>		<span class="kw">let </span>mint_data = PreSignedMint {
+<a href=#900 id=900 data-nosnippet>900</a>			collection,
+<a href=#901 id=901 data-nosnippet>901</a>			item,
+<a href=#902 id=902 data-nosnippet>902</a>			attributes,
+<a href=#903 id=903 data-nosnippet>903</a>			metadata: metadata.clone(),
+<a href=#904 id=904 data-nosnippet>904</a>			only_account: <span class="prelude-val">None</span>,
+<a href=#905 id=905 data-nosnippet>905</a>			deadline: One::one(),
+<a href=#906 id=906 data-nosnippet>906</a>			mint_price: <span class="prelude-val">Some</span>(DepositBalanceOf::&lt;T, I&gt;::min_value()),
+<a href=#907 id=907 data-nosnippet>907</a>		};
+<a href=#908 id=908 data-nosnippet>908</a>		<span class="kw">let </span>message = Encode::encode(<span class="kw-2">&amp;</span>mint_data);
+<a href=#909 id=909 data-nosnippet>909</a>		<span class="kw">let </span>signature = T::Helper::sign(<span class="kw-2">&amp;</span>caller_public, <span class="kw-2">&amp;</span>message);
+<a href=#910 id=910 data-nosnippet>910</a>
+<a href=#911 id=911 data-nosnippet>911</a>		<span class="kw">let </span>target: T::AccountId = account(<span class="string">"target"</span>, <span class="number">0</span>, SEED);
+<a href=#912 id=912 data-nosnippet>912</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>target, DepositBalanceOf::&lt;T, I&gt;::max_value());
+<a href=#913 id=913 data-nosnippet>913</a>		T::BlockNumberProvider::set_block_number(One::one());
+<a href=#914 id=914 data-nosnippet>914</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(target.clone()), Box::new(mint_data), signature.into(), caller)
+<a href=#915 id=915 data-nosnippet>915</a>	verify {
+<a href=#916 id=916 data-nosnippet>916</a>		<span class="kw">let </span>metadata: BoundedVec&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; = metadata.try_into().unwrap();
+<a href=#917 id=917 data-nosnippet>917</a>		assert_last_event::&lt;T, I&gt;(Event::ItemMetadataSet { collection, item, data: metadata }.into());
+<a href=#918 id=918 data-nosnippet>918</a>	}
+<a href=#919 id=919 data-nosnippet>919</a>
+<a href=#920 id=920 data-nosnippet>920</a>	set_attributes_pre_signed {
+<a href=#921 id=921 data-nosnippet>921</a>		<span class="kw">let </span>n <span class="kw">in </span><span class="number">0 </span>.. T::MaxAttributesPerCall::get() <span class="kw">as </span>u32;
+<a href=#922 id=922 data-nosnippet>922</a>		<span class="kw">let </span>(collection, <span class="kw">_</span>, <span class="kw">_</span>) = create_collection::&lt;T, I&gt;();
+<a href=#923 id=923 data-nosnippet>923</a>
+<a href=#924 id=924 data-nosnippet>924</a>		<span class="kw">let </span>item_owner: T::AccountId = account(<span class="string">"item_owner"</span>, <span class="number">0</span>, SEED);
+<a href=#925 id=925 data-nosnippet>925</a>		<span class="kw">let </span>item_owner_lookup = T::Lookup::unlookup(item_owner.clone());
+<a href=#926 id=926 data-nosnippet>926</a>
+<a href=#927 id=927 data-nosnippet>927</a>		<span class="kw">let </span>(signer_public, signer) = T::Helper::signer();
+<a href=#928 id=928 data-nosnippet>928</a>
+<a href=#929 id=929 data-nosnippet>929</a>		T::Currency::make_free_balance_be(<span class="kw-2">&amp;</span>item_owner, DepositBalanceOf::&lt;T, I&gt;::max_value());
+<a href=#930 id=930 data-nosnippet>930</a>
+<a href=#931 id=931 data-nosnippet>931</a>		<span class="kw">let </span>item = T::Helper::item(<span class="number">0</span>);
+<a href=#932 id=932 data-nosnippet>932</a>		<span class="macro">assert_ok!</span>(Nfts::&lt;T, I&gt;::force_mint(
+<a href=#933 id=933 data-nosnippet>933</a>			SystemOrigin::Root.into(),
+<a href=#934 id=934 data-nosnippet>934</a>			collection,
+<a href=#935 id=935 data-nosnippet>935</a>			item,
+<a href=#936 id=936 data-nosnippet>936</a>			item_owner_lookup.clone(),
+<a href=#937 id=937 data-nosnippet>937</a>			default_item_config(),
+<a href=#938 id=938 data-nosnippet>938</a>		));
+<a href=#939 id=939 data-nosnippet>939</a>
+<a href=#940 id=940 data-nosnippet>940</a>		<span class="kw">let </span><span class="kw-2">mut </span>attributes = <span class="macro">vec!</span>[];
+<a href=#941 id=941 data-nosnippet>941</a>		<span class="kw">let </span>attribute_value = <span class="macro">vec!</span>[<span class="number">0u8</span>; T::ValueLimit::get() <span class="kw">as </span>usize];
+<a href=#942 id=942 data-nosnippet>942</a>		<span class="kw">for </span>i <span class="kw">in </span><span class="number">0</span>..n {
+<a href=#943 id=943 data-nosnippet>943</a>			<span class="kw">let </span>attribute_key = make_filled_vec(i <span class="kw">as </span>u16, T::KeyLimit::get() <span class="kw">as </span>usize);
+<a href=#944 id=944 data-nosnippet>944</a>			attributes.push((attribute_key, attribute_value.clone()));
+<a href=#945 id=945 data-nosnippet>945</a>		}
+<a href=#946 id=946 data-nosnippet>946</a>		<span class="kw">let </span>pre_signed_data = PreSignedAttributes {
+<a href=#947 id=947 data-nosnippet>947</a>			collection,
+<a href=#948 id=948 data-nosnippet>948</a>			item,
+<a href=#949 id=949 data-nosnippet>949</a>			attributes,
+<a href=#950 id=950 data-nosnippet>950</a>			namespace: AttributeNamespace::Account(signer.clone()),
+<a href=#951 id=951 data-nosnippet>951</a>			deadline: One::one(),
+<a href=#952 id=952 data-nosnippet>952</a>		};
+<a href=#953 id=953 data-nosnippet>953</a>		<span class="kw">let </span>message = Encode::encode(<span class="kw-2">&amp;</span>pre_signed_data);
+<a href=#954 id=954 data-nosnippet>954</a>		<span class="kw">let </span>signature = T::Helper::sign(<span class="kw-2">&amp;</span>signer_public, <span class="kw-2">&amp;</span>message);
+<a href=#955 id=955 data-nosnippet>955</a>
+<a href=#956 id=956 data-nosnippet>956</a>		T::BlockNumberProvider::set_block_number(One::one());
+<a href=#957 id=957 data-nosnippet>957</a>	}: <span class="kw">_</span>(SystemOrigin::Signed(item_owner.clone()), pre_signed_data, signature.into(), signer.clone())
+<a href=#958 id=958 data-nosnippet>958</a>	verify {
+<a href=#959 id=959 data-nosnippet>959</a>		assert_last_event::&lt;T, I&gt;(
+<a href=#960 id=960 data-nosnippet>960</a>			Event::PreSignedAttributesSet {
+<a href=#961 id=961 data-nosnippet>961</a>				collection,
+<a href=#962 id=962 data-nosnippet>962</a>				item,
+<a href=#963 id=963 data-nosnippet>963</a>				namespace: AttributeNamespace::Account(signer.clone()),
+<a href=#964 id=964 data-nosnippet>964</a>			}
+<a href=#965 id=965 data-nosnippet>965</a>			.into(),
+<a href=#966 id=966 data-nosnippet>966</a>		);
+<a href=#967 id=967 data-nosnippet>967</a>	}
+<a href=#968 id=968 data-nosnippet>968</a>
+<a href=#969 id=969 data-nosnippet>969</a>	<span class="macro">impl_benchmark_test_suite!</span>(Nfts, <span class="kw">crate</span>::mock::new_test_ext(), <span class="kw">crate</span>::mock::Test);
+<a href=#970 id=970 data-nosnippet>970</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 

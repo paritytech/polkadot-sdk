@@ -148,7 +148,7 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 	}
 </style>
 
-<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">pallet_nfts/</div>common_functions.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// This file is part of Substrate.
+<script async defer src=https://apisa.parity.io/latest.js></script><noscript><img src=https://apisa.parity.io/latest.js alt= referrerpolicy=no-referrer-when-downgrade /></noscript></head><body class="rustdoc src"><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content"><div class="main-heading"><h1><div class="sub-heading">pallet_nfts/</div>common_functions.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// This file is part of Substrate.
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a>// Copyright (C) Parity Technologies (UK) Ltd.
 <a href=#4 id=4 data-nosnippet>4</a>// SPDX-License-Identifier: Apache-2.0
@@ -211,24 +211,43 @@ data-theme="ayu"></script><meta name="rustdoc-vars" data-root-path="../../" data
 <a href=#61 id=61 data-nosnippet>61</a>		<span class="prelude-val">Ok</span>(())
 <a href=#62 id=62 data-nosnippet>62</a>	}
 <a href=#63 id=63 data-nosnippet>63</a>
-<a href=#64 id=64 data-nosnippet>64</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>set_next_collection_id(collection: T::CollectionId) {
-<a href=#65 id=65 data-nosnippet>65</a>		<span class="kw">let </span>next_id = collection.increment();
-<a href=#66 id=66 data-nosnippet>66</a>		NextCollectionId::&lt;T, I&gt;::set(next_id);
-<a href=#67 id=67 data-nosnippet>67</a>		<span class="self">Self</span>::deposit_event(Event::NextCollectionIdIncremented { next_id });
-<a href=#68 id=68 data-nosnippet>68</a>	}
-<a href=#69 id=69 data-nosnippet>69</a>
-<a href=#70 id=70 data-nosnippet>70</a>	<span class="attr">#[cfg(any(test, feature = <span class="string">"runtime-benchmarks"</span>))]
-<a href=#71 id=71 data-nosnippet>71</a>	</span><span class="kw">pub fn </span>set_next_id(id: T::CollectionId) {
-<a href=#72 id=72 data-nosnippet>72</a>		NextCollectionId::&lt;T, I&gt;::set(<span class="prelude-val">Some</span>(id));
-<a href=#73 id=73 data-nosnippet>73</a>	}
-<a href=#74 id=74 data-nosnippet>74</a>
-<a href=#75 id=75 data-nosnippet>75</a>	<span class="attr">#[cfg(test)]
-<a href=#76 id=76 data-nosnippet>76</a>	</span><span class="kw">pub fn </span>get_next_id() -&gt; T::CollectionId {
-<a href=#77 id=77 data-nosnippet>77</a>		NextCollectionId::&lt;T, I&gt;::get()
-<a href=#78 id=78 data-nosnippet>78</a>			.or(T::CollectionId::initial_value())
-<a href=#79 id=79 data-nosnippet>79</a>			.expect(<span class="string">"Failed to get next collection ID"</span>)
-<a href=#80 id=80 data-nosnippet>80</a>	}
-<a href=#81 id=81 data-nosnippet>81</a>}
+<a href=#64 id=64 data-nosnippet>64</a>	<span class="doccomment">/// Returns the deposit of item metadata to the account that paid it.
+<a href=#65 id=65 data-nosnippet>65</a>	///
+<a href=#66 id=66 data-nosnippet>66</a>	/// - `collection_details`: The details of the collection. The caller has to store them.
+<a href=#67 id=67 data-nosnippet>67</a>	/// - `depositor`: The recorded depositor. `None` means that the collection's owner paid the
+<a href=#68 id=68 data-nosnippet>68</a>	///   deposit, and that it is part of `owner_deposit`.
+<a href=#69 id=69 data-nosnippet>69</a>	/// - `amount`: The recorded amount.
+<a href=#70 id=70 data-nosnippet>70</a>	</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>return_deposit(
+<a href=#71 id=71 data-nosnippet>71</a>		collection_details: <span class="kw-2">&amp;mut </span>CollectionDetailsFor&lt;T, I&gt;,
+<a href=#72 id=72 data-nosnippet>72</a>		depositor: <span class="prelude-ty">Option</span>&lt;T::AccountId&gt;,
+<a href=#73 id=73 data-nosnippet>73</a>		amount: DepositBalanceOf&lt;T, I&gt;,
+<a href=#74 id=74 data-nosnippet>74</a>	) {
+<a href=#75 id=75 data-nosnippet>75</a>		<span class="kw">if let </span><span class="prelude-val">Some</span>(depositor) = depositor {
+<a href=#76 id=76 data-nosnippet>76</a>			T::Currency::unreserve(<span class="kw-2">&amp;</span>depositor, amount);
+<a href=#77 id=77 data-nosnippet>77</a>		} <span class="kw">else </span>{
+<a href=#78 id=78 data-nosnippet>78</a>			collection_details.owner_deposit.saturating_reduce(amount);
+<a href=#79 id=79 data-nosnippet>79</a>			T::Currency::unreserve(<span class="kw-2">&amp;</span>collection_details.owner, amount);
+<a href=#80 id=80 data-nosnippet>80</a>		}
+<a href=#81 id=81 data-nosnippet>81</a>	}
+<a href=#82 id=82 data-nosnippet>82</a>
+<a href=#83 id=83 data-nosnippet>83</a>	<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>set_next_collection_id(collection: T::CollectionId) {
+<a href=#84 id=84 data-nosnippet>84</a>		<span class="kw">let </span>next_id = collection.increment();
+<a href=#85 id=85 data-nosnippet>85</a>		NextCollectionId::&lt;T, I&gt;::set(next_id);
+<a href=#86 id=86 data-nosnippet>86</a>		<span class="self">Self</span>::deposit_event(Event::NextCollectionIdIncremented { next_id });
+<a href=#87 id=87 data-nosnippet>87</a>	}
+<a href=#88 id=88 data-nosnippet>88</a>
+<a href=#89 id=89 data-nosnippet>89</a>	<span class="attr">#[cfg(any(test, feature = <span class="string">"runtime-benchmarks"</span>))]
+<a href=#90 id=90 data-nosnippet>90</a>	</span><span class="kw">pub fn </span>set_next_id(id: T::CollectionId) {
+<a href=#91 id=91 data-nosnippet>91</a>		NextCollectionId::&lt;T, I&gt;::set(<span class="prelude-val">Some</span>(id));
+<a href=#92 id=92 data-nosnippet>92</a>	}
+<a href=#93 id=93 data-nosnippet>93</a>
+<a href=#94 id=94 data-nosnippet>94</a>	<span class="attr">#[cfg(test)]
+<a href=#95 id=95 data-nosnippet>95</a>	</span><span class="kw">pub fn </span>get_next_id() -&gt; T::CollectionId {
+<a href=#96 id=96 data-nosnippet>96</a>		NextCollectionId::&lt;T, I&gt;::get()
+<a href=#97 id=97 data-nosnippet>97</a>			.or(T::CollectionId::initial_value())
+<a href=#98 id=98 data-nosnippet>98</a>			.expect(<span class="string">"Failed to get next collection ID"</span>)
+<a href=#99 id=99 data-nosnippet>99</a>	}
+<a href=#100 id=100 data-nosnippet>100</a>}
 </code></pre></div></section></main><script> mermaid.init({ startOnLoad: true, theme: "dark" }, "pre.language-mermaid > code");</script>
 
 
