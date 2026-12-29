@@ -21,10 +21,11 @@ use polkadot_node_primitives::PoV;
 use polkadot_primitives::{
 	ApprovedPeerId, CandidateCommitments, CandidateHash, CandidateReceiptV2 as CandidateReceipt,
 	CommittedCandidateReceiptV2 as CommittedCandidateReceipt, CoreIndex, Hash, HeadData,
-	Id as ParaId, MutateDescriptorV2, PersistedValidationData, UMPSignal, UMP_SEPARATOR,
+	Id as ParaId, MutateDescriptorV2, PersistedValidationData, UMPSignal, ValidationCodeHash,
+	UMP_SEPARATOR,
 };
 use polkadot_primitives_test_helpers::{
-	dummy_candidate_receipt_v2_bad_sig, make_valid_candidate_descriptor_v2,
+	dummy_candidate_receipt_v2_bad_sig, dummy_validation_code, make_valid_candidate_descriptor_v2,
 };
 use sc_network_types::PeerId;
 
@@ -68,6 +69,7 @@ impl Candidate {
 			parent_head: HeadData(Vec::new()),
 			head_data: HeadData(Vec::new()),
 			approved_peer: None,
+			validation_code_hash: dummy_validation_code().hash(),
 		}
 	}
 
@@ -149,6 +151,7 @@ pub struct CandidateBuilder {
 	parent_head: HeadData,
 	head_data: HeadData,
 	approved_peer: Option<PeerId>,
+	validation_code_hash: ValidationCodeHash,
 }
 
 impl CandidateBuilder {
@@ -192,6 +195,15 @@ impl CandidateBuilder {
 	/// candidate the test wants the peer to gain reputation for.
 	pub fn approved_peer(mut self, peer: PeerId) -> Self {
 		self.approved_peer = Some(peer);
+		self
+	}
+
+	/// Validation code hash the descriptor commits to. Defaults to the hash of
+	/// `dummy_validation_code()` — the para code of a default `WorldConfig`, which the
+	/// chain resolves via `ValidationCodeByHash` and the synthesised backing constraints
+	/// expect. Override to model a candidate naming code the chain does not know.
+	pub fn validation_code_hash(mut self, hash: ValidationCodeHash) -> Self {
+		self.validation_code_hash = hash;
 		self
 	}
 
@@ -257,6 +269,10 @@ impl CandidateBuilder {
 			receipt.descriptor.set_persisted_validation_data_hash(pvd.hash());
 			receipt
 		};
+		// Both shapes must name the para's code: code the chain does not know makes real
+		// backing reject the candidate, any other known code fails the constraints'
+		// `ValidationCodeMismatch` check in prospective-parachains.
+		receipt.descriptor.set_validation_code_hash(self.validation_code_hash);
 		// `descriptor.para_head` MUST equal `commitments.head_data.hash()`. Real backing
 		// uses this hash to key the unblock-pending-children map (see
 		// `second_unblocked_collations`). If they disagree, a child waiting on this

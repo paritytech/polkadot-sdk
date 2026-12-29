@@ -22,7 +22,8 @@ use polkadot_primitives::{
 	async_backing::{AsyncBackingParams, Constraints, InboundHrmpLimitations},
 	BlockNumber, CandidateEvent, CommittedCandidateReceiptV2 as CommittedCandidateReceipt,
 	CoreIndex, GroupRotationInfo, Hash, HeadData, Header, Id as ParaId, NodeFeatures,
-	PersistedValidationData, SessionIndex, ValidatorId, ValidatorIndex,
+	PersistedValidationData, SessionIndex, ValidationCode, ValidationCodeHash, ValidatorId,
+	ValidatorIndex,
 };
 use sp_consensus_babe::digests::{CompatibleDigestItem, PreDigest, SecondaryPlainPreDigest};
 use sp_consensus_slots::Slot;
@@ -156,6 +157,10 @@ pub struct ChainModel {
 	/// `RuntimeApiRequest::CandidateEvents`. Tests seed this when driving finalization to
 	/// trigger experimental's `+VALID_INCLUDED_CANDIDATE_BUMP` path.
 	candidate_events: BTreeMap<Hash, Vec<CandidateEvent>>,
+	/// Validation code stored on chain, by hash — the model of `paras::CodeByHash`.
+	/// `RuntimeApiRequest::ValidationCodeByHash` resolves only these, so a descriptor
+	/// naming code the chain does not know gets `None`, as on a real relay chain.
+	validation_code: BTreeMap<ValidationCodeHash, ValidationCode>,
 	/// Latest finalized block — controls `ChainApiMessage::FinalizedBlockNumber` /
 	/// `FinalizedBlockHash`. Initialised to genesis.
 	finalized: Hash,
@@ -202,6 +207,7 @@ impl ChainModel {
 			backing_constraints: BTreeMap::new(),
 			backing_constraints_at: BTreeMap::new(),
 			candidate_events: BTreeMap::new(),
+			validation_code: BTreeMap::new(),
 			finalized: genesis_hash,
 			genesis: genesis_hash,
 			tip: genesis_hash,
@@ -410,6 +416,12 @@ impl ChainModel {
 	/// Replace the node-features bitvec returned by `RuntimeApi::NodeFeatures`.
 	pub fn set_node_features(&mut self, features: NodeFeatures) {
 		self.node_features = features;
+	}
+
+	/// Store `code` on chain: from now on `RuntimeApi::ValidationCodeByHash(code.hash())`
+	/// resolves to it.
+	pub fn register_validation_code(&mut self, code: ValidationCode) {
+		self.validation_code.insert(code.hash(), code);
 	}
 
 	/// Override the minimum-backing-votes value returned by
@@ -622,10 +634,10 @@ impl ChainModel {
 			RuntimeApiRequest::MaxRelayParentSessionAge(_session, tx) => {
 				let _ = tx.send(Ok(8));
 			},
-			RuntimeApiRequest::ValidationCodeByHash(_hash, tx) => {
-				// Return a tiny valid-shaped ValidationCode payload. The
-				// always-valid candidate-validation stub doesn't actually run it.
-				let _ = tx.send(Ok(Some(polkadot_primitives::ValidationCode(vec![0x00]))));
+			RuntimeApiRequest::ValidationCodeByHash(hash, tx) => {
+				// Only code stored on chain resolves (`paras::CodeByHash`). The
+				// candidate-validation stub never executes it.
+				let _ = tx.send(Ok(self.validation_code.get(&hash).cloned()));
 			},
 			RuntimeApiRequest::ValidationCode(_para, _assumption, tx) => {
 				let _ = tx.send(Ok(Some(polkadot_primitives::ValidationCode(vec![0x00]))));

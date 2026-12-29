@@ -148,6 +148,12 @@ pub fn format_effect(effect: &Effect) -> String {
 		Effect::DisconnectPeers { peers, peer_set } => {
 			format!("DisconnectPeers(n={}, peer_set={:?})", peers.len(), peer_set)
 		},
+		Effect::ReportSeconded { candidate_hash, .. } => {
+			format!("ReportSeconded(cand={:?})", candidate_hash)
+		},
+		Effect::ReportInvalid { candidate_hash, .. } => {
+			format!("ReportInvalid(cand={:?})", candidate_hash)
+		},
 		Effect::RequestResponseSent { request_id, kind } => {
 			format!("RequestResponseSent(req={}, kind={:?})", request_id, kind)
 		},
