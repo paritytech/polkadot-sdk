@@ -33,7 +33,7 @@ use cumulus_primitives_spec_messaging_protocol::{
 	MessagesRequest, MessagesResponse, RangeResponse, VerifyError, MAX_MESSAGES_PER_RESPONSE,
 	MAX_SPECULATIVE_MESSAGE_LEN,
 };
-use futures::{select, stream::FuturesUnordered, Future, FutureExt, StreamExt};
+use futures::{future::select_ok, select, Future, FutureExt};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 use sc_network::{
@@ -426,29 +426,32 @@ pub(crate) async fn fetch_lift<T: Transport + ?Sized>(
 	let request = MessagesRequest::Range { stream, under, start, max_bytes: 0 };
 	let kind = FetchKind::Proof;
 	let mut observation = metrics.fetch(source, kind);
-	let (mut lift, mut result, mut refusals) = (None, "unserved", Vec::new());
 	let peers = transport.peers(source);
 	if peers.is_empty() {
-		result = "no_peers";
+		observation.finish("no_peers");
+		return None;
 	}
-	let mut replies: FuturesUnordered<_> = peers
-		.into_iter()
-		.map(|peer| {
-			fetch_from(transport, source, vec![peer], &request, Some(end), &observation, kind)
-		})
-		.collect();
-	while let Some(reply) = replies.next().await {
-		match reply {
-			Ok(MessagesResponse::Range(range)) => {
-				(lift, result) = (Some(range.lift), "success");
-				break;
-			},
-			Err(RequestError::Unserved { refusals: refused }) => refusals.extend(refused),
-			Err(RequestError::Diverged) => result = "diverged",
-			_ => {},
+	let failed = Mutex::new(("unserved", Vec::new()));
+	let replies = peers.into_iter().map(|peer| {
+		let (request, observation, failed) = (&request, &observation, &failed);
+		async move {
+			match fetch_from(transport, source, vec![peer], request, Some(end), observation, kind)
+				.await
+			{
+				Ok(MessagesResponse::Range(range)) => return Ok(range.lift),
+				Err(RequestError::Unserved { refusals }) => failed.lock().1.extend(refusals),
+				Err(RequestError::Diverged) => failed.lock().0 = "diverged",
+				_ => {},
+			}
+			Err(())
 		}
-	}
-	drop(replies);
+		.boxed()
+	});
+	// Unlike `FuturesUnordered`, this never wakes itself, which would make the caller's stop
+	// before it has polled every lift.
+	let lift = select_ok(replies).await.ok().map(|(lift, _)| lift);
+	let (failure, refusals) = failed.into_inner();
+	let result = if lift.is_some() { "success" } else { failure };
 	let answered = matches!(result, "success" | "diverged");
 	let outcome = if answered { Outcome::Refused } else { Outcome::Declined };
 	report_refusals(transport, source, &refusals, outcome);
