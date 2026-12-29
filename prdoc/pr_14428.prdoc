@@ -1,0 +1,13 @@
+title: 'Add Willow bootnodes for Polkadot and Kusama'
+
+doc:
+- audience: Node Operator
+  description: |-
+    Adds Willow's Polkadot and Kusama relay chain bootnode multiaddrs (TCP, WS and WSS) to the embedded
+    chain specifications for Polkadot (`polkadot/node/service/chain-specs/polkadot.json`) and
+    Kusama (`polkadot/node/service/chain-specs/kusama.json`).
+    No crate API or runtime code changes.
+
+crates:
+- name: polkadot-service
+  bump: none
