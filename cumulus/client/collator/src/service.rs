@@ -509,7 +509,18 @@ where
 mod tests {
 	use super::*;
 	use cumulus_primitives_core::signals::SignalError;
-	use polkadot_primitives::{Hash, Id as ParaId, RequiresSet, StreamsRoot, UMPSignal};
+	use cumulus_test_client::{
+		runtime::{Block, PARACHAIN_ID},
+		BuildBlockBuilder, ClientBlockImportExt, DefaultTestClientBuilderExt, TestClientBuilder,
+		TestClientBuilderExt,
+	};
+	use cumulus_test_relay_sproof_builder::RelayStateSproofBuilder;
+	use futures::executor::block_on;
+	use parking_lot::Mutex;
+	use polkadot_primitives::{
+		Hash, Header as RelayHeader, Id as ParaId, RequiresSet, StreamsRoot, UMPSignal,
+	};
+	use sp_consensus::BlockOrigin;
 
 	/// A block that consumed `n` messages of one channel stream from source 2000, and the identity
 	/// lift binding them to the source's committed `StreamsRoot`.
@@ -559,5 +570,76 @@ mod tests {
 			ump_signal_tail(&[], None, None, &inputs.records, Some(&LiftsBySource::default())),
 			Err(SignalError::RequiresSynthesis(_))
 		));
+	}
+
+	/// Records the relay block of each [`SpecMsgProvider::assemble`] call.
+	#[derive(Default)]
+	struct Recorder {
+		at: Mutex<Vec<RelayHash>>,
+		fail: bool,
+	}
+
+	#[async_trait::async_trait]
+	impl SpecMsgProvider<Block> for Recorder {
+		async fn inherent_data(&self, _: Hash, _: RelayHash) -> MessagingInherentData {
+			unreachable!("the block is already built")
+		}
+		async fn assemble(&self, _: &[Block], at: RelayHash) -> Result<SpecMsgInputs, String> {
+			self.at.lock().push(at);
+			if self.fail {
+				return Err("no lift".into());
+			}
+			Ok(SpecMsgInputs::default())
+		}
+	}
+
+	#[test]
+	fn a_collation_binds_consumption_at_its_relay_context_or_is_skipped() {
+		let client = Arc::new(TestClientBuilder::new().build());
+		let parent = client.header(client.chain_info().genesis_hash).unwrap().unwrap();
+		let relay_state = RelayStateSproofBuilder {
+			para_id: PARACHAIN_ID.into(),
+			included_para_head: Some(parent.encode().into()),
+			..Default::default()
+		};
+		let builder = client
+			.init_block_builder_builder()
+			.with_relay_sproof_builder(relay_state)
+			.build();
+		let block = builder.block_builder.build().unwrap().block;
+		let proof = builder.proof_recorder.drain_storage_proof();
+		block_on(client.import(BlockOrigin::Own, block.clone())).unwrap();
+
+		let relay_parent = RelayHash::repeat_byte(1);
+		let scheduling_parent = RelayHeader::new(
+			7,
+			Default::default(),
+			Default::default(),
+			Default::default(),
+			Default::default(),
+		);
+		let v3 = SchedulingProof {
+			header_chain: Vec::new(),
+			internal_scheduling_parent_header: scheduling_parent.clone(),
+			signed_scheduling_info: None,
+		};
+		for (scheduling_proof, at) in [(None, relay_parent), (Some(v3), scheduling_parent.hash())] {
+			for fail in [false, true] {
+				let provider = Arc::new(Recorder { fail, ..Default::default() });
+				let service =
+					CollatorService::new(client.clone(), Arc::new(|_, _| ()), client.clone())
+						.with_spec_msg(provider.clone());
+				let collation = block_on(ServiceInterface::build_multi_block_collation(
+					&service,
+					relay_parent,
+					&parent,
+					vec![block.clone()],
+					proof.clone(),
+					scheduling_proof.clone(),
+				));
+				assert_eq!(collation.is_none(), fail);
+				assert_eq!(*provider.at.lock(), [at]);
+			}
+		}
 	}
 }
