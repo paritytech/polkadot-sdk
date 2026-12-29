@@ -194,7 +194,7 @@ where
 		Some(Subcommand::PurgeChain(cmd)) => {
 			let runner = cli.create_runner(cmd)?;
 			let polkadot_cli =
-				RelayChainCli::<CliConfig>::new(runner.config(), cli.relay_chain_args.iter());
+				RelayChainCli::<CliConfig>::new(runner.config(), cmd.relay_chain_args.iter());
 
 			runner.sync_run(|config| {
 				let polkadot_config = SubstrateCli::create_configuration(

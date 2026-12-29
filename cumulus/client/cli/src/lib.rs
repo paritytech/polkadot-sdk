@@ -54,6 +54,10 @@ pub struct PurgeChainCmd {
 	/// Only delete the relay chain database
 	#[arg(long, aliases = &["relay"])]
 	pub relaychain: bool,
+
+	/// Relay chain arguments
+	#[arg(raw = true)]
+	pub relay_chain_args: Vec<String>,
 }
 
 impl PurgeChainCmd {
