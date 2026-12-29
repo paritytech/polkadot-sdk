@@ -365,7 +365,11 @@ impl<T: Config> Pallet<T> {
 		let workload = Workload::<T>::get(core);
 		let parts_used = workplan.iter().map(|i| i.mask).fold(CoreMask::void(), |a, i| a | i);
 		let mut workplan = workplan.into_inner();
-		workplan.extend(workload.into_iter().filter(|i| (i.mask & parts_used).is_void()));
+		// Keep the parts of the current workload that the new workplan does not cover.
+		workplan.extend(workload.into_iter().filter_map(|mut i| {
+			i.mask &= !parts_used;
+			(!i.mask.is_void()).then_some(i)
+		}));
 		let workplan = Schedule::truncate_from(workplan);
 		Workload::<T>::insert(core, &workplan);
 

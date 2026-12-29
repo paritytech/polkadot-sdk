@@ -1887,8 +1887,8 @@ fn interlacing_after_assignment_works() {
 		// Interlacing the region won't affect the assignment. The entire region will still
 		// be assigned to `Task(1001)`.
 		//
-		// However, after we assign a task to `region1` the `_region` won't be assigned
-		// to `Task(1001)` anymore. It will become idle.
+		// Assigning a task to `region1` only takes over `region1`'s parts. The `_region` is
+		// still assigned to `Task(1001)`.
 		assert_ok!(Broker::do_assign(region1, None, 1002, Provisional));
 		advance_to(10);
 		assert_eq!(
@@ -1898,7 +1898,7 @@ fn interlacing_after_assignment_works() {
 				AssignCore {
 					core: 0,
 					begin: 8,
-					assignment: vec![(Idle, 28800), (Task(1002), 28800)],
+					assignment: vec![(Task(1001), 28800), (Task(1002), 28800)],
 					end_hint: None
 				}
 			),]
@@ -3815,5 +3815,116 @@ fn claim_revenue_reverts_when_pot_cannot_pay() {
 		assert_ok!(Broker::claim_revenue(RuntimeOrigin::signed(2), region, 100));
 		assert_eq!(balance(2), 4);
 		assert_eq!(pot(), 0);
+	});
+}
+
+/// Advances blocks until the given timeslice has been committed.
+fn advance_until_committed(timeslice: Timeslice) {
+	while Status::<Test>::get().unwrap().last_committed_timeslice < timeslice {
+		advance_to(System::block_number() + 1);
+	}
+}
+
+/// The assignment most recently sent to the relay chain for `core`.
+fn last_core_assignment(core: CoreIndex) -> Vec<(CoreAssignment, PartsOf57600)> {
+	CoretimeTrace::get()
+		.into_iter()
+		.rev()
+		.find_map(|(_, item)| match item {
+			AssignCore { core: c, assignment, .. } if c == core => Some(assignment),
+			_ => None,
+		})
+		.expect("core was assigned at least once; qed")
+}
+
+/// Sets up a core whose region has already started, with all but one part of it assigned to
+/// task 1001 and a one-part fragment still unassigned. The core is then force-reserved for task
+/// 1004. Returns the unassigned fragment.
+fn setup_force_reserved_core_with_unassigned_fragment() -> RegionId {
+	assert_ok!(Broker::do_start_sales(100, 1));
+	advance_to(2);
+	let region = Broker::do_purchase(1, u64::MAX).unwrap();
+	let (fragment, rest) = Broker::do_interlace(region, None, CoreMask::from_chunk(0, 1)).unwrap();
+	assert_ok!(Broker::do_assign(rest, None, 1001, Final));
+
+	// Let the region start.
+	advance_until_committed(region.begin);
+	assert_eq!(last_core_assignment(region.core), vec![(Idle, 720), (Task(1001), 57600 - 720)]);
+
+	let system_workload = Schedule::truncate_from(vec![ScheduleItem {
+		mask: CoreMask::complete(),
+		assignment: Task(1004),
+	}]);
+	assert_ok!(Broker::force_reserve(RuntimeOrigin::root(), system_workload, region.core));
+	fragment
+}
+
+#[test]
+fn assigning_fragment_in_same_timeslice_does_not_cancel_force_reservation() {
+	TestExt::new().endow(1, 1000).execute_with(|| {
+		let fragment = setup_force_reserved_core_with_unassigned_fragment();
+
+		// The fragment has started, so it is clipped to the same workplan key the force
+		// reservation was written to.
+		assert_ok!(Broker::do_assign(fragment, None, 2000, Final));
+		let lc = Status::<Test>::get().unwrap().last_committed_timeslice;
+		advance_until_committed(lc + 1);
+
+		// The fragment should only take over its own part of the core. Task 1004 must keep the
+		// rest rather than the core falling back to task 1001.
+		assert_eq!(
+			last_core_assignment(fragment.core),
+			vec![(Task(1004), 57600 - 720), (Task(2000), 720)]
+		);
+	});
+}
+
+#[test]
+fn assigning_fragment_in_later_timeslice_does_not_cancel_force_reservation() {
+	TestExt::new().endow(1, 1000).execute_with(|| {
+		let fragment = setup_force_reserved_core_with_unassigned_fragment();
+
+		// Let the force reservation take effect first.
+		let lc = Status::<Test>::get().unwrap().last_committed_timeslice;
+		advance_until_committed(lc + 1);
+		assert_eq!(last_core_assignment(fragment.core), vec![(Task(1004), 57600)]);
+
+		assert_ok!(Broker::do_assign(fragment, None, 2000, Final));
+		advance_until_committed(lc + 2);
+
+		// The fragment should only take over its own part of the core. Task 1004 must keep the
+		// rest rather than it going idle.
+		assert_eq!(
+			last_core_assignment(fragment.core),
+			vec![(Task(1004), 57600 - 720), (Task(2000), 720)]
+		);
+	});
+}
+
+#[test]
+fn pooling_fragment_after_force_reservation_does_not_overlap() {
+	TestExt::new().endow(1, 1000).execute_with(|| {
+		let fragment = setup_force_reserved_core_with_unassigned_fragment();
+
+		// The fragment has started, so it is clipped to the same workplan key the force
+		// reservation was written to.
+		assert_ok!(Broker::do_pool(fragment, None, 1, Final));
+		let lc = Status::<Test>::get().unwrap().last_committed_timeslice;
+		advance_until_committed(lc + 1);
+
+		// The workload must not assign any part twice, and must cover the whole core.
+		let workload = Workload::<Test>::get(fragment.core);
+		let mut covered = CoreMask::void();
+		for item in workload.iter() {
+			assert!((covered & item.mask).is_void(), "overlapping workload: {workload:?}");
+			covered |= item.mask;
+		}
+		assert!(covered.is_complete());
+
+		// The fragment goes to the pool and task 1004 keeps the rest.
+		assert_eq!(
+			last_core_assignment(fragment.core),
+			vec![(Pool, 720), (Task(1004), 57600 - 720)]
+		);
 	});
 }

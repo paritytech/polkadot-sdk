@@ -1,0 +1,26 @@
+title: '`pallet-broker`: resolve overlapping core assignments per part, not per item'
+
+doc:
+  - audience: Runtime Dev
+    description: |
+      When a region is assigned or pooled, its parts are now taken away from whatever is already
+      scheduled on the core at the same time, and only those parts are removed. Before, any
+      scheduled item that shared a part with the region was dropped as a whole, and this cleanup
+      was skipped entirely for regions that had already started.
+
+      This fixes the following:
+      - Assigning a small fragment of a started region on a core that had been force-reserved
+        cancelled the whole reservation. The core went back to its earlier assignment, or idle,
+        instead of the fragment only taking over its own parts.
+      - Pooling a started region on such a core assigned the same parts twice, so more than a
+        whole core was sent to the relay chain.
+
+      Applying a workplan to the current workload of a core now also replaces only the parts the
+      workplan covers, keeping the rest of each overlapping item.
+
+      Behavior change: if a region is assigned provisionally, then interlaced, and one piece is
+      assigned again, the other pieces keep the original assignment instead of going idle.
+
+crates:
+  - name: pallet-broker
+    bump: patch
