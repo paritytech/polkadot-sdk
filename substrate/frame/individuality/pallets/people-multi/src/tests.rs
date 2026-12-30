@@ -22,7 +22,7 @@ use crate::{
 };
 use frame_support::{
 	assert_noop, assert_ok,
-	dispatch::Pays,
+	dispatch::{CachedCall, Pays},
 	pallet_prelude::Authorize,
 	traits::{Get, OnRuntimeUpgrade, UnixTime},
 	BoundedVec,
@@ -953,7 +953,9 @@ fn test_under_alias_revision_check() {
 		setup_alias_account(&pk, &sk, MOCK_CONTEXT, alias_account);
 
 		// The account can now use `under_alias` successfully
-		let dummy_call = Box::new(RuntimeCall::from(frame_system::Call::remark { remark: vec![] }));
+		let dummy_call = Box::new(CachedCall::new(RuntimeCall::from(frame_system::Call::remark {
+			remark: vec![],
+		})));
 		System::set_block_number(1);
 		System::reset_events();
 		assert_ok!(PeoplePallet::under_alias(
@@ -998,14 +1000,18 @@ fn under_alias_rejects_removed_context() {
 		setup_alias_account(&pk, &sk, MOCK_CONTEXT, alias_account);
 
 		// Works while context is valid.
-		let dummy_call = Box::new(RuntimeCall::from(frame_system::Call::remark { remark: vec![] }));
+		let dummy_call = Box::new(CachedCall::new(RuntimeCall::from(frame_system::Call::remark {
+			remark: vec![],
+		})));
 		assert_ok!(PeoplePallet::under_alias(
 			RuntimeOrigin::signed(alias_account),
 			dummy_call.clone()
 		));
 
 		// Fails after context is removed from AccountContexts.
-		let dummy_call = Box::new(RuntimeCall::from(frame_system::Call::remark { remark: vec![] }));
+		let dummy_call = Box::new(CachedCall::new(RuntimeCall::from(frame_system::Call::remark {
+			remark: vec![],
+		})));
 		with_mock_context_disabled(|| {
 			assert_noop!(
 				PeoplePallet::under_alias(RuntimeOrigin::signed(alias_account), dummy_call),

@@ -1166,6 +1166,17 @@ impl sp_statement_store::StatementStore for MockStatementStore {
 	) -> sp_statement_store::Result<(Vec<(sp_statement_store::Hash, Statement)>, usize)> {
 		unimplemented!();
 	}
+	fn hashes_by_topic(
+		&self,
+		_from: &sp_statement_store::HashWalkCursor,
+		_scan_limit: usize,
+		_wanted: &mut dyn FnMut(&Topic) -> bool,
+	) -> sp_statement_store::Result<sp_statement_store::HashesBatch> {
+		unimplemented!();
+	}
+	fn known_short_hashes(&self, _short_hashes: &[sp_statement_store::ShortHash]) -> Vec<bool> {
+		unimplemented!();
+	}
 }
 
 impl MockStatementStore {
