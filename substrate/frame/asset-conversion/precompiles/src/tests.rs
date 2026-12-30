@@ -1048,3 +1048,177 @@ mod stipend_limited_frame {
 		);
 	}
 }
+
+mod read_only_context {
+	use super::*;
+	use crate::mock::{Balances, PoolAssets};
+	use alloy::{
+		primitives::{Address, Bytes},
+		sol_types::SolValue,
+	};
+	use pallet_revive::{
+		evm::CallTracer,
+		test_utils::builder::{BareCallBuilder, BareInstantiateBuilder},
+		tracing::trace,
+	};
+	use pallet_revive_fixtures::{Caller, FixtureType};
+	use test_case::test_case;
+
+	/// The asset `setup_pool` creates.
+	const ASSET_ID: u32 = 1;
+	/// An asset that has no pool.
+	const UNPOOLED_ASSET_ID: u32 = 2;
+	/// Provides the pool's initial liquidity, and owns the assets.
+	const LIQUIDITY_PROVIDER: u64 = 1;
+	/// Receives what the swaps and the liquidity removal pay out.
+	const PAYOUT_RECIPIENT: u64 = 3;
+	/// The amount of each asset the pool is created with, and that the fixture is funded with.
+	const FUNDING_AMOUNT: u64 = 10_000;
+	const POOL: (NativeOrWithId<u32>, NativeOrWithId<u32>) =
+		(NativeOrWithId::Native, NativeOrWithId::WithId(ASSET_ID));
+	const NEW_POOL: (NativeOrWithId<u32>, NativeOrWithId<u32>) =
+		(NativeOrWithId::Native, NativeOrWithId::WithId(UNPOOLED_ASSET_ID));
+
+	/// Returns how many of the pool's liquidity tokens `account` holds.
+	fn liquidity_token_balance(account: u64) -> u64 {
+		let pool = pallet_asset_conversion::Pools::<Test>::get(POOL).expect("pool must exist");
+		PoolAssets::balance(pool.lp_token, account)
+	}
+
+	/// Makes the `Caller` fixture at `caller` call the pre-compile with `data`, as a static call
+	/// if `static_call` is set. Returns whether that call succeeded, its output and the error of
+	/// its frame.
+	fn call_precompile_through(
+		caller: sp_core::H160,
+		data: Vec<u8>,
+		static_call: bool,
+	) -> (bool, Vec<u8>, Option<String>) {
+		let (callee, data) = (precompile_address().0.into(), data.into());
+		let call = if static_call {
+			Caller::staticCallCall { _callee: callee, _data: data, _gas: u64::MAX }.abi_encode()
+		} else {
+			Caller::normalCall { _callee: callee, _value: 0, _data: data, _gas: u64::MAX }
+				.abi_encode()
+		};
+		let mut tracer = CallTracer::new(Default::default());
+		let result = trace(&mut tracer, || {
+			BareCallBuilder::<Test>::bare_call(RuntimeOrigin::signed(FIXTURE_DEPLOYER), caller)
+				.data(call)
+				.build_and_unwrap_result()
+		});
+		let (success, output) = <(bool, Bytes)>::abi_decode_params(&result.data).unwrap();
+		let frame = tracer.collect_trace().unwrap().calls.pop().unwrap();
+		(success, output.into(), frame.error)
+	}
+
+	/// Each function that changes state is called with a state in which it succeeds, so only the
+	/// read-only context can deny it.
+	#[test_case(FixtureType::Solc; "solc")]
+	#[test_case(FixtureType::Resolc; "resolc")]
+	fn static_call_denies_state_changes(fixture_type: FixtureType) {
+		new_test_ext().execute_with(|| {
+			let (code, _) =
+				pallet_revive_fixtures::compile_module_with_type("Caller", fixture_type).unwrap();
+			let caller = BareInstantiateBuilder::<Test>::bare_instantiate(
+				RuntimeOrigin::signed(FIXTURE_DEPLOYER),
+				Code::Upload(code),
+			)
+			.transaction_limits(TransactionLimits::WeightAndDeposit {
+				weight_limit: Weight::MAX,
+				deposit_limit: u64::MAX,
+			})
+			.build_and_unwrap_contract();
+			let caller_account = caller.account_id;
+			let caller_address = Address::from(caller.addr.0);
+
+			setup_pool(LIQUIDITY_PROVIDER, FUNDING_AMOUNT, FUNDING_AMOUNT);
+			assert_ok!(Assets::force_create(
+				RuntimeOrigin::root(),
+				UNPOOLED_ASSET_ID,
+				LIQUIDITY_PROVIDER,
+				true,
+				1
+			));
+			assert_ok!(Balances::transfer_allow_death(
+				RuntimeOrigin::signed(LIQUIDITY_PROVIDER),
+				caller_account,
+				FUNDING_AMOUNT
+			));
+			assert_ok!(Assets::mint(
+				RuntimeOrigin::signed(LIQUIDITY_PROVIDER),
+				ASSET_ID,
+				caller_account,
+				FUNDING_AMOUNT
+			));
+
+			let (native, asset) =
+				(Bytes::from(encode_native()), Bytes::from(encode_asset(ASSET_ID)));
+			let create_pool = IAssetConversion::createPoolCall {
+				asset1: native.clone(),
+				asset2: encode_asset(UNPOOLED_ASSET_ID).into(),
+			};
+			let add_liquidity = IAssetConversion::addLiquidityCall {
+				asset1: native.clone(),
+				asset2: asset.clone(),
+				amount1Desired: U256::from(1_000),
+				amount2Desired: U256::from(1_000),
+				amount1Min: U256::from(0),
+				amount2Min: U256::from(0),
+				mintTo: caller_address,
+			};
+			let swap_exact_in = IAssetConversion::swapExactTokensForTokensCall {
+				path: vec![asset.clone(), native.clone()],
+				amountIn: U256::from(100),
+				amountOutMin: U256::from(1),
+				sendTo: account_addr(&PAYOUT_RECIPIENT),
+				keepAlive: false,
+			};
+			let swap_exact_out = IAssetConversion::swapTokensForExactTokensCall {
+				path: vec![native.clone(), asset.clone()],
+				amountOut: U256::from(100),
+				amountInMax: U256::from(1_000),
+				sendTo: account_addr(&PAYOUT_RECIPIENT),
+				keepAlive: false,
+			};
+			let remove_liquidity = IAssetConversion::removeLiquidityCall {
+				asset1: native,
+				asset2: asset,
+				lpTokenBurn: U256::from(500),
+				amount1MinReceive: U256::from(1),
+				amount2MinReceive: U256::from(1),
+				withdrawTo: account_addr(&PAYOUT_RECIPIENT),
+			};
+
+			// What each call changes when it runs.
+			let pool_created =
+				|| u64::from(pallet_asset_conversion::Pools::<Test>::contains_key(NEW_POOL));
+			let liquidity = || liquidity_token_balance(caller_account);
+			let caller_asset = || Assets::balance(ASSET_ID, caller_account);
+			let recipient_asset = || Assets::balance(ASSET_ID, PAYOUT_RECIPIENT);
+			let cases: [(Vec<u8>, &dyn Fn() -> u64); 5] = [
+				(create_pool.abi_encode(), &pool_created),
+				(add_liquidity.abi_encode(), &liquidity),
+				(swap_exact_in.abi_encode(), &caller_asset),
+				(swap_exact_out.abi_encode(), &recipient_asset),
+				(remove_liquidity.abi_encode(), &liquidity),
+			];
+			for (data, state) in cases {
+				let before = state();
+				let (success, output, error) =
+					call_precompile_through(caller.addr, data.clone(), true);
+				assert!(!success);
+				assert!(output.is_empty(), "the call traps, it does not revert");
+				assert_eq!(
+					error.as_deref(),
+					Some(pallet_revive::Error::<Test>::StateChangeDenied.as_str())
+				);
+				assert_eq!(state(), before);
+
+				let (success, _, error) = call_precompile_through(caller.addr, data, false);
+				assert!(success);
+				assert_eq!(error, None);
+				assert_ne!(state(), before);
+			}
+		});
+	}
+}

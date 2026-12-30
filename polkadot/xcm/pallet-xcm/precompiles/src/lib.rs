@@ -26,7 +26,7 @@ use frame_support::dispatch::RawOrigin;
 use pallet_revive::{
 	precompiles::{
 		alloy::{self, sol_types::SolValue},
-		AddressMatcher, Error, Ext, Precompile,
+		AddressMatcher, CallKind, Error, Ext, Precompile,
 	},
 	DispatchInfo, ExecOrigin as Origin, Weight,
 };
@@ -70,6 +70,14 @@ where
 	const HAS_CONTRACT_INFO: bool = false;
 	type Interface = IXcm::IXcmCalls;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IXcmCalls::weighMessage(_) => CallKind::ReadOnly,
+			// Both act with the caller as origin towards the runtime and other chains.
+			IXcmCalls::send(_) | IXcmCalls::execute(_) => CallKind::NonEthSemantics,
+		}
+	}
+
 	fn call(
 		_address: &[u8; 20],
 		input: &Self::Interface,
@@ -86,11 +94,7 @@ where
 			Origin::Signed(account_id) => RawOrigin::Signed(account_id.clone()).into(),
 		};
 
-		if matches!(input, IXcmCalls::send(_) | IXcmCalls::execute(_)) {
-			frame_support::ensure!(
-				!env.is_read_only(),
-				pallet_revive::Error::<Self::T>::StateChangeDenied
-			);
+		if !matches!(Self::call_kind(input), CallKind::ReadOnly) {
 			env.ensure_not_stipend_limited()?;
 		}
 

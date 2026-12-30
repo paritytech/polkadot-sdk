@@ -34,7 +34,7 @@ use pallet_revive::precompiles::{
 		primitives::IntoLogData,
 		sol_types::{Revert, SolCall},
 	},
-	AddressMapper, AddressMatcher, Error, Ext, Precompile, RuntimeCosts, H160, H256,
+	AddressMapper, AddressMatcher, CallKind, Error, Ext, Precompile, RuntimeCosts, H160, H256,
 };
 use sp_runtime::traits::{UniqueSaturatedInto, Zero};
 
@@ -177,6 +177,23 @@ where
 	const MATCHER: AddressMatcher = PrecompileConfig::MATCHER;
 	const HAS_CONTRACT_INFO: bool = false;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IERC20Calls::totalSupply(_) |
+			IERC20Calls::balanceOf(_) |
+			IERC20Calls::allowance(_) |
+			IERC20Calls::nonces(_) |
+			IERC20Calls::DOMAIN_SEPARATOR(_) |
+			IERC20Calls::name(_) |
+			IERC20Calls::symbol(_) |
+			IERC20Calls::decimals(_) => CallKind::ReadOnly,
+			IERC20Calls::transfer(_) |
+			IERC20Calls::approve(_) |
+			IERC20Calls::transferFrom(_) |
+			IERC20Calls::permit(_) => CallKind::Mutating,
+		}
+	}
+
 	fn call(
 		address: &[u8; 20],
 		input: &Self::Interface,
@@ -190,18 +207,7 @@ where
 		let asset_id = PrecompileConfig::AssetIdExtractor::asset_id_from_address(address)?.into();
 		let contract_addr = H160::from(*address);
 
-		let changes_state = matches!(
-			input,
-			IERC20Calls::transfer(_) |
-				IERC20Calls::approve(_) |
-				IERC20Calls::transferFrom(_) |
-				IERC20Calls::permit(_)
-		);
-		if changes_state {
-			frame_support::ensure!(
-				!env.is_read_only(),
-				pallet_revive::Error::<Self::T>::StateChangeDenied
-			);
+		if !matches!(Self::call_kind(input), CallKind::ReadOnly) {
 			env.ensure_not_stipend_limited()?;
 		}
 

@@ -1020,3 +1020,104 @@ mod stipend_limited_frame {
 		);
 	}
 }
+
+mod read_only_context {
+	use super::*;
+	use codec::Encode;
+	use pallet_revive::{
+		evm::CallTracer, precompiles::alloy::primitives::Bytes,
+		test_utils::builder::BareCallBuilder, tracing::trace,
+	};
+	use pallet_revive_fixtures::Caller;
+	use test_case::test_case;
+
+	/// Makes the `Caller` fixture at `caller` call the XCM pre-compile with `call`, as a static
+	/// call if `static_call` is set. Returns whether that call succeeded, its output and the error
+	/// of its frame.
+	fn call_precompile_through(
+		caller: H160,
+		call: &IXcm::IXcmCalls,
+		static_call: bool,
+	) -> (bool, Vec<u8>, Option<String>) {
+		let (callee, data) = (xcm_precompile_address().0.into(), call.abi_encode().into());
+		let call = if static_call {
+			Caller::staticCallCall { _callee: callee, _data: data, _gas: u64::MAX }.abi_encode()
+		} else {
+			Caller::normalCall { _callee: callee, _value: 0, _data: data, _gas: u64::MAX }
+				.abi_encode()
+		};
+		let mut tracer = CallTracer::new(Default::default());
+		let result = trace(&mut tracer, || {
+			BareCallBuilder::<Test>::bare_call(RuntimeOrigin::signed(ALICE), caller)
+				.data(call)
+				.build_and_unwrap_result()
+		});
+		let (success, output) = <(bool, Bytes)>::abi_decode_params(&result.data).unwrap();
+		let frame = tracer.collect_trace().unwrap().calls.pop().unwrap();
+		(success, output.into(), frame.error)
+	}
+
+	/// `execute` and `send` are called with messages that work, so only the read-only context
+	/// can deny them.
+	#[test_case(FixtureType::Solc; "solc")]
+	#[test_case(FixtureType::Resolc; "resolc")]
+	fn static_call_denies_state_changes(fixture_type: FixtureType) {
+		// ALICE also pays the storage deposit of the deployment.
+		new_test_ext_with_balances(vec![(ALICE, 1_000_000_000_000_000)]).execute_with(|| {
+			let caller = deploy_fixture("Caller", fixture_type, Vec::new());
+			Balances::make_free_balance_be(&caller.account_id, CUSTOM_INITIAL_BALANCE);
+			// Sent messages are kept per thread, not per externalities.
+			SENT_XCM.with(|sent| sent.borrow_mut().clear());
+
+			let transfer = VersionedXcm::from(Xcm::<()>(vec![
+				WithdrawAsset((Here, SEND_AMOUNT).into()),
+				buy_execution((Here, SEND_AMOUNT)),
+				DepositAsset {
+					assets: AllCounted(1).into(),
+					beneficiary: Junction::AccountId32 { network: None, id: BOB.into() }.into(),
+				},
+			]));
+			let weight = XcmPallet::query_xcm_weight(transfer.clone()).unwrap();
+			let execute = IXcm::IXcmCalls::execute(IXcm::executeCall {
+				message: transfer.encode().into(),
+				weight: IXcm::Weight { refTime: weight.ref_time(), proofSize: weight.proof_size() },
+			});
+			let send = IXcm::IXcmCalls::send(IXcm::sendCall {
+				destination: VersionedLocation::from(RelayLocation::get()).encode().into(),
+				message: VersionedXcm::<()>::from(Xcm(vec![ClearOrigin])).encode().into(),
+			});
+			let executed = || Balances::total_balance(&BOB) == SEND_AMOUNT;
+			let sent = || sent_xcm().len() == 1;
+			let cases: [(IXcm::IXcmCalls, &dyn Fn() -> bool); 2] =
+				[(execute, &executed), (send, &sent)];
+			for (call, done) in cases {
+				let (success, output, error) = call_precompile_through(caller.addr, &call, true);
+				assert!(!success);
+				assert!(output.is_empty(), "the call traps, it does not revert");
+				assert_eq!(
+					error.as_deref(),
+					Some(pallet_revive::Error::<Test>::StateChangeDenied.as_str())
+				);
+				assert!(!done());
+
+				let (success, _, error) = call_precompile_through(caller.addr, &call, false);
+				assert!(success);
+				assert_eq!(error, None);
+				assert!(done());
+			}
+
+			// A view runs in a static call.
+			let weigh = IXcm::IXcmCalls::weighMessage(weighMessageCall {
+				message: transfer.encode().into(),
+			});
+			let (success, output, error) = call_precompile_through(caller.addr, &weigh, true);
+			assert!(success);
+			assert_eq!(error, None);
+			let weighed = IXcm::Weight::abi_decode(&output).unwrap();
+			assert_eq!(
+				(weighed.refTime, weighed.proofSize),
+				(weight.ref_time(), weight.proof_size())
+			);
+		});
+	}
+}

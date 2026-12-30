@@ -39,7 +39,7 @@ use pallet_revive::precompiles::{
 		self,
 		sol_types::{Revert, SolCall},
 	},
-	AddressMatcher, Error, Ext, Precompile, H160,
+	AddressMatcher, CallKind, Error, Ext, Precompile, H160,
 };
 
 #[cfg(test)]
@@ -186,6 +186,23 @@ where
 		AddressMatcher::Fixed(core::num::NonZero::new(ADDRESS).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		use IAssetConversion::IAssetConversionCalls;
+
+		match input {
+			IAssetConversionCalls::quoteExactTokensForTokens(_) |
+			IAssetConversionCalls::quoteTokensForExactTokens(_) |
+			IAssetConversionCalls::getReserves(_) => CallKind::ReadOnly,
+			// They take assets or native balance from the caller without an allowance or a
+			// value transfer.
+			IAssetConversionCalls::swapExactTokensForTokens(_) |
+			IAssetConversionCalls::swapTokensForExactTokens(_) |
+			IAssetConversionCalls::createPool(_) |
+			IAssetConversionCalls::addLiquidity(_) |
+			IAssetConversionCalls::removeLiquidity(_) => CallKind::NonEthSemantics,
+		}
+	}
+
 	fn call(
 		_address: &[u8; 20],
 		input: &Self::Interface,
@@ -198,19 +215,7 @@ where
 			pallet_revive::Error::<Self::T>::PrecompileDelegateDenied,
 		);
 
-		let changes_state = matches!(
-			input,
-			IAssetConversionCalls::swapExactTokensForTokens(_) |
-				IAssetConversionCalls::swapTokensForExactTokens(_) |
-				IAssetConversionCalls::createPool(_) |
-				IAssetConversionCalls::addLiquidity(_) |
-				IAssetConversionCalls::removeLiquidity(_)
-		);
-		if changes_state {
-			frame_support::ensure!(
-				!env.is_read_only(),
-				pallet_revive::Error::<Self::T>::StateChangeDenied
-			);
+		if !matches!(Self::call_kind(input), CallKind::ReadOnly) {
 			env.ensure_not_stipend_limited()?;
 		}
 

@@ -18,7 +18,7 @@
 use crate::{
 	Config, H160, U256,
 	address::AddressMapper,
-	precompiles::{BuiltinAddressMatcher, BuiltinPrecompile, Error, Ext},
+	precompiles::{BuiltinAddressMatcher, BuiltinPrecompile, CallKind, Error, Ext},
 	vm::RuntimeCosts,
 };
 use alloc::vec::Vec;
@@ -37,6 +37,25 @@ impl<T: Config> BuiltinPrecompile for System<T> {
 		BuiltinAddressMatcher::Fixed(NonZero::new(0x900).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		use ISystem::ISystemCalls;
+		match input {
+			ISystemCalls::hashBlake256(_) |
+			ISystemCalls::hashBlake128(_) |
+			ISystemCalls::toAccountId(_) |
+			ISystemCalls::callerIsOrigin(_) |
+			ISystemCalls::callerIsRoot(_) |
+			ISystemCalls::originIsRoot(_) |
+			ISystemCalls::ownCodeHash(_) |
+			ISystemCalls::minimumBalance(_) |
+			ISystemCalls::weightLeft(_) |
+			ISystemCalls::sr25519Verify(_) |
+			ISystemCalls::ecdsaToEthAddress(_) => CallKind::ReadOnly,
+			// Both take native balance from the caller that is not attached to the call as value.
+			ISystemCalls::terminate(_) | ISystemCalls::burn(_) => CallKind::NonEthSemantics,
+		}
+	}
+
 	fn call(
 		_address: &[u8; 20],
 		input: &Self::Interface,
@@ -44,9 +63,6 @@ impl<T: Config> BuiltinPrecompile for System<T> {
 	) -> Result<Vec<u8>, Error> {
 		use ISystem::ISystemCalls;
 		match input {
-			ISystemCalls::terminate(_) | ISystemCalls::burn(_) if env.is_read_only() => {
-				Err(crate::Error::<T>::StateChangeDenied.into())
-			},
 			ISystemCalls::hashBlake256(ISystem::hashBlake256Call { input }) => {
 				env.frame_meter_mut()
 					.charge_weight_token(RuntimeCosts::HashBlake256(input.len() as u32))?;

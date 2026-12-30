@@ -1064,19 +1064,18 @@ fn permit_rejects_recovery_failure() {
 }
 
 /// `permit()` is a state-changing call and must be rejected inside a
-/// STATICCALL context. The dispatcher's read-only check (the match arm
-/// guarding `transfer | approve | transferFrom | permit` against
-/// `env.is_read_only()`) is what guards this.
+/// STATICCALL context. `call_kind` declares it as `CallKind::Mutating`,
+/// and pallet-revive rejects such a call in a read-only context.
 ///
 /// The test passes a *valid* signature so the post-call state acts as
-/// the regression pin: with the dispatcher check active, the call is
+/// the regression pin: with the declaration in place, the call is
 /// rejected via `StateChangeDenied`, the writes never run, and
-/// nonce/allowance stay at 0. With the check removed, the precompile
-/// would proceed past `use_permit` and `do_approve_transfer` (both go
-/// through frame_support storage writes that bypass pallet-revive's
-/// host-call read-only gating), and nonce would advance to 1. So a
-/// regression that drops `IERC20Calls::permit(_)` from the read-only
-/// match arm flips this test, even though the outer `success=false`
+/// nonce/allowance stay at 0. Declared as `CallKind::ReadOnly`, the
+/// precompile would proceed past `use_permit` and `do_approve_transfer`
+/// (both go through frame_support storage writes that bypass
+/// pallet-revive's host-call read-only gating), and nonce would advance
+/// to 1. So a regression that declares `IERC20Calls::permit(_)` as
+/// read-only flips this test, even though the outer `success=false`
 /// boolean alone would not (an empty trap and a clean revert both
 /// surface as `success=false`).
 #[test]

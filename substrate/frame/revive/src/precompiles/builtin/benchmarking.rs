@@ -17,7 +17,7 @@
 
 use crate::{
 	Config,
-	precompiles::{BuiltinAddressMatcher, BuiltinPrecompile, Error, Ext, ExtWithInfo},
+	precompiles::{BuiltinAddressMatcher, BuiltinPrecompile, CallKind, Error, Ext, ExtWithInfo},
 };
 use alloc::vec::Vec;
 use alloy_core::sol;
@@ -38,6 +38,12 @@ impl<T: Config> BuiltinPrecompile for WithInfo<T> {
 		BuiltinAddressMatcher::Fixed(NonZero::new(0xFF_FF).unwrap());
 	const HAS_CONTRACT_INFO: bool = true;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IBenchmarking::IBenchmarkingCalls::bench(_) => CallKind::ReadOnly,
+		}
+	}
+
 	fn call_with_info(
 		_address: &[u8; 20],
 		_input: &Self::Interface,
@@ -55,6 +61,12 @@ impl<T: Config> BuiltinPrecompile for NoInfo<T> {
 	const MATCHER: BuiltinAddressMatcher =
 		BuiltinAddressMatcher::Fixed(NonZero::new(0xEF_FF).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
+
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IBenchmarking::IBenchmarkingCalls::bench(_) => CallKind::ReadOnly,
+		}
+	}
 
 	fn call(
 		_address: &[u8; 20],

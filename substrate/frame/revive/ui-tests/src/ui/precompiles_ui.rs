@@ -18,7 +18,7 @@
 use alloy_core::sol;
 use core::num::NonZeroU16;
 use pallet_revive::{
-	precompiles::{AddressMatcher, Precompile},
+	precompiles::{AddressMatcher, CallKind, Precompile},
 	Config,
 };
 
@@ -38,6 +38,12 @@ impl<T: Config> Precompile for PrecompileA<T> {
 	type Interface = IPrecompileA::IPrecompileACalls;
 	const MATCHER: AddressMatcher = AddressMatcher::Fixed(NonZeroU16::new(0x666).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
+
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IPrecompileA::IPrecompileACalls::callA(_) => CallKind::ReadOnly,
+		}
+	}
 }
 
 sol! {
@@ -53,6 +59,12 @@ impl<T: Config> Precompile for PrecompileB<T> {
 	type Interface = IPrecompileB::IPrecompileBCalls;
 	const MATCHER: AddressMatcher = AddressMatcher::Fixed(NonZeroU16::new(0x666).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
+
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		match input {
+			IPrecompileB::IPrecompileBCalls::callB(_) => CallKind::ReadOnly,
+		}
+	}
 }
 
 const _: (PrecompileA<Runtime>, PrecompileB<Runtime>) =

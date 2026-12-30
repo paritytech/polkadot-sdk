@@ -20,7 +20,7 @@ use crate::{
 	access_list::StorageOp,
 	exec::BuiltinPrecompileExt,
 	limits,
-	precompiles::{BuiltinAddressMatcher, BuiltinPrecompile, Error},
+	precompiles::{BuiltinAddressMatcher, BuiltinPrecompile, CallKind, Error},
 	storage::WriteOutcome,
 	vm::{RuntimeCosts, StorageAccessKind},
 };
@@ -39,6 +39,14 @@ impl<T: Config> BuiltinPrecompile for Storage<T> {
 		BuiltinAddressMatcher::Fixed(NonZero::new(0x901).unwrap());
 	const HAS_CONTRACT_INFO: bool = false;
 
+	fn call_kind(input: &Self::Interface) -> CallKind {
+		use IStorage::IStorageCalls;
+		match input {
+			IStorageCalls::containsStorage(_) => CallKind::ReadOnly,
+			IStorageCalls::clearStorage(_) | IStorageCalls::takeStorage(_) => CallKind::Mutating,
+		}
+	}
+
 	fn call(
 		_address: &[u8; 20],
 		input: &Self::Interface,
@@ -56,12 +64,6 @@ impl<T: Config> BuiltinPrecompile for Storage<T> {
 		use IStorage::IStorageCalls;
 		let max_size = limits::STORAGE_BYTES;
 		match input {
-			IStorageCalls::clearStorage(_) | IStorageCalls::takeStorage(_)
-				if env.is_read_only() =>
-			{
-				Err(Error::Error(crate::Error::<Self::T>::StateChangeDenied.into()))
-			},
-
 			IStorageCalls::clearStorage(IStorage::clearStorageCall { flags, key, isFixedKey }) => {
 				let transient = is_transient(*flags)?;
 				if !transient {
