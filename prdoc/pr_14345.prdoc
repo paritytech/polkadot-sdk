@@ -2,16 +2,20 @@ title: Move the Individuality pallets, precompiles and indiv-support into the SD
 doc:
 - audience: Runtime Dev
   description: |-
-    Moves the Individuality pallets, precompiles and their shared library `indiv-support` from [paritytech/individuality-community](https://github.com/paritytech/individuality-community) at `8e0f4d6` into `substrate/frame/individuality/`. The code is unchanged. Runtimes and deployment tooling stay in Individuality.
+    Moves the Individuality pallets, precompiles and their shared library `indiv-support` from [paritytech/individuality-community](https://github.com/paritytech/individuality-community) at `8e0f4d6` into `substrate/frame/individuality/`. Apart from the changes from the stacked PRs listed below, the code is unchanged. Runtimes and deployment tooling stay in Individuality.
 
     ## Changes
 
     - `substrate/frame/individuality/`: 25 pallets, `indiv-support`, 4 precompile crates and the test-only `indiv-precompile-fixtures`.
     - Manifests: `version = "0.1.0"`, excluded from the umbrella crate as chain-specific, no inherited `readme`, formatted with taplo. `indiv-pallet-members-notifier` enables the `serde` `alloc` and `derive` features itself. `indiv-precompile-fixtures` is `publish = false`.
-    - Root `Cargo.toml`: registers the 31 crates and adds `getrandom` and `spin`. `verifiable` moves from 0.1 to 0.4.1. `cumulus-zombienet-sdk-tests` stays on 0.1 through `verifiable-legacy`, because its chain spec embeds a runtime built against 0.1.
+    - Root `Cargo.toml`: registers the 31 crates and adds `getrandom` and `spin`. `verifiable` moves from 0.1 to 0.4.1. `cumulus-zombienet-sdk-tests` stays on 0.1 through `verifiable-legacy`, because its chain spec embeds a runtime that expects the 96-byte signatures used before `verifiable` 0.3.
     - `Cargo.lock`: adds the 31 crates and `verifiable` 0.4.1. No existing version changes.
     - `.github/CODEOWNERS` and `.github/review-bot.yml`: changes to `substrate/frame/individuality/` request a review from `@paritytech/pop` and need one approval from it. The CODEOWNERS rule takes effect once the team has write access to this repository.
     - Licensing, from #14346, which merges into this branch before the merge queue: the files name Substrate in their header and the crates are Apache-2.0.
+    - SDK `master` compatibility, from #14374: `under_alias` in `indiv-pallet-people` and `dispatch_as_signer` in `indiv-pallet-people-lite` take the nested call as `Box<CachedCall<RuntimeCall>>`. Its encoding and type metadata stay the same. Rust code that builds these calls has to wrap the nested call, for example with `Box::new(call.into())`. The other changes are in mocks and tests.
+    - `kitchensink-runtime`, from #14372: adds 24 of the 25 pallets, so CI builds them for WASM and runs their benchmarks. `indiv-pallet-relay-randomness` is left out on purpose because it needs a parachain system. A Westend parachain can add it later. The pallets' transaction extensions stay out of `TxExtension`; their benchmarks call them directly. `pallet_assets` now uses `AssetsHolder`, because Coinage, Airdrop and Score put assets on hold.
+    - Coinage proof cache, from #14372: `regen_proof_cache.py` now generates it with kitchensink. Two entries depend on Coinage's pallet index (106) and were regenerated.
+    - CI, from #14376: `tests-individuality.yml` runs the `indiv-*` tests with all features and tests that Coinage panics on a proof missing from the cache in strict mode. `check-frame-omni-bencher.yml` turns strict mode on for kitchensink, so a missing proof fails the benchmark check.
 
     ## Review
 
@@ -27,8 +31,6 @@ doc:
 
     ## Follow-ups
 
-    - Kitchensink benchmarks and the Coinage proof cache. This also gives the pallets a WASM build in CI.
-    - CI job for `--all-features` tests and the strict Coinage proof-cache check, triggered on `substrate/frame/individuality/**` and dependency changes.
     - `cumulus-zombienet-sdk-tests` to `verifiable` 0.4.1.
 crates:
 - name: indiv-pallet-airdrop
