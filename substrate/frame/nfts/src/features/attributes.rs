@@ -97,28 +97,29 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		let old_deposit =
 			attribute.map_or(AttributeDeposit { account: None, amount: Zero::zero() }, |m| m.1);
 
+		let is_collection_owner_namespace = namespace == AttributeNamespace::CollectionOwner;
 		let mut deposit = Zero::zero();
 		// disabled DepositRequired setting only affects the CollectionOwner namespace
 		if collection_config.is_setting_enabled(CollectionSetting::DepositRequired) ||
-			namespace != AttributeNamespace::CollectionOwner
+			!is_collection_owner_namespace
 		{
 			deposit = T::DepositPerByte::get()
 				.saturating_mul(((key.len() + value.len()) as u32).into())
 				.saturating_add(T::AttributeDepositBase::get());
 		}
 
-		let is_collection_owner_namespace = namespace == AttributeNamespace::CollectionOwner;
 		let is_depositor_collection_owner =
 			is_collection_owner_namespace && collection_details.owner == depositor;
 
 		// NOTE: in the CollectionOwner namespace if the depositor is `None` that means the deposit
-		// was paid by the collection's owner.
-		let old_depositor =
-			if is_collection_owner_namespace && old_deposit.account.is_none() && attribute_exists {
-				Some(collection_details.owner.clone())
-			} else {
-				old_deposit.account
-			};
+		// was paid by the collection's owner and is part of `owner_deposit`.
+		let is_old_deposit_in_owner_deposit =
+			is_collection_owner_namespace && old_deposit.account.is_none() && attribute_exists;
+		let old_depositor = if is_old_deposit_in_owner_deposit {
+			Some(collection_details.owner.clone())
+		} else {
+			old_deposit.account
+		};
 		let depositor_has_changed = old_depositor != Some(depositor.clone());
 
 		// NOTE: when we transfer an item, we don't move attributes in the ItemOwner namespace.
@@ -135,10 +136,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			T::Currency::unreserve(&depositor, old_deposit.amount - deposit);
 		}
 
+		if is_old_deposit_in_owner_deposit {
+			collection_details.owner_deposit.saturating_reduce(old_deposit.amount);
+		}
 		if is_depositor_collection_owner {
-			if !depositor_has_changed {
-				collection_details.owner_deposit.saturating_reduce(old_deposit.amount);
-			}
 			collection_details.owner_deposit.saturating_accrue(deposit);
 		}
 
@@ -458,9 +459,9 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	///
 	/// This function allows the owner of an item to cancel the approval of a delegate to set
 	/// attributes in the `Account(delegate)` namespace. The delegate's approval is removed, in
-	/// addition to attributes the `delegate` previously created, and any unreserved deposit
-	/// is returned. The number of attributes that the delegate has set for the item must
-	/// not exceed the `account_attributes` provided in the `witness`.
+	/// addition to attributes the `delegate` previously created, and every deposit is returned to
+	/// the account that paid it. The number of attributes that the delegate has set for the item
+	/// must not exceed the `account_attributes` provided in the `witness`.
 	/// This function is used to prevent unintended or malicious cancellations.
 	///
 	/// On error the storage may be left changed: attributes are removed before the witness check
@@ -492,7 +493,6 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			approvals.remove(&delegate);
 
 			let mut attributes: u32 = 0;
-			let mut deposited: DepositBalanceOf<T, I> = Zero::zero();
 			for (_, (_, deposit)) in Attribute::<T, I>::drain_prefix((
 				&collection,
 				Some(item),
@@ -500,7 +500,9 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			)) {
 				attributes.saturating_inc();
 				ensure!(attributes <= witness.account_attributes, Error::<T, I>::BadWitness);
-				deposited = deposited.saturating_add(deposit.amount);
+				if let Some(depositor) = deposit.account {
+					T::Currency::unreserve(&depositor, deposit.amount);
+				}
 			}
 
 			Collection::<T, I>::mutate(collection, |maybe_details| {
@@ -508,10 +510,6 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 					details.attributes.saturating_reduce(attributes);
 				}
 			});
-
-			if !deposited.is_zero() {
-				T::Currency::unreserve(&delegate, deposited);
-			}
 
 			Self::deposit_event(Event::ItemAttributesApprovalRemoved {
 				collection,
