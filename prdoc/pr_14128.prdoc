@@ -1,0 +1,16 @@
+title: 'pallet-revive: keep the total issuance unchanged during dry runs'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `dry_run_eth_transact` no longer raises the total issuance while it runs. It emulated the
+    fee prepayment by issuing a credit of `tx_fee + storage_deposit`, which stayed in the
+    total issuance for the whole call. A precompile or other code reading `total_issuance()`
+    during `eth_call`, `eth_estimateGas` or a trace call therefore saw a value higher than in
+    an included transaction. Without a `gas` field the difference was the block gas limit
+    times the gas price.
+
+    The total issuance is now restored right after the credit is created, so a dry run reports
+    the same value as the real transaction. No migration is needed.
+crates:
+- name: pallet-revive
+  bump: patch
