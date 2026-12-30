@@ -18,7 +18,7 @@
 
 use super::{scheduling, trie_cache, trie_recorder, MemoryOptimizedValidationParams};
 use alloc::vec::Vec;
-use codec::Encode;
+use codec::{Decode, Encode};
 use cumulus_primitives_core::{
 	bundle_provides,
 	relay_chain::{
@@ -53,11 +53,30 @@ fn with_externalities<F: FnOnce(&mut dyn Externalities) -> R, R>(f: F) -> R {
 // Recorder instance to be used during this validate_block call.
 environmental::environmental!(recorder: trait ProofSizeProvider);
 
+/// Decodes `T` and fails if the input has any data left afterwards.
+///
+/// Equivalent of [`codec::DecodeAll`] that works with [`codec::decode_from_bytes`], which hands out
+/// slices of the input instead of copying them.
+struct ConsumeAll<T>(T);
+
+impl<T: Decode> Decode for ConsumeAll<T> {
+	fn decode<I: codec::Input>(input: &mut I) -> Result<Self, codec::Error> {
+		let value = T::decode(input)?;
+
+		if input.remaining_len()? == Some(0) {
+			Ok(Self(value))
+		} else {
+			Err("Input buffer has still data left after decoding!".into())
+		}
+	}
+}
+
 /// Validate the given parachain block.
 ///
 /// This function is doing roughly the following:
 ///
-/// 1. We decode the [`ParachainBlockData`] from the `block_data` in `params`.
+/// 1. We decode the [`ParachainBlockData`] from the `block_data` in `params`. Trailing data is
+/// rejected.
 ///
 /// 2. We are doing some security checks like checking that the `parent_head` in `params`
 /// is the parent of the block we are going to check. We also ensure that the `set_validation_data`
@@ -90,9 +109,10 @@ where
 	B::Extrinsic: ExtrinsicCall,
 	<B::Extrinsic as ExtrinsicCall>::Call: IsSubType<crate::Call<PSC>>,
 {
-	// Decode block data first - we need it for both scheduling validation and block execution
-	let block_data = codec::decode_from_bytes::<ParachainBlockData<B::LazyBlock>>(block_data)
-		.expect("Invalid parachain block data");
+	// Decode block data first - we need it for both scheduling validation and block execution.
+	let ConsumeAll(block_data) =
+		codec::decode_from_bytes::<ConsumeAll<ParachainBlockData<B::LazyBlock>>>(block_data)
+			.expect("Invalid parachain block data");
 
 	let _guard = (
 		// Replace storage calls with our own implementations
