@@ -1,57 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798572992393,
+  "lastUpdate": 1798626420669,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "dispute-coordinator-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "serban@parity.io",
-            "name": "Serban Iorga",
-            "username": "serban300"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "95513823b788e2dfd0bf5c0894d6111d69c1ac9f",
-          "message": "Adjust `scheduling_v2_and_v3_collator_with_v3_validators` expected ranges (#12544)\n\nAdjust ranges in order to avoid CI failures\n\nAs per the following failed runs:\n\n\nhttps://github.com/paritytech/polkadot-sdk/actions/runs/28437122196/job/84267964693\n\nhttps://github.com/paritytech/polkadot-sdk/actions/runs/28630459083/job/84908004161\n\nAlso relaxed the finality lag as per:\n\n\nhttps://github.com/paritytech/polkadot-sdk/actions/runs/28658995122/job/85003186224",
-          "timestamp": "2026-07-03T16:48:58Z",
-          "tree_id": "6a558178b154b5cb4534cfef98e0f8ead4880e67",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/95513823b788e2dfd0bf5c0894d6111d69c1ac9f"
-        },
-        "date": 1783103410380,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 23.800000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 227.09999999999997,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.010644777600000006,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-coordinator",
-            "value": 0.0025968670499999995,
-            "unit": "seconds"
-          },
-          {
-            "name": "dispute-distribution",
-            "value": 0.009322856849999995,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -24499,6 +24450,55 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.011335726899999995,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olahfemi@gmail.com",
+            "name": "Femi Olah",
+            "username": "olahfemi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e730adf64685337b75ccd19c49704138e0f80de",
+          "message": "FRAME: remove broken manual pallet task resolution (#14416)\n\n# Description\n\nRemoves the undocumented, untested, and non-compiling attribute-less\nmanual task resolution fallback (`resolve_manual_tasks_impl` and\n`resolve_manual_task_enum`) from `#[frame_support::pallet]`, following\nthe confirmation to drop it in\nhttps://github.com/paritytech/polkadot-sdk/issues/6208#issuecomment-2437052307.\n\nExplicit macro-based tasks (`#[pallet::tasks_experimental]` and\n`#[pallet::task_enum]`) remain unchanged.\n\nCloses #6208\n\n## Integration\n\nNo breaking changes, migrations, or protocol/metadata changes. The\nremoved code path already failed to compile.\n\n## Review Notes\n\n- `substrate/frame/support/procedural/src/pallet/parse/mod.rs`:\n- Removed `Def::resolve_manual_tasks_impl`,\n`Def::resolve_manual_task_enum`, and `Def::resolve_tasks`, inlining the\n`task_enum.is_some() && tasks.is_none()` check in `Def::try_from`\nalongside the `genesis_config`/`genesis_build` check.\n- Kept `PalletAttr::Tasks` and `PalletAttr::RuntimeTask`\n(`#[pallet::task_enum]`) intact so explicit macro-based tasks and\n`task_invalid_gen*.rs` UI tests remain unchanged.\n- `substrate/frame/support/procedural/src/pallet/parse/tasks.rs`:\n- Changed `TasksDef::tasks_attr` from `Option<PalletTasksAttr>` to\n`PalletTasksAttr`, requiring `#[pallet::tasks_experimental]` in\n`TasksDef::parse` and parsing `tasks` unconditionally.\n  - Added `test_parse_tasks_def_missing_tasks_attr`.\n- `substrate/frame/support/procedural/src/pallet/expand/tasks.rs`:\n- Simplified `TaskEnumDef::generate` to use `tasks.tasks_attr.span()`\nand removed the dead `tasks_attr.is_some()` branch.\n- `substrate/frame/support/procedural/src/pallet/parse/tests/tasks.rs`:\n- Replaced the 5 manual-task tests with tests verifying that\nattribute-less `impl Task` and `enum` items are not intercepted into\n`def.tasks` or `def.task_enum`, and that `#[pallet::task_enum]` paired\nonly with an attribute-less `impl Task` returns `Missing\n#[pallet::tasks_experimental] impl`.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-30T08:45:54Z",
+          "tree_id": "3e6d653ce12e31dbaf409b4f1c0772d0974603af",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4e730adf64685337b75ccd19c49704138e0f80de"
+        },
+        "date": 1798626375779,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 23.800000000000004,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 227.09999999999997,
+            "unit": "KiB"
+          },
+          {
+            "name": "dispute-coordinator",
+            "value": 0.0025589274199999995,
+            "unit": "seconds"
+          },
+          {
+            "name": "dispute-distribution",
+            "value": 0.009626459979999983,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.011187541010000003,
             "unit": "seconds"
           }
         ]
