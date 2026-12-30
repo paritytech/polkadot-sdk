@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-use polkadot_primitives::{BlockNumber, CandidateHash};
+use polkadot_primitives::{BlockNumber, CandidateHash, SessionIndex};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Keeps `CandidateHash` in reference counted way.
@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// Each `remove` decreases the reference count for the corresponding `CandidateHash`.
 /// If the reference count reaches 0 - the value is removed.
 struct RefCountedCandidates {
-	candidates: HashMap<CandidateHash, usize>,
+	candidates: HashMap<CandidateHash, (usize, SessionIndex)>,
 }
 
 impl RefCountedCandidates {
@@ -33,8 +33,9 @@ impl RefCountedCandidates {
 	// If `CandidateHash` doesn't exist in the `HashMap` it is created and its reference
 	// count is set to 1.
 	// If `CandidateHash` already exists in the `HashMap` its reference count is increased.
-	pub fn insert(&mut self, candidate: CandidateHash) {
-		*self.candidates.entry(candidate).or_default() += 1;
+	pub fn insert(&mut self, candidate: CandidateHash, session: SessionIndex) {
+		let (count, _) = self.candidates.entry(candidate).or_insert((0, session));
+		*count += 1;
 	}
 
 	// If a `CandidateHash` with reference count equals to 1 is about to be removed - the
@@ -43,8 +44,8 @@ impl RefCountedCandidates {
 	// reference count is decreased and the candidate remains in the container.
 	pub fn remove(&mut self, candidate: &CandidateHash) {
 		match self.candidates.get_mut(candidate) {
-			Some(v) if *v > 1 => *v -= 1,
-			Some(v) => {
+			Some((v, _)) if *v > 1 => *v -= 1,
+			Some((v, _)) => {
 				assert!(*v == 1);
 				self.candidates.remove(candidate);
 			},
@@ -54,6 +55,10 @@ impl RefCountedCandidates {
 
 	pub fn contains(&self, candidate: &CandidateHash) -> bool {
 		self.candidates.contains_key(&candidate)
+	}
+
+	pub fn session(&self, candidate: &CandidateHash) -> Option<SessionIndex> {
+		self.candidates.get(candidate).map(|(_, session)| *session)
 	}
 }
 
@@ -69,11 +74,11 @@ mod ref_counted_candidates_tests {
 		let zero = CandidateHash(BlakeTwo256::hash(&vec![0]));
 		let one = CandidateHash(BlakeTwo256::hash(&vec![1]));
 		// add two separate candidates
-		container.insert(zero); // refcount == 1
-		container.insert(one);
+		container.insert(zero, 1); // refcount == 1
+		container.insert(one, 1);
 
 		// and increase the reference count for the first
-		container.insert(zero); // refcount == 2
+		container.insert(zero, 1); // refcount == 2
 
 		assert!(container.contains(&zero));
 		assert!(container.contains(&one));
@@ -118,6 +123,10 @@ impl ScrapedCandidates {
 		self.candidates.contains(candidate_hash)
 	}
 
+	pub fn session(&self, candidate_hash: &CandidateHash) -> Option<SessionIndex> {
+		self.candidates.session(candidate_hash)
+	}
+
 	// Removes all candidates up to a given height. The candidates at the block height are NOT
 	// removed.
 	pub fn remove_up_to_height(&mut self, height: &BlockNumber) {
@@ -129,14 +138,19 @@ impl ScrapedCandidates {
 		}
 	}
 
-	pub fn insert(&mut self, block_number: BlockNumber, candidate_hash: CandidateHash) {
+	pub fn insert(
+		&mut self,
+		block_number: BlockNumber,
+		candidate_hash: CandidateHash,
+		session: SessionIndex,
+	) {
 		if self
 			.candidates_by_block_number
 			.entry(block_number)
 			.or_default()
 			.insert(candidate_hash)
 		{
-			self.candidates.insert(candidate_hash);
+			self.candidates.insert(candidate_hash, session);
 		}
 	}
 
@@ -156,9 +170,9 @@ mod scraped_candidates_tests {
 	fn stale_candidates_are_removed() {
 		let mut candidates = ScrapedCandidates::new();
 		let target = CandidateHash(BlakeTwo256::hash(&vec![1, 2, 3]));
-		candidates.insert(1, target);
+		candidates.insert(1, target, 1);
 		// Repeated inserts at same height should be fine:
-		candidates.insert(1, target);
+		candidates.insert(1, target, 1);
 
 		assert!(candidates.contains(&target));
 

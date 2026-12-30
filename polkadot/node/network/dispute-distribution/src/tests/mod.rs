@@ -57,15 +57,16 @@ use polkadot_node_subsystem_test_helpers::{
 	subsystem_test_harness, TestSubsystemContextHandle,
 };
 use polkadot_primitives::{
-	ApprovalVotingParams, AuthorityDiscoveryId, Block, CandidateHash,
-	CandidateReceiptV2 as CandidateReceipt, Hash, NodeFeatures, SessionIndex, SessionInfo,
-	MAX_COALESCE_APPROVALS,
+	node_features::FeatureIndex, ApprovalVotingParams, AuthorityDiscoveryId, Block, CandidateHash,
+	CandidateReceiptV2 as CandidateReceipt, Hash, MutateDescriptorV2, NodeFeatures, SessionIndex,
+	SessionInfo, MAX_COALESCE_APPROVALS,
 };
+use polkadot_primitives_test_helpers::{dummy_candidate_descriptor_v3, dummy_candidate_receipt};
 
 use self::mock::{
-	make_candidate_receipt, make_dispute_message, ALICE_INDEX, FERDIE_DISCOVERY_KEY, FERDIE_INDEX,
-	MOCK_AUTHORITY_DISCOVERY, MOCK_NEXT_SESSION_INDEX, MOCK_NEXT_SESSION_INFO, MOCK_SESSION_INDEX,
-	MOCK_SESSION_INFO,
+	make_candidate_receipt, make_dispute_message, make_dispute_message_in_session, ALICE_INDEX,
+	FERDIE_DISCOVERY_KEY, FERDIE_INDEX, MOCK_AUTHORITY_DISCOVERY, MOCK_NEXT_SESSION_INDEX,
+	MOCK_NEXT_SESSION_INFO, MOCK_SESSION_INDEX, MOCK_SESSION_INFO,
 };
 use crate::{
 	receiver::BATCH_COLLECTING_INTERVAL,
@@ -200,19 +201,94 @@ fn received_request_triggers_import() {
 	let test = |mut handle: TestSubsystemContextHandle<DisputeDistributionMessage>,
 	            mut req_cfg: RequestResponseConfig| async move {
 		let req_tx = req_cfg.inbound_queue.as_mut().unwrap();
-		let _ = handle_subsystem_startup(&mut handle, None).await;
+		let old_head = handle_subsystem_startup(&mut handle, None).await;
 
 		let relay_parent = Hash::random();
 		let candidate = make_candidate_receipt(relay_parent);
 		let message = make_dispute_message(candidate.clone(), ALICE_INDEX, FERDIE_INDEX);
+		let peer = MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Alice);
+
+		// A session not matching the descriptor gets rejected without an import:
+		let mut wrong_session: DisputeRequest = message.clone().into();
+		wrong_session.0.session_index = MOCK_NEXT_SESSION_INDEX;
+		let rx_response = send_network_dispute_request(req_tx, peer, wrong_session).await;
+		let resp = rx_response.await.unwrap();
+		assert!(resp.result.is_err());
+		assert_eq!(resp.reputation_changes.len(), 1);
 
 		nested_network_dispute_request(
 			&mut handle,
 			req_tx,
-			MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Alice),
+			peer,
 			message.clone().into(),
 			ImportStatementsResult::ValidImport,
 			true,
+			move |_handle, _req_tx, _message| ready(()),
+		)
+		.await;
+
+		// v3 candidate scheduled one session after the one of its relay parent:
+		let make_v3_candidate = || {
+			let mut descriptor = dummy_candidate_descriptor_v3(Hash::random(), Hash::random());
+			descriptor.set_scheduling_session_offset(1);
+			CandidateReceipt { descriptor, commitments_hash: Hash::random() }
+		};
+
+		// Not checked until we see the v3 node feature:
+		let candidate = make_v3_candidate();
+		for (session, need_session_info) in
+			[(MOCK_SESSION_INDEX, false), (MOCK_NEXT_SESSION_INDEX, true)]
+		{
+			let message = make_dispute_message_in_session(
+				candidate.clone(),
+				session,
+				ALICE_INDEX,
+				FERDIE_INDEX,
+			);
+			nested_network_dispute_request(
+				&mut handle,
+				req_tx,
+				peer,
+				message.into(),
+				ImportStatementsResult::ValidImport,
+				need_session_info,
+				move |_handle, _req_tx, _message| ready(()),
+			)
+			.await;
+		}
+
+		activate_leaf(
+			&mut handle,
+			Hash::random(),
+			Some(old_head),
+			MOCK_SESSION_INDEX,
+			None,
+			NodeFeatures::repeat(true, FeatureIndex::CandidateReceiptV3 as usize + 1),
+			BTreeMap::new(),
+		)
+		.await;
+
+		// Now only the scheduling session is accepted:
+		let candidate = make_v3_candidate();
+		let message = make_dispute_message(candidate.clone(), ALICE_INDEX, FERDIE_INDEX);
+		let rx_response = send_network_dispute_request(req_tx, peer, message.into()).await;
+		let resp = rx_response.await.unwrap();
+		assert!(resp.result.is_err());
+		assert_eq!(resp.reputation_changes.len(), 1);
+
+		let message = make_dispute_message_in_session(
+			candidate,
+			MOCK_NEXT_SESSION_INDEX,
+			ALICE_INDEX,
+			FERDIE_INDEX,
+		);
+		nested_network_dispute_request(
+			&mut handle,
+			req_tx,
+			peer,
+			message.into(),
+			ImportStatementsResult::ValidImport,
+			false,
 			move |_handle, _req_tx, _message| ready(()),
 		)
 		.await;
@@ -341,6 +417,40 @@ fn batching_works() {
 				}
 			);
 		}
+
+		// Votes for the same candidate in another session don't end up in the same batch:
+		let candidate: CandidateReceipt = dummy_candidate_receipt(relay_parent).into();
+		let first = make_dispute_message(candidate.clone(), ALICE_INDEX, FERDIE_INDEX);
+		let batched = make_dispute_message(candidate.clone(), CHARLIE_INDEX, FERDIE_INDEX);
+		let other_session = make_dispute_message_in_session(
+			candidate,
+			MOCK_NEXT_SESSION_INDEX,
+			BOB_INDEX,
+			FERDIE_INDEX,
+		);
+		nested_network_dispute_request(
+			&mut handle,
+			req_tx,
+			MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Alice),
+			first.into(),
+			ImportStatementsResult::ValidImport,
+			false,
+			move |_handle, _req_tx, _message| ready(()),
+		)
+		.await;
+		let peer = MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Charlie);
+		let _rx_response = send_network_dispute_request(req_tx, peer, batched.into()).await;
+		// Imported right away, with only its own two votes:
+		nested_network_dispute_request(
+			&mut handle,
+			req_tx,
+			MOCK_AUTHORITY_DISCOVERY.get_peer_id_by_authority(Sr25519Keyring::Bob),
+			other_session.into(),
+			ImportStatementsResult::ValidImport,
+			true,
+			move |_handle, _req_tx, _message| ready(()),
+		)
+		.await;
 
 		gum::trace!(target: LOG_TARGET, "Concluding.");
 		conclude(&mut handle).await;
@@ -491,6 +601,7 @@ fn send_dispute_gets_cleaned_up() {
 			Some(old_head),
 			MOCK_SESSION_INDEX,
 			None,
+			NodeFeatures::EMPTY,
 			// No disputes any more:
 			BTreeMap::new(),
 		)
@@ -543,6 +654,7 @@ fn dispute_retries_and_works_across_session_boundaries() {
 			Some(old_head),
 			MOCK_SESSION_INDEX,
 			None,
+			NodeFeatures::EMPTY,
 			BTreeMap::from([((MOCK_SESSION_INDEX, candidate.hash()), DisputeStatus::Active)]),
 		)
 		.await;
@@ -558,6 +670,7 @@ fn dispute_retries_and_works_across_session_boundaries() {
 			Some(old_head2),
 			MOCK_NEXT_SESSION_INDEX,
 			Some(MOCK_NEXT_SESSION_INFO.clone()),
+			NodeFeatures::EMPTY,
 			BTreeMap::from([((MOCK_SESSION_INDEX, candidate.hash()), DisputeStatus::Active)]),
 		)
 		.await;
@@ -667,7 +780,7 @@ async fn nested_network_dispute_request<'a, F, O>(
 			}
 		) => {
 			let candidate_hash = candidate_receipt.hash();
-			assert_eq!(session, MOCK_SESSION_INDEX);
+			assert_eq!(session, message.0.session_index);
 			assert_eq!(candidate_hash, message.0.candidate_receipt.hash());
 			assert_eq!(statements.len(), 2);
 			pending_confirmation
@@ -737,6 +850,7 @@ async fn activate_leaf(
 	session_index: SessionIndex,
 	// New session if we expect the subsystem to request it.
 	new_session: Option<SessionInfo>,
+	node_features: NodeFeatures,
 	// Currently active disputes to send to the subsystem.
 	active_disputes: BTreeMap<(SessionIndex, CandidateHash), DisputeStatus>,
 ) {
@@ -765,7 +879,7 @@ async fn activate_leaf(
 			_,
 			RuntimeApiRequest::NodeFeatures(_, tx)
 		)) => {
-			tx.send(Ok(NodeFeatures::EMPTY)).unwrap();
+			tx.send(Ok(node_features)).unwrap();
 		}
 	);
 
@@ -862,6 +976,7 @@ async fn handle_subsystem_startup(
 		None,
 		MOCK_SESSION_INDEX,
 		Some(MOCK_SESSION_INFO.clone()),
+		NodeFeatures::EMPTY,
 		ongoing_dispute
 			.into_iter()
 			.map(|c| ((MOCK_SESSION_INDEX, c), DisputeStatus::Active))

@@ -124,6 +124,7 @@ pub fn make_candidate_receipt(relay_parent: Hash) -> CandidateReceipt {
 pub fn make_explicit_signed(
 	validator: Sr25519Keyring,
 	candidate_hash: CandidateHash,
+	session: SessionIndex,
 	valid: bool,
 ) -> SignedDisputeStatement {
 	let keystore: KeystorePtr = Arc::new(LocalKeystore::in_memory());
@@ -134,7 +135,7 @@ pub fn make_explicit_signed(
 		&keystore,
 		valid,
 		candidate_hash,
-		MOCK_SESSION_INDEX,
+		session,
 		validator.public().into(),
 	)
 	.expect("Keystore should be fine.")
@@ -146,17 +147,39 @@ pub fn make_dispute_message(
 	valid_validator: ValidatorIndex,
 	invalid_validator: ValidatorIndex,
 ) -> DisputeMessage {
+	make_dispute_message_in_session(
+		candidate,
+		MOCK_SESSION_INDEX,
+		valid_validator,
+		invalid_validator,
+	)
+}
+
+pub fn make_dispute_message_in_session(
+	candidate: CandidateReceipt,
+	session: SessionIndex,
+	valid_validator: ValidatorIndex,
+	invalid_validator: ValidatorIndex,
+) -> DisputeMessage {
 	let candidate_hash = candidate.hash();
 	let before_request = Instant::now();
-	let valid_vote =
-		make_explicit_signed(MOCK_VALIDATORS[valid_validator.0 as usize], candidate_hash, true);
+	let valid_vote = make_explicit_signed(
+		MOCK_VALIDATORS[valid_validator.0 as usize],
+		candidate_hash,
+		session,
+		true,
+	);
 	gum::trace!(
 		"Passed time for valid vote: {:#?}",
 		Instant::now().saturating_duration_since(before_request)
 	);
 	let before_request = Instant::now();
-	let invalid_vote =
-		make_explicit_signed(MOCK_VALIDATORS[invalid_validator.0 as usize], candidate_hash, false);
+	let invalid_vote = make_explicit_signed(
+		MOCK_VALIDATORS[invalid_validator.0 as usize],
+		candidate_hash,
+		session,
+		false,
+	);
 	gum::trace!(
 		"Passed time for invalid vote: {:#?}",
 		Instant::now().saturating_duration_since(before_request)

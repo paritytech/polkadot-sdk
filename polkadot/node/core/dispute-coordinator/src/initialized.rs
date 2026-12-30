@@ -1035,6 +1035,19 @@ impl Initialized {
 		}
 
 		let candidate_hash = candidate_receipt.hash();
+		if let Some(on_chain_session) =
+			self.scraper.candidate_session(&candidate_hash).filter(|s| *s != session)
+		{
+			gum::debug!(
+				target: LOG_TARGET,
+				?candidate_hash,
+				session,
+				on_chain_session,
+				"The candidate was seen on chain in a different session."
+			);
+			return Ok(ImportStatementsResult::InvalidImport);
+		}
+
 		let votes_in_db = overlay_db.load_candidate_votes(session, &candidate_hash)?;
 		let scheduling_parent = match &candidate_receipt {
 			MaybeCandidateReceipt::Provides(candidate_receipt) => candidate_receipt

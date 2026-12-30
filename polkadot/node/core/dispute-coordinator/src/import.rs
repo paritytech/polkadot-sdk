@@ -578,53 +578,40 @@ impl ImportResult {
 		} = self;
 
 		let (mut votes, _) = new_state.into_old_state();
+		let candidate_hash = votes.candidate_receipt.hash();
 
 		for (index, (candidate_hashes, sig)) in approval_votes.into_iter() {
-			debug_assert!(
-				{
-					let pub_key = &env
-						.session_info()
-						.validators
-						.get(index)
-						.expect("indices are validated by approval-voting subsystem; qed");
-					let session_index = env.scheduling_session();
-					candidate_hashes.contains(&votes.candidate_receipt.hash()) &&
-						DisputeStatement::Valid(
-							ValidDisputeStatementKind::ApprovalCheckingMultipleCandidates(
-								candidate_hashes.clone(),
-							),
-						)
-						.check_signature(
-							pub_key,
-							*candidate_hashes
-								.first()
-								.expect("Valid votes have at least one candidate; qed"),
-							session_index,
-							&sig,
-						)
-						.is_ok()
-				},
-				"Signature check for imported approval votes failed! This is a serious bug. Session: {:?}, candidate hash: {:?}, validator index: {:?}",
-				env.scheduling_session(),
-				votes.candidate_receipt.hash(),
-				index
-			);
-			if votes.valid.insert_vote(
-				index,
-				// There is a hidden dependency here between approval-voting and this subsystem.
-				// We should be able to start emitting
-				// ValidDisputeStatementKind::ApprovalCheckingMultipleCandidates only after:
-				// 1. Runtime have been upgraded to know about the new format.
-				// 2. All nodes have been upgraded to know about the new format.
-				// Once those two requirements have been met we should be able to increase
-				// max_approval_coalesce_count to values greater than 1.
-				if candidate_hashes.len() > 1 {
-					ValidDisputeStatementKind::ApprovalCheckingMultipleCandidates(candidate_hashes)
-				} else {
-					ValidDisputeStatementKind::ApprovalChecking
-				},
-				sig,
-			) {
+			// There is a hidden dependency here between approval-voting and this subsystem.
+			// We should be able to start emitting
+			// ValidDisputeStatementKind::ApprovalCheckingMultipleCandidates only after:
+			// 1. Runtime have been upgraded to know about the new format.
+			// 2. All nodes have been upgraded to know about the new format.
+			// Once those two requirements have been met we should be able to increase
+			// max_approval_coalesce_count to values greater than 1.
+			let kind = if candidate_hashes.len() > 1 {
+				ValidDisputeStatementKind::ApprovalCheckingMultipleCandidates(candidate_hashes)
+			} else {
+				ValidDisputeStatementKind::ApprovalChecking
+			};
+
+			// The votes are fetched by candidate hash only, ensure they are for this session.
+			let is_valid = env.validators().get(index).is_some_and(|pub_key| {
+				DisputeStatement::Valid(kind.clone())
+					.check_signature(pub_key, candidate_hash, env.scheduling_session(), &sig)
+					.is_ok()
+			});
+			if !is_valid {
+				gum::debug!(
+					target: LOG_TARGET,
+					?candidate_hash,
+					session = ?env.scheduling_session(),
+					validator_index = ?index,
+					"Signature check for approval vote failed, skipping it"
+				);
+				continue;
+			}
+
+			if votes.valid.insert_vote(index, kind, sig) {
 				imported_valid_votes += 1;
 				imported_approval_votes += 1;
 			}
