@@ -1,0 +1,35 @@
+error: trivial numeric cast: `u32` as `u32`
+  --> tests/pallet_ui/call_lint_warn_deny_forbid.rs:35:12
+   |
+35 |             let _ = 1u32 as u32;
+   |                     ^^^^^^^^^^^
+   |
+   = help: cast can be replaced by coercion; this might require a temporary variable
+   = note: `-D trivial-numeric-casts` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(trivial_numeric_casts)]`
+
+error: trivial numeric cast: `u32` as `u32`
+  --> tests/pallet_ui/call_lint_warn_deny_forbid.rs:41:12
+   |
+41 |             let _ = 2u32 as u32;
+   |                     ^^^^^^^^^^^
+   |
+   = help: cast can be replaced by coercion; this might require a temporary variable
+note: the lint level is defined here
+  --> tests/pallet_ui/call_lint_warn_deny_forbid.rs:39:10
+   |
+39 |         #[deny(trivial_numeric_casts)]
+   |                ^^^^^^^^^^^^^^^^^^^^^
+
+error: trivial numeric cast: `u32` as `u32`
+  --> tests/pallet_ui/call_lint_warn_deny_forbid.rs:62:12
+   |
+62 |             let _ = 3u32 as u32;
+   |                     ^^^^^^^^^^^
+   |
+   = help: cast can be replaced by coercion; this might require a temporary variable
+note: the lint level is defined here
+  --> tests/pallet_ui/call_lint_warn_deny_forbid.rs:59:11
+   |
+59 |     #[forbid(trivial_numeric_casts)]
+   |              ^^^^^^^^^^^^^^^^^^^^^

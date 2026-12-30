@@ -1,0 +1,14 @@
+title: Preserve lint attributes on `#[pallet::call]` items
+doc:
+- audience: Runtime Dev
+  description: |-
+    Propagates `allow`, `expect` (rewritten to `allow`), and `deprecated` (mapped to
+    `#[allow(deprecated)]`) attributes from `#[pallet::call]` `impl` blocks and dispatchable
+    functions to macro-generated items (`Call` enum variants, `new_call_variant_*` constructors,
+    `GetDispatchInfo`, `CheckIfFeeless`, `GetCallName`, `GetCallIndex`, `UnfilteredDispatchable`,
+    `Authorize`, and `#[cfg(doc)] mod dispatchables`). `warn`, `deny`, and `forbid` remain strictly
+    on the original `Pallet::<T>` `impl` and methods so they do not conflict with macro-generated
+    code.
+crates:
+- name: frame-support-procedural
+  bump: patch

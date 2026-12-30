@@ -51,6 +51,8 @@ pub struct CallDef {
 	pub attr_span: proc_macro2::Span,
 	/// Docs, specified on the impl Block.
 	pub docs: Vec<syn::Expr>,
+	/// Attributes annotated on the `impl` block.
+	pub attrs: Vec<syn::Attribute>,
 }
 
 /// The weight of a call or the weight of authorize.
@@ -534,6 +536,7 @@ impl CallDef {
 			methods,
 			where_clause: item_impl.generics.where_clause.clone(),
 			docs: get_doc_literals(&item_impl.attrs),
+			attrs: item_impl.attrs.clone(),
 		})
 	}
 }
