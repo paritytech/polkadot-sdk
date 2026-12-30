@@ -11,3 +11,5 @@ doc:
 crates:
 - name: pallet-revive
   bump: minor
+- name: asset-hub-westend-runtime
+  bump: patch
