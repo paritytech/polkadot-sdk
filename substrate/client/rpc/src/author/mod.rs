@@ -209,13 +209,7 @@ where
 			})
 			.collect::<Result<TxInvalidityReportMap<TxHash<P>>>>()?;
 
-		Ok(self
-			.pool
-			.report_invalid(None, hashes)
-			.await
-			.into_iter()
-			.map(|tx| tx.hash().clone())
-			.collect())
+		Ok(self.pool.report_invalid(None, hashes).await)
 	}
 
 	fn watch_extrinsic(&self, pending: PendingSubscriptionSink, xt: Bytes) {

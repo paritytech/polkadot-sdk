@@ -340,12 +340,12 @@ where
 		&self,
 		_at: Option<<Self::Block as BlockT>::Hash>,
 		invalid_tx_errors: TxInvalidityReportMap<TxHash<Self>>,
-	) -> Vec<Arc<Self::InPoolTransaction>> {
+	) -> Vec<TxHash<Self>> {
 		let hashes = invalid_tx_errors.keys().map(|h| *h).collect::<Vec<_>>();
 		let removed = self.pool.validated_pool().remove_invalid(&hashes);
 		self.metrics
 			.report(|metrics| metrics.validations_invalid.inc_by(removed.len() as u64));
-		removed
+		removed.into_iter().map(|tx| tx.hash).collect()
 	}
 
 	fn status(&self) -> PoolStatus {

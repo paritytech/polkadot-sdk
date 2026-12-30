@@ -48,6 +48,7 @@ pub use validated_pool::{
 
 pub(crate) use self::pool::CheckBannedBeforeVerify;
 pub(crate) use listener::EventHandler;
+pub(crate) use rotator::BanReason;
 
 #[cfg(doc)]
 pub(crate) use validated_pool::ValidatedPool;

@@ -141,7 +141,7 @@ impl TransactionPool for MiddlewarePool {
 		&self,
 		at: Option<<Self::Block as BlockT>::Hash>,
 		invalid_tx_errors: TxInvalidityReportMap<TxHash<Self>>,
-	) -> Vec<Arc<Self::InPoolTransaction>> {
+	) -> Vec<TxHash<Self>> {
 		self.inner_pool.report_invalid(at, invalid_tx_errors).await
 	}
 
