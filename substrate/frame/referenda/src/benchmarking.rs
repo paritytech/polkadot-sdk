@@ -78,6 +78,13 @@ fn nudge<T: Config<I>, I: 'static>(index: ReferendumIndex) {
 	assert_ok!(Referenda::<T, I>::nudge_referendum(RawOrigin::Root.into(), index));
 }
 
+/// Move to the next block, so that the next referendum sets its alarms in other blocks. Otherwise
+/// the alarms of all referenda would overflow the scheduler's agenda.
+fn advance_block<T: Config<I>, I: 'static>() {
+	let now = <T as Config<I>>::BlockNumberProvider::current_block_number();
+	set_block_number::<T, I>(now + One::one());
+}
+
 fn fill_queue<T: Config<I>, I: 'static>(
 	origin: T::RuntimeOrigin,
 	index: ReferendumIndex,
@@ -90,6 +97,7 @@ fn fill_queue<T: Config<I>, I: 'static>(
 		let index = create_referendum::<T, I>(origin.clone());
 		place_deposit::<T, I>(index);
 		others.push(index);
+		advance_block::<T, I>();
 	}
 
 	// We will also need enough referenda which are queued and passing, we want `MaxQueued - 1`
@@ -99,10 +107,11 @@ fn fill_queue<T: Config<I>, I: 'static>(
 		place_deposit::<T, I>(index);
 		make_passing_after::<T, I>(index, Perbill::from_percent(pass_after));
 		others.push(index);
+		advance_block::<T, I>();
 	}
 
-	// Skip to when they can start being decided.
-	skip_prepare_period::<T, I>(index);
+	// Skip to when all of them can start being decided.
+	skip_prepare_period::<T, I>(*others.last().unwrap_or(&index));
 
 	// Manually nudge the other referenda first to ensure that they begin.
 	others.iter().for_each(|&i| nudge::<T, I>(i));

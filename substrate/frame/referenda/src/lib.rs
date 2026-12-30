@@ -865,7 +865,11 @@ impl<T: Config<I>, I: 'static> Polling<T::Tally> for Pallet<T, I> {
 			alarm: None,
 		};
 
-		Self::ensure_alarm_at(&mut status, index, sp_runtime::traits::Bounded::max_value());
+		// Give every poll an alarm in a block of its own. Sharing one block would overflow the
+		// scheduler's agenda and leave the later polls without an alarm.
+		let max: BlockNumberFor<T, I> = sp_runtime::traits::Bounded::max_value();
+		let offset = T::AlarmInterval::get().max(One::one()).saturating_mul(index.into());
+		Self::ensure_alarm_at(&mut status, index, max.saturating_sub(offset));
 		ReferendumInfoFor::<T, I>::insert(index, ReferendumInfo::Ongoing(status));
 		Ok(index)
 	}

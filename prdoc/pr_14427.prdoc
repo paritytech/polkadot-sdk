@@ -1,0 +1,18 @@
+title: 'asset-hub-westend: benchmark with the production agenda limit'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Asset Hub Westend now benchmarks with the production `MaxScheduledPerBlock` of 50 instead of
+    8192. The larger limit inflated the proof size of referenda and voting calls above the limit
+    of an extrinsic, so the transaction pool rejected them.
+
+    The benchmark setup of `pallet-referenda` and `pallet-conviction-voting` no longer needs the
+    larger limit, and `vote_existing` and `remove_vote` now measure moving the alarm of the
+    referendum. `delegate` and `undelegate` are measured with at most 50 polls. Runtimes should regenerate the weights of `pallet_conviction_voting`.
+crates:
+- name: asset-hub-westend-runtime
+  bump: patch
+- name: pallet-referenda
+  bump: patch
+- name: pallet-conviction-voting
+  bump: patch
