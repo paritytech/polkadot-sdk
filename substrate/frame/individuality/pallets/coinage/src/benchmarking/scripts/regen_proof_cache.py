@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 # Copyright (C) Parity Technologies (UK) Ltd.
-# This file is part of Individuality.
+# This file is part of Substrate.
 # SPDX-License-Identifier: Apache-2.0
 
 # Licensed under the Apache License, Version 2.0 (the "License");
