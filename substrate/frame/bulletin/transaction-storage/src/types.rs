@@ -289,8 +289,8 @@ pub struct AuthorizerBudget<BlockNumber> {
 	/// Additionally, authorizations granted by this authorizer have their expiration
 	/// clamped to `t` — a grant cannot outlive the authorizer that issued it.
 	pub valid_until: Option<BlockNumber>,
-	/// When `true`, this authorizer's `authorize_account` / `refresh_account_authorization`
-	/// dispatches are fee-exempt.
+	/// When `true`, this authorizer's `authorize_account` / `authorize_account_until` /
+	/// `refresh_account_authorization` dispatches are fee-exempt.
 	pub feeless: bool,
 }
 
@@ -360,7 +360,8 @@ pub(crate) type AuthorizerBudgetFor<T> = AuthorizerBudget<BlockNumberFor<T>>;
 ///
 /// `None` (as the full [`EnsureOrigin::Success`]) means the dispatcher is a
 /// non-account authorizer (Root / XCM / signed-by list) — no budget to charge
-/// and no clamping.
+/// and no clamping. Such a dispatcher can pass any block after the current one as
+/// `expiration` to the `_until` calls.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthorizationOrigin<AccountId, BlockNumber> {
 	pub authorizer: AccountId,

@@ -1,0 +1,20 @@
+title: 'pallet-bulletin-transaction-storage: authorize calls with a chosen expiration'
+doc:
+- audience: Runtime User
+  description: |-
+    Adds `authorize_account_until` and `authorize_preimage_until`. They work as `authorize_account`
+    and `authorize_preimage`, but the caller gives the block at which the authorization expires
+    instead of getting `AuthorizationPeriod` blocks from now. The expiration must be later than the
+    current block, otherwise the call fails with `InvalidExpiration`. The maximum block number gives
+    an authorization that does not expire. An `AllowedAuthorizers` signer is limited to
+    `AuthorizationPeriod` blocks from now and to its `valid_until`, so it can only choose an
+    earlier expiration than the default.
+
+    `refresh_account_authorization` and `refresh_preimage_authorization` no longer move an
+    expiration to an earlier block: a stored expiration later than `AuthorizationPeriod` blocks
+    from now is kept.
+
+    `authorize_account` and `authorize_preimage` are unchanged, including their encoding.
+crates:
+- name: pallet-bulletin-transaction-storage
+  bump: major

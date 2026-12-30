@@ -137,7 +137,9 @@ pub mod pallet {
 		/// Maximum data set in a single transaction in bytes.
 		#[pallet::constant]
 		type MaxTransactionSize: Get<u32>;
-		/// Authorizations expire after this many blocks.
+		/// Authorizations expire after this many blocks, unless the authorizing call gives an
+		/// expiration. An `AllowedAuthorizers` signer cannot give an expiration later than
+		/// this many blocks from now.
 		#[pallet::constant]
 		type AuthorizationPeriod: Get<BlockNumberFor<Self>>;
 		/// The origin that manages the authorizer list.
@@ -147,7 +149,8 @@ pub mod pallet {
 		/// [`AllowedAuthorizers`] entry — carrying the budget owner and the
 		/// authorizer's `valid_until` (used to clamp the granted authorization's
 		/// expiry, so a grant cannot outlive its grantor). `None` for Root / XCM /
-		/// other non-account authorizers, which have no budget and no clamping.
+		/// other non-account authorizers, which have no budget and no clamping, and can
+		/// pass any block after the current one as `expiration` to the `_until` calls.
 		type Authorizer: EnsureOrigin<
 			Self::RuntimeOrigin,
 			Success = Option<AuthorizationOrigin<Self::AccountId, BlockNumberFor<Self>>>,
@@ -237,10 +240,13 @@ pub mod pallet {
 		/// `valid_until` supplied to `add_authorizer` is in the past (`<= now`, would
 		/// expire immediately). Pass `None` for no expiration.
 		InvalidValidUntil,
-		/// `authorize_account` / `authorize_preimage` called by a signer whose
-		/// `AllowedAuthorizers` budget cannot cover the requested
+		/// `authorize_account` / `authorize_preimage` or their `_until` variants called by a
+		/// signer whose `AllowedAuthorizers` budget cannot cover the requested
 		/// `transactions` / `bytes` (or `max_size`).
 		InsufficientAuthorizerBudget,
+		/// `expiration` supplied to `authorize_account_until` or `authorize_preimage_until`
+		/// is not later than the current block. Pass a later block number.
+		InvalidExpiration,
 	}
 
 	const STORAGE_VERSION: StorageVersion = StorageVersion::new(5);
@@ -484,6 +490,7 @@ pub mod pallet {
 				AuthorizationScope::Account(who.clone()),
 				transactions,
 				bytes,
+				None,
 				maybe_authorizer,
 			)?;
 			Self::deposit_event(Event::AccountAuthorized { who, transactions, bytes });
@@ -522,6 +529,109 @@ pub mod pallet {
 				AuthorizationScope::Preimage(content_hash),
 				1,
 				max_size,
+				None,
+				maybe_authorizer,
+			)?;
+			Self::deposit_event(Event::PreimageAuthorized { content_hash, max_size });
+			Ok(())
+		}
+
+		/// Authorize an account like [`authorize_account`](Self::authorize_account), with an
+		/// expiration block chosen by the caller instead of `now + AuthorizationPeriod`.
+		///
+		/// `expiration` must be later than the current block. An origin that is not an
+		/// `AllowedAuthorizers` signer can pass the maximum block number for an authorization
+		/// that does not expire. The consumed counters reset only after an authorization
+		/// expires, so an authorization that does not expire keeps them.
+		///
+		/// For an `AllowedAuthorizers` signer, `expiration` is limited to
+		/// `now + AuthorizationPeriod` and to that authorizer's `valid_until`.
+		///
+		/// If the account already has an unexpired authorization, `bytes` and `transactions`
+		/// are added to its allowances as in `authorize_account`, and its expiration becomes
+		/// the later of the stored one and the limited `expiration`.
+		///
+		/// Parameters:
+		///
+		/// - `who`: The account to be credited with an authorization to store data.
+		/// - `transactions`: The number of boost-tier transactions that `who` may submit.
+		/// - `bytes`: The number of bytes that `who` may submit.
+		/// - `expiration`: The requested expiration block, subject to the limits above.
+		///
+		/// The origin for this call must be the pallet's `Authorizer`. Emits
+		/// [`AccountAuthorized`](Event::AccountAuthorized) when successful.
+		#[pallet::call_index(18)]
+		#[pallet::weight(T::WeightInfo::authorize_account())]
+		#[pallet::feeless_if(
+			|origin: &OriginFor<T>,
+			 _who: &T::AccountId,
+			 _transactions: &u32,
+			 _bytes: &u64,
+			 _expiration: &BlockNumberFor<T>|
+			 -> bool { Pallet::<T>::is_feeless_authorizer(origin) }
+		)]
+		pub fn authorize_account_until(
+			origin: OriginFor<T>,
+			who: T::AccountId,
+			transactions: u32,
+			bytes: u64,
+			expiration: BlockNumberFor<T>,
+		) -> DispatchResult {
+			let maybe_authorizer = T::Authorizer::ensure_origin(origin)?;
+			ensure!(bytes > 0, Error::<T>::BadDataSize);
+			ensure!(expiration > Self::now(), Error::<T>::InvalidExpiration);
+			Self::authorize(
+				AuthorizationScope::Account(who.clone()),
+				transactions,
+				bytes,
+				Some(expiration),
+				maybe_authorizer,
+			)?;
+			Self::deposit_event(Event::AccountAuthorized { who, transactions, bytes });
+			Ok(())
+		}
+
+		/// Authorize a preimage like [`authorize_preimage`](Self::authorize_preimage), with an
+		/// expiration block chosen by the caller instead of `now + AuthorizationPeriod`.
+		///
+		/// `expiration` must be later than the current block. An origin that is not an
+		/// `AllowedAuthorizers` signer can pass the maximum block number for an authorization
+		/// that does not expire. The consumed counters reset only after an authorization
+		/// expires, so an authorization that does not expire keeps them.
+		///
+		/// For an `AllowedAuthorizers` signer, `expiration` is limited to
+		/// `now + AuthorizationPeriod` and to that authorizer's `valid_until`.
+		///
+		/// If an unexpired authorization already exists for the hash, the maximum size is set
+		/// to `max_size` as in `authorize_preimage`, and its expiration becomes the later of
+		/// the stored one and the limited `expiration`.
+		///
+		/// Parameters:
+		///
+		/// - `content_hash`: The hash of the data to be submitted, as in
+		///   [`authorize_preimage`](Self::authorize_preimage).
+		/// - `max_size`: The maximum size, in bytes, of the preimage.
+		/// - `expiration`: The requested expiration block, subject to the limits above.
+		///
+		/// The origin for this call must be the pallet's `Authorizer`. Emits
+		/// [`PreimageAuthorized`](Event::PreimageAuthorized) when successful.
+		#[pallet::call_index(19)]
+		#[pallet::weight(T::WeightInfo::authorize_preimage())]
+		pub fn authorize_preimage_until(
+			origin: OriginFor<T>,
+			content_hash: ContentHash,
+			max_size: u64,
+			expiration: BlockNumberFor<T>,
+		) -> DispatchResult {
+			let maybe_authorizer = T::Authorizer::ensure_origin(origin)?;
+			ensure!(max_size > 0, Error::<T>::BadDataSize);
+			ensure!(expiration > Self::now(), Error::<T>::InvalidExpiration);
+			// Preimage scope is single-use, so the per-grant tx budget is `1`.
+			Self::authorize(
+				AuthorizationScope::Preimage(content_hash),
+				1,
+				max_size,
+				Some(expiration),
 				maybe_authorizer,
 			)?;
 			Self::deposit_event(Event::PreimageAuthorized { content_hash, max_size });
@@ -574,6 +684,9 @@ pub mod pallet {
 		/// `transactions_allowance`) are left untouched. To extend the caps, call
 		/// `authorize_account` instead (additive on the unexpired path).
 		///
+		/// The expiration becomes `now + AuthorizationPeriod`, limited to the `valid_until` of
+		/// an `AllowedAuthorizers` signer. A stored expiration later than that is kept.
+		///
 		/// If the account does not have an authorization, the call will fail.
 		///
 		/// Parameters:
@@ -606,6 +719,9 @@ pub mod pallet {
 		/// `transactions`) and the granted caps (`bytes_allowance`,
 		/// `transactions_allowance`) are left untouched. To raise the cap, call
 		/// `authorize_preimage` instead.
+		///
+		/// The expiration becomes `now + AuthorizationPeriod`, limited to the `valid_until` of
+		/// an `AllowedAuthorizers` signer. A stored expiration later than that is kept.
 		///
 		/// If the preimage does not have an authorization, the call will fail.
 		///
@@ -650,8 +766,9 @@ pub mod pallet {
 		}
 
 		/// Add an account to the set of allowed authorizers. Allowed authorizers can call
-		/// [`authorize_account`](Self::authorize_account) and
-		/// [`authorize_preimage`](Self::authorize_preimage) to grant storage access.
+		/// [`authorize_account`](Self::authorize_account),
+		/// [`authorize_preimage`](Self::authorize_preimage) and their `_until` variants to grant
+		/// storage access.
 		///
 		/// If the account is already an allowed authorizer, its `budget` is **overwritten**
 		/// with the new values.
@@ -684,8 +801,8 @@ pub mod pallet {
 		}
 
 		/// Remove an account from the set of allowed authorizers. The removed account will no
-		/// longer be able to call [`authorize_account`](Self::authorize_account) or
-		/// [`authorize_preimage`](Self::authorize_preimage).
+		/// longer be able to call [`authorize_account`](Self::authorize_account),
+		/// [`authorize_preimage`](Self::authorize_preimage) or their `_until` variants.
 		///
 		/// If the account is not currently an allowed authorizer, this is a no-op.
 		///
@@ -1179,9 +1296,9 @@ pub mod pallet {
 		///   becomes obsolete; they do not spend the new window's quota.
 		/// - **Unexpired Account**: caps are additive — `claim_long_term_storage` (and similar
 		///   flows on caller chains) calls this once per claim and expects each to extend the caps.
-		///   Consumed counters (`bytes`, `bytes_permanent`, `transactions`) are preserved. Expiry
-		///   is left untouched until the authorization expires, at which point the next call
-		///   (above) restarts the window.
+		///   Consumed counters (`bytes`, `bytes_permanent`, `transactions`) are preserved. With
+		///   `expiration` `None`, expiry is left untouched until the authorization expires, at
+		///   which point the next call (above) restarts the window.
 		/// - **Unexpired Preimage**: caps are replaced (preimage grants are point-in-time);
 		///   consumed counters preserved.
 		/// - **Missing**: create a fresh entry with all counters at `0`.
@@ -1192,14 +1309,24 @@ pub mod pallet {
 		/// expiration is clamped to `ctx.valid_until` if set — a grant cannot outlive
 		/// the authorizer that issued it. When `auth` is `None` (Root / XCM / other
 		/// non-account authorizers) no budget is consumed and no clamping is applied.
+		///
+		/// `expiration` is `None` for the default `now + AuthorizationPeriod`. `Some(block)`
+		/// is the caller's choice, validated by the dispatchable. For an
+		/// [`AllowedAuthorizers`] entry it is limited to the default as well as to
+		/// `valid_until`, so only Root / XCM / other non-account authorizers can grant past
+		/// `now + AuthorizationPeriod`. The limited value also replaces the expiration of an
+		/// unexpired authorization when it is later than the stored one.
 		fn authorize(
 			scope: AuthorizationScopeFor<T>,
 			transactions_allowance: u32,
 			bytes_allowance: u64,
+			expiration: Option<BlockNumberFor<T>>,
 			auth: Option<AuthorizationOriginFor<T>>,
 		) -> DispatchResult {
 			let now = Self::now();
-			let mut expiration = now.saturating_add(T::AuthorizationPeriod::get());
+			let default_expiration = now.saturating_add(T::AuthorizationPeriod::get());
+			let chosen_expiration = expiration.is_some();
+			let mut expiration = expiration.unwrap_or(default_expiration);
 
 			if let Some(ctx) = auth {
 				Self::consume_authorizer_budget(
@@ -1207,6 +1334,10 @@ pub mod pallet {
 					transactions_allowance,
 					bytes_allowance,
 				)?;
+				// An `AllowedAuthorizers` entry cannot set an expiration later than
+				// `now + AuthorizationPeriod`, also when it chooses the expiration. A later
+				// stored expiration is kept.
+				expiration = expiration.min(default_expiration);
 				if let Some(vu) = ctx.valid_until {
 					expiration = expiration.min(vu);
 				}
@@ -1230,8 +1361,9 @@ pub mod pallet {
 							// Account grants are additive within an unexpired window:
 							// `claim_long_term_storage` (and similar flows on caller chains)
 							// calls this once per claim and expects each to extend the caps.
-							// Expiry is left untouched until the authorization expires, at
-							// which point the next call (above) creates a fresh entry.
+							// Without a chosen expiration, expiry is left untouched until the
+							// authorization expires, at which point the next call (above)
+							// creates a fresh entry.
 							AuthorizationScope::Account(_) => {
 								authorization.extent.bytes_allowance = authorization
 									.extent
@@ -1247,6 +1379,9 @@ pub mod pallet {
 								authorization.extent.transactions_allowance =
 									transactions_allowance;
 							},
+						}
+						if chosen_expiration {
+							authorization.expiration = authorization.expiration.max(expiration);
 						}
 					}
 				} else {
@@ -1266,13 +1401,14 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Refresh an existing authorization by extending its expiration. Consumed counters
+		/// Refresh an existing authorization by extending its expiration to
+		/// `now + AuthorizationPeriod`. A later stored expiration is kept. Consumed counters
 		/// (`bytes`, `bytes_permanent`, `transactions`) are left untouched — refresh does not
 		/// grant additional capacity. To extend the caps, call `authorize_account` (additive
 		/// on the unexpired path); to start a fresh quota window, let the authorization
 		/// expire and re-authorize.
 		///
-		/// Same `valid_until` clamp as [`authorize`]: a grant cannot outlive its grantor.
+		/// Same `valid_until` clamp as [`authorize`] on the new expiration.
 		fn refresh_authorization(
 			scope: AuthorizationScopeFor<T>,
 			auth: Option<AuthorizationOriginFor<T>>,
@@ -1284,7 +1420,7 @@ pub mod pallet {
 
 			Authorizations::<T>::mutate(&scope, |maybe_authorization| {
 				if let Some(authorization) = maybe_authorization {
-					authorization.expiration = expiration;
+					authorization.expiration = authorization.expiration.max(expiration);
 					Ok(())
 				} else {
 					// No previous authorization to refresh.
@@ -1675,6 +1811,8 @@ pub mod pallet {
 				},
 				Call::<T>::authorize_account { .. } |
 				Call::<T>::authorize_preimage { .. } |
+				Call::<T>::authorize_account_until { .. } |
+				Call::<T>::authorize_preimage_until { .. } |
 				Call::<T>::refresh_account_authorization { .. } |
 				Call::<T>::refresh_preimage_authorization { .. } => {
 					// Verify that the signer satisfies the Authorizer origin. Budget
@@ -1807,8 +1945,8 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Backs `#[pallet::feeless_if]` on `authorize_account` and
-		/// `refresh_account_authorization`. Goes through `T::Authorizer::ensure_origin`
+		/// Backs `#[pallet::feeless_if]` on `authorize_account`, `authorize_account_until`
+		/// and `refresh_account_authorization`. Goes through `T::Authorizer::ensure_origin`
 		/// so Root / XCM (`Ok(None)`) are not feeless via this flag.
 		///
 		/// Also requires the authorizer's budget to be active (not exhausted or
