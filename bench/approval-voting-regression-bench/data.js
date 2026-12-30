@@ -1,107 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798572858347,
+  "lastUpdate": 1798626286442,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "approval-voting-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "tsvetomir@parity.io",
-            "name": "Tsvetomir Dimitrov",
-            "username": "tdimitrov"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "44b3a384d3ac58acd5e4dac23a661532ba380ad7",
-          "message": "collator-protocol revamp:  Send RC PeerId with ApprovedPeer UMP signal (#12388)\n\nCurrently the collator sends its parachain PeerId within the\nApprovedPeer UMP signal, which is wrong because this peer id is not\nknown on the relay chain.\nAs a result on CandidateIncluded event the score is bumped for the wrong\nPeerId and the collator remains with zero reputation no matter its\nhonest work.\n\n---------\n\nCo-authored-by: cmd[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-07-07T05:14:13Z",
-          "tree_id": "b8732b26a1fa548bcd646e36b63d601e7c0cd2e1",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/44b3a384d3ac58acd5e4dac23a661532ba380ad7"
-        },
-        "date": 1783407437539,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Sent to peers",
-            "value": 63558.15,
-            "unit": "KiB"
-          },
-          {
-            "name": "Received from peers",
-            "value": 52940,
-            "unit": "KiB"
-          },
-          {
-            "name": "approval-distribution",
-            "value": 0.000022401479999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-gather-signatures",
-            "value": 0.005163776220000001,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 4.358133818762768,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting/test-environment",
-            "value": 0.000022274910000000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting",
-            "value": 0.000022274910000000003,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-1",
-            "value": 2.7565476482600006,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel",
-            "value": 14.435723548499965,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
-            "value": 0.8149004350099602,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-3",
-            "value": 2.7960799833400007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-0",
-            "value": 2.791836946450001,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-2",
-            "value": 2.8132645913800007,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-distribution/test-environment",
-            "value": 0.000022401479999999997,
-            "unit": "seconds"
-          },
-          {
-            "name": "approval-voting-parallel/approval-voting-parallel-db",
-            "value": 2.4579301678400003,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -49499,6 +49400,105 @@ window.BENCHMARK_DATA = {
           {
             "name": "approval-voting",
             "value": 0.0000215642,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olahfemi@gmail.com",
+            "name": "Femi Olah",
+            "username": "olahfemi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e730adf64685337b75ccd19c49704138e0f80de",
+          "message": "FRAME: remove broken manual pallet task resolution (#14416)\n\n# Description\n\nRemoves the undocumented, untested, and non-compiling attribute-less\nmanual task resolution fallback (`resolve_manual_tasks_impl` and\n`resolve_manual_task_enum`) from `#[frame_support::pallet]`, following\nthe confirmation to drop it in\nhttps://github.com/paritytech/polkadot-sdk/issues/6208#issuecomment-2437052307.\n\nExplicit macro-based tasks (`#[pallet::tasks_experimental]` and\n`#[pallet::task_enum]`) remain unchanged.\n\nCloses #6208\n\n## Integration\n\nNo breaking changes, migrations, or protocol/metadata changes. The\nremoved code path already failed to compile.\n\n## Review Notes\n\n- `substrate/frame/support/procedural/src/pallet/parse/mod.rs`:\n- Removed `Def::resolve_manual_tasks_impl`,\n`Def::resolve_manual_task_enum`, and `Def::resolve_tasks`, inlining the\n`task_enum.is_some() && tasks.is_none()` check in `Def::try_from`\nalongside the `genesis_config`/`genesis_build` check.\n- Kept `PalletAttr::Tasks` and `PalletAttr::RuntimeTask`\n(`#[pallet::task_enum]`) intact so explicit macro-based tasks and\n`task_invalid_gen*.rs` UI tests remain unchanged.\n- `substrate/frame/support/procedural/src/pallet/parse/tasks.rs`:\n- Changed `TasksDef::tasks_attr` from `Option<PalletTasksAttr>` to\n`PalletTasksAttr`, requiring `#[pallet::tasks_experimental]` in\n`TasksDef::parse` and parsing `tasks` unconditionally.\n  - Added `test_parse_tasks_def_missing_tasks_attr`.\n- `substrate/frame/support/procedural/src/pallet/expand/tasks.rs`:\n- Simplified `TaskEnumDef::generate` to use `tasks.tasks_attr.span()`\nand removed the dead `tasks_attr.is_some()` branch.\n- `substrate/frame/support/procedural/src/pallet/parse/tests/tasks.rs`:\n- Replaced the 5 manual-task tests with tests verifying that\nattribute-less `impl Task` and `enum` items are not intercepted into\n`def.tasks` or `def.task_enum`, and that `#[pallet::task_enum]` paired\nonly with an attribute-less `impl Task` returns `Missing\n#[pallet::tasks_experimental] impl`.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-30T08:45:54Z",
+          "tree_id": "3e6d653ce12e31dbaf409b4f1c0772d0974603af",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4e730adf64685337b75ccd19c49704138e0f80de"
+        },
+        "date": 1798626241371,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 52939.09999999999,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 63569.490000000005,
+            "unit": "KiB"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-gather-signatures",
+            "value": 0.005390111950000005,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-0",
+            "value": 2.726812818199998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-1",
+            "value": 2.675104920579999,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-subsystem",
+            "value": 0.8061083403799965,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 4.476490776362877,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting",
+            "value": 0.000021737129999999998,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-3",
+            "value": 2.702875455969996,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel",
+            "value": 13.965515056169988,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-2",
+            "value": 2.738365765130001,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting-parallel/approval-voting-parallel-db",
+            "value": 2.3108576439599977,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution",
+            "value": 0.00002289602,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-distribution/test-environment",
+            "value": 0.00002289602,
+            "unit": "seconds"
+          },
+          {
+            "name": "approval-voting/test-environment",
+            "value": 0.000021737129999999998,
             "unit": "seconds"
           }
         ]
