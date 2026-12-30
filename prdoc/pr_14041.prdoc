@@ -1,0 +1,32 @@
+title: 'pallet-assets: credit existing units on fungibles transfers'
+
+doc:
+- audience: Runtime Dev
+  description: |-
+    `<pallet_assets::Pallet as fungibles::Mutate<AccountId>>::transfer` credited the
+    destination through `Unbalanced::increase_balance`, whose internal `can_increase` check
+    required `total_issuance + credited_amount` to fit in `T::Balance`. A transfer moves units
+    the supply already counts, so it failed with `ArithmeticError::Overflow` whenever the
+    remaining mint headroom was smaller than the credited amount (including swept dust), even
+    though neither the sender nor the receiver limit was touched. The signed `Assets::transfer`
+    extrinsic is unaffected because it takes the `do_transfer` route, which credits with
+    `can_increase(.., false)`.
+
+    The trait implementation now overrides `transfer` with the trait's own withdrawal,
+    preservation and no-op semantics, and credits the resolved amount, including any swept dust,
+    through a new `credit_existing` helper that validates the destination without requiring mint
+    headroom. Account overflow, minimum-balance, account-creation and asset-status checks are
+    unchanged, and minting an asset beyond its issuance limit is still rejected.
+
+    The debit, the credit and the completion hooks now run in one storage layer. The credit
+    validates the destination again after the source has been debited, and its failure previously
+    left the debit in place; a refused credit now rolls back the stored changes of the move.
+- audience: Runtime User
+  description: |-
+    A transfer of an asset whose remaining issuance headroom is smaller than the transferred
+    amount (including swept dust) now succeeds through the fungibles trait, emitting the same
+    `Transferred` event and `transferred` callback exactly once. Minting beyond the balance
+    limit is still rejected.
+crates:
+- name: pallet-assets
+  bump: minor

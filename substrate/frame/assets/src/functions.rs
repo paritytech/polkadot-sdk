@@ -497,11 +497,40 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			&mut AssetDetails<T::Balance, T::AccountId, DepositBalanceOf<T, I>>,
 		) -> DispatchResult,
 	) -> DispatchResult {
+		Self::increase_balance_with(id, beneficiary, amount, true, check)
+	}
+
+	/// Moves existing assets to `beneficiary` by increasing its balance by `amount`.
+	///
+	/// LOW-LEVEL: Must only be used for units the supply already accounts for, such as the credit
+	/// side of a transfer. Does not alter the supply of asset or emit an event.
+	///
+	/// The destination is validated as for a mint, except that `supply + amount` is not checked
+	/// for overflow because the transfer does not increase total issuance.
+	pub(super) fn credit_existing(
+		id: T::AssetId,
+		beneficiary: &T::AccountId,
+		amount: T::Balance,
+	) -> DispatchResult {
+		Self::increase_balance_with(id, beneficiary, amount, false, |_| Ok(()))
+	}
+
+	/// When `increase_supply` is `true`, requires `supply + amount` not to overflow `T::Balance`.
+	/// Passing `false` is only valid when crediting units already counted in `supply`.
+	fn increase_balance_with(
+		id: T::AssetId,
+		beneficiary: &T::AccountId,
+		amount: T::Balance,
+		increase_supply: bool,
+		check: impl FnOnce(
+			&mut AssetDetails<T::Balance, T::AccountId, DepositBalanceOf<T, I>>,
+		) -> DispatchResult,
+	) -> DispatchResult {
 		if amount.is_zero() {
 			return Ok(());
 		}
 
-		Self::can_increase(id.clone(), beneficiary, amount, true).into_result()?;
+		Self::can_increase(id.clone(), beneficiary, amount, increase_supply).into_result()?;
 		Asset::<T, I>::try_mutate(&id, |maybe_details| -> DispatchResult {
 			let details = maybe_details.as_mut().ok_or(Error::<T, I>::Unknown)?;
 			ensure!(details.status == AssetStatus::Live, Error::<T, I>::AssetNotLive);
