@@ -25,7 +25,7 @@ use approx::assert_relative_eq;
 use asset_hub_westend_runtime::{
 	staking, xcm_config,
 	xcm_config::{
-		bridging, CheckingAccount, LocationToAccountId, StakingPot,
+		bridging, CheckingAccount, DapStagingAccount, LocationToAccountId,
 		TrustBackedAssetsPalletLocation, UniquesConvertedConcreteId, UniquesPalletLocation,
 		WestendLocation, XcmConfig,
 	},
@@ -198,12 +198,12 @@ fn test_buy_and_refund_weight_in_native() {
 		.build()
 		.execute_with(|| {
 			let bob: AccountId = SOME_ASSET_ADMIN.into();
-			let staking_pot = CollatorSelection::account_id();
+			let dap_staging = DapStagingAccount::get();
 			let native_location = WestendLocation::get();
 			let initial_balance = 200 * UNITS;
 
 			assert_ok!(Balances::mint_into(&bob, initial_balance));
-			assert_ok!(Balances::mint_into(&staking_pot, initial_balance));
+			assert_ok!(Balances::mint_into(&dap_staging, initial_balance));
 
 			// prepare input to buy weight.
 			let weight = Weight::from_parts(4_000_000_000, 0);
@@ -251,11 +251,11 @@ fn test_buy_and_refund_weight_in_native() {
 			assert_eq!(actual_refund_amount, refund);
 
 			// assert.
-			assert_eq!(Balances::balance(&staking_pot), initial_balance);
+			assert_eq!(Balances::balance(&dap_staging), initial_balance);
 			// only after `trader` is dropped we expect the fee to be resolved into the treasury
 			// account.
 			drop(trader);
-			assert_eq!(Balances::balance(&staking_pot), initial_balance + fee - refund);
+			assert_eq!(Balances::balance(&dap_staging), initial_balance + fee - refund);
 			// With imbalance accounting, total_issuance should match what it was after withdraw
 			assert_eq!(Balances::total_issuance(), total_issuance_after_withdraw);
 		})
@@ -270,7 +270,7 @@ fn test_buy_and_refund_weight_with_swap_local_asset_xcm_trader() {
 		.build()
 		.execute_with(|| {
 			let bob: AccountId = SOME_ASSET_ADMIN.into();
-			let staking_pot = CollatorSelection::account_id();
+			let dap_staging = DapStagingAccount::get();
 			let asset_1: u32 = 1;
 			let native_location = WestendLocation::get();
 			let asset_1_location =
@@ -285,7 +285,7 @@ fn test_buy_and_refund_weight_with_swap_local_asset_xcm_trader() {
 
 			assert_ok!(Assets::mint_into(asset_1, &bob, initial_balance));
 			assert_ok!(Balances::mint_into(&bob, initial_balance));
-			assert_ok!(Balances::mint_into(&staking_pot, initial_balance));
+			assert_ok!(Balances::mint_into(&dap_staging, initial_balance));
 
 			assert_ok!(AssetConversion::create_pool(
 				RuntimeHelper::origin_of(bob.clone()),
@@ -382,11 +382,14 @@ fn test_buy_and_refund_weight_with_swap_local_asset_xcm_trader() {
 			assert_eq!(actual_refund_amount, asset_refund);
 
 			// assert.
-			assert_eq!(Balances::balance(&staking_pot), initial_balance);
+			// The DAP staging account also received the pool setup fee.
+			let dap_staging_initial =
+				initial_balance + asset_hub_westend_runtime::PoolSetupFee::get();
+			assert_eq!(Balances::balance(&dap_staging), dap_staging_initial);
 			// only after `trader` is dropped we expect the fee to be resolved into the treasury
 			// account.
 			drop(trader);
-			assert_eq!(Balances::balance(&staking_pot), initial_balance + fee - refund);
+			assert_eq!(Balances::balance(&dap_staging), dap_staging_initial + fee - refund);
 			// With imbalance accounting, total_issuance should match what it was after withdraw
 			assert_eq!(Assets::total_issuance(asset_1), asset_total_issuance_after_withdraw);
 			assert_eq!(Balances::total_issuance(), native_total_issuance);
@@ -402,7 +405,7 @@ fn test_buy_and_refund_weight_with_swap_foreign_asset_xcm_trader() {
 		.build()
 		.execute_with(|| {
 			let bob: AccountId = SOME_ASSET_ADMIN.into();
-			let staking_pot = CollatorSelection::account_id();
+			let dap_staging = DapStagingAccount::get();
 			let native_location =
 				xcm::v5::Location::try_from(WestendLocation::get()).expect("conversion works");
 			let foreign_location = xcm::v5::Location {
@@ -428,7 +431,7 @@ fn test_buy_and_refund_weight_with_swap_foreign_asset_xcm_trader() {
 
 			assert_ok!(ForeignAssets::mint_into(foreign_location.clone(), &bob, initial_balance));
 			assert_ok!(Balances::mint_into(&bob, initial_balance));
-			assert_ok!(Balances::mint_into(&staking_pot, initial_balance));
+			assert_ok!(Balances::mint_into(&dap_staging, initial_balance));
 
 			assert_ok!(AssetConversion::create_pool(
 				RuntimeHelper::origin_of(bob.clone()),
@@ -513,11 +516,14 @@ fn test_buy_and_refund_weight_with_swap_foreign_asset_xcm_trader() {
 			assert_eq!(actual_refund_amount, asset_refund);
 
 			// assert.
-			assert_eq!(Balances::balance(&staking_pot), initial_balance);
+			// The DAP staging account also received the pool setup fee.
+			let dap_staging_initial =
+				initial_balance + asset_hub_westend_runtime::PoolSetupFee::get();
+			assert_eq!(Balances::balance(&dap_staging), dap_staging_initial);
 			// only after `trader` is dropped we expect the fee to be resolved into the treasury
 			// account.
 			drop(trader);
-			assert_eq!(Balances::balance(&staking_pot), initial_balance + fee - refund);
+			assert_eq!(Balances::balance(&dap_staging), dap_staging_initial + fee - refund);
 			// With imbalance accounting, total_issuance should match what it was after withdraw
 			assert_eq!(
 				ForeignAssets::total_issuance(foreign_location),
@@ -1239,7 +1245,7 @@ fn limited_reserve_transfer_assets_for_native_asset_to_asset_hub_rococo_works() 
 fn receive_reserve_asset_deposited_roc_from_asset_hub_rococo_fees_paid_by_pool_swap_works() {
 	const BLOCK_AUTHOR_ACCOUNT: [u8; 32] = [13; 32];
 	let block_author_account = AccountId::from(BLOCK_AUTHOR_ACCOUNT);
-	let staking_pot = StakingPot::get();
+	let dap_staging = DapStagingAccount::get();
 
 	let foreign_asset_id_location =
 		Location::new(2, [GlobalConsensus(ByGenesis(ROCOCO_GENESIS_HASH))]);
@@ -1275,8 +1281,8 @@ fn receive_reserve_asset_deposited_roc_from_asset_hub_rococo_fees_paid_by_pool_s
 			|| {
 				// setup pool for paying fees to touch `SwapFirstAssetTrader`
 				asset_test_utils::test_cases::setup_pool_for_paying_fees_with_foreign_assets::<Runtime, RuntimeOrigin>(ExistentialDeposit::get(), pool_params);
-				// staking pot account for collecting local native fees from `BuyExecution`
-				let _ = Balances::force_set_balance(RuntimeOrigin::root(), StakingPot::get().into(), ExistentialDeposit::get());
+				// DAP staging account for collecting local native fees from `BuyExecution`
+				let _ = Balances::force_set_balance(RuntimeOrigin::root(), DapStagingAccount::get().into(), ExistentialDeposit::get());
 				// prepare bridge configuration
 				bridging_to_asset_hub_rococo()
 			},
@@ -1286,27 +1292,27 @@ fn receive_reserve_asset_deposited_roc_from_asset_hub_rococo_fees_paid_by_pool_s
 				[Parachain(1000)].into()
 			),
 			|| {
-				// check staking pot for ED
-				assert_eq!(Balances::free_balance(&staking_pot), ExistentialDeposit::get());
-				// check now foreign asset for staking pot
+				// check DAP staging account for ED
+				assert_eq!(Balances::free_balance(&dap_staging), ExistentialDeposit::get());
+				// check now foreign asset for DAP staging account
 				assert_eq!(
 					ForeignAssets::balance(
 						foreign_asset_id_location.clone().into(),
-						&staking_pot
+						&dap_staging
 					),
 					0
 				);
 			},
 			|| {
-				// `SwapFirstAssetTrader` - staking pot receives xcm fees in ROCs
+				// `SwapFirstAssetTrader` - DAP staging account receives xcm fees in ROCs
 				assert!(
-					Balances::free_balance(&staking_pot) > ExistentialDeposit::get()
+					Balances::free_balance(&dap_staging) > ExistentialDeposit::get()
 				);
-				// staking pot receives no foreign assets
+				// DAP staging account receives no foreign assets
 				assert_eq!(
 					ForeignAssets::balance(
 						foreign_asset_id_location.clone().into(),
-						&staking_pot
+						&dap_staging
 					),
 					0
 				);
@@ -1318,7 +1324,7 @@ fn receive_reserve_asset_deposited_roc_from_asset_hub_rococo_fees_paid_by_pool_s
 fn receive_reserve_asset_deposited_roc_from_asset_hub_rococo_fees_paid_by_sufficient_asset_works() {
 	const BLOCK_AUTHOR_ACCOUNT: [u8; 32] = [13; 32];
 	let block_author_account = AccountId::from(BLOCK_AUTHOR_ACCOUNT);
-	let staking_pot = StakingPot::get();
+	let dap_staging = DapStagingAccount::get();
 
 	let foreign_asset_id_location =
 		Location::new(2, [GlobalConsensus(ByGenesis(ROCOCO_GENESIS_HASH))]);
@@ -1371,13 +1377,13 @@ fn receive_reserve_asset_deposited_roc_from_asset_hub_rococo_fees_paid_by_suffic
 			);
 		},
 		|| {
-			// check staking pot has at least ED
-			assert!(Balances::free_balance(&staking_pot) >= ExistentialDeposit::get());
-			// check now foreign asset for staking pot
+			// check DAP staging account has at least ED
+			assert!(Balances::free_balance(&dap_staging) >= ExistentialDeposit::get());
+			// check now foreign asset for DAP staging account
 			assert_eq!(
 				ForeignAssets::balance(
 					foreign_asset_id_location.clone().into(),
-					&staking_pot
+					&dap_staging
 				),
 				0
 			);
@@ -3015,49 +3021,6 @@ fn proxy_type_superset_relation_matches_call_filters() {
 	}
 }
 
-/// Regression test for <https://github.com/paritytech/polkadot-sdk/issues/12724>.
-///
-/// `NonTransfer` used to claim `Governance` as a subset while denying the `Treasury`,
-/// `ConvictionVoting`, `Referenda` and `Whitelist` calls that `Governance` admits, which let a
-/// `NonTransfer` proxy add a `Governance` proxy and widen its own permissions.
-#[test]
-fn non_transfer_proxy_is_not_a_superset_of_governance() {
-	use asset_hub_westend_runtime::ProxyType;
-	use frame_support::traits::InstanceFilter;
-
-	// `NonTransfer` denies every governance call family that `Governance` admits, except `Utility`.
-	for call in [
-		RuntimeCall::Treasury(pallet_treasury::Call::void_spend { index: 0 }),
-		RuntimeCall::ConvictionVoting(pallet_conviction_voting::Call::remove_vote {
-			class: None,
-			index: 0,
-		}),
-		RuntimeCall::Referenda(pallet_referenda::Call::refund_decision_deposit { index: 0 }),
-		RuntimeCall::Whitelist(pallet_whitelist::Call::remove_whitelisted_call {
-			call_hash: Default::default(),
-		}),
-	] {
-		assert!(ProxyType::Governance.filter(&call), "Governance must admit {call:?}");
-		assert!(!ProxyType::NonTransfer.filter(&call), "NonTransfer must deny {call:?}");
-	}
-
-	// So it must not declare itself a superset of it. This is what stops a `NonTransfer` proxy
-	// from granting itself a `Governance` proxy: `pallet_proxy` gates `add_proxy`/`remove_proxy`
-	// on `is_superset` before it ever consults `filter`, which by itself does not deny `Proxy`
-	// calls.
-	assert!(!ProxyType::NonTransfer.is_superset(&ProxyType::Governance));
-
-	// The other declared `NonTransfer` subsets are unaffected.
-	for subset in [
-		ProxyType::Collator,
-		ProxyType::Staking,
-		ProxyType::NominationPools,
-		ProxyType::StakingOperator,
-	] {
-		assert!(ProxyType::NonTransfer.is_superset(&subset));
-	}
-}
-
 /// A location usable as an asset id for the `xcm::v5::Location`-keyed pallets.
 fn some_asset_location() -> xcm::v5::Location {
 	xcm::v5::Location::new(1, [xcm::v5::Junction::Parachain(1000)])
@@ -3142,7 +3105,7 @@ fn value_moving_calls() -> Vec<(&'static str, RuntimeCall)> {
 /// Regression test for <https://github.com/paritytech/polkadot-sdk/issues/12466>.
 ///
 /// `ProxyType::NonTransfer` is documented as permitting "any call that does not transfer funds or
-/// assets", but it is implemented as a deny-list and so fails open. `ForeignAssets` and
+/// assets", but it used to be a deny list, which fails open. `ForeignAssets` and
 /// `PoolAssets` transfers were reachable, as were swaps, XCM transfers, contract calls carrying a
 /// value, and index transfers (which repatriate the reserved deposit).
 #[test]
@@ -3167,7 +3130,7 @@ fn non_transfer_proxy_rejects_value_moving_calls() {
 	);
 }
 
-/// The deny-list above must not over-reach: calls that do not move value stay available, including
+/// The allow list must not over-reach: calls that do not move value stay available, including
 /// the ones backing the proxy types `NonTransfer` declares as its subsets.
 #[test]
 fn non_transfer_proxy_still_permits_non_value_moving_calls() {

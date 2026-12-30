@@ -35,8 +35,8 @@ use frame_support::{
 	genesis_builder_helper::{build_state, get_preset},
 	parameter_types,
 	traits::{
-		ConstBool, ConstU32, ConstU64, ConstU8, EitherOfDiverse, Equals, Everything,
-		InstanceFilter, TransformOrigin,
+		tokens::imbalance::ResolveTo, ConstBool, ConstU32, ConstU64, ConstU8, EitherOfDiverse,
+		Equals, Everything, InstanceFilter, TransformOrigin,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -47,10 +47,8 @@ use frame_system::{
 };
 use pallet_xcm::{EnsureXcm, IsVoiceOfBody};
 use parachains_common::{
-	impls::DealWithFees,
 	message_queue::{NarrowOriginToSibling, ParaIdToSibling},
 	AccountId, Balance, BlockNumber, Hash, Header, Nonce, Signature, AVERAGE_ON_INITIALIZE_RATIO,
-	NORMAL_DISPATCH_RATIO,
 };
 use polkadot_runtime_common::{identity_migrator, BlockHashCount, SlowAdjustingFeeUpdate};
 use sp_api::impl_runtime_apis;
@@ -61,7 +59,7 @@ use sp_core::{crypto::KeyTypeId, OpaqueMetadata};
 pub use sp_runtime::BuildStorage;
 use sp_runtime::{
 	generic, impl_opaque_keys,
-	traits::{BlakeTwo256, Block as BlockT},
+	traits::{BlakeTwo256, Block as BlockT, OpaqueKeys},
 	transaction_validity::{TransactionSource, TransactionValidity},
 	ApplyExtrinsicResult, MultiSignature, MultiSigner,
 };
@@ -97,6 +95,13 @@ const UNINCLUDED_SEGMENT_CAPACITY: u32 = (3 + RELAY_PARENT_OFFSET) * BLOCK_PROCE
 
 /// Relay chain slot duration, in milliseconds.
 const RELAY_CHAIN_SLOT_DURATION_MILLIS: u32 = 6000;
+
+/// We allow `Normal` extrinsics to fill up the block up to 85%, the rest can be used by
+/// Operational extrinsics.
+const NORMAL_DISPATCH_RATIO: Perbill = Perbill::from_percent(85);
+
+/// 32 bytes per authority in a header must fit the relay chain's `max_head_data_size`.
+const MAX_AURA_AUTHORITIES: u32 = 600;
 
 /// The address format for describing accounts.
 pub type Address = MultiAddress<AccountId, ()>;
@@ -161,6 +166,7 @@ pub type Executive = frame_executive::Executive<
 >;
 
 impl_opaque_keys! {
+	#[derive(MaxEncodedLen)]
 	pub struct SessionKeys {
 		pub aura: Aura,
 		pub authority_discovery: AuthorityDiscovery,
@@ -195,6 +201,7 @@ parameter_types! {
 		.modify_max_length_for_class(DispatchClass::Normal, |m| {
 			*m = NORMAL_DISPATCH_RATIO * *m
 		})
+		.max_header_size(100 * 1024)
 		.build();
 	pub RuntimeBlockWeights: BlockWeights = BlockWeights::builder()
 		.base_block(BlockExecutionWeight::get())
@@ -282,10 +289,11 @@ parameter_types! {
 	pub const AccumulateForwardFeePercent: Percent = Percent::from_percent(100);
 }
 
+/// Sends fees to the DAP, via the accumulation account, and tips to the collators.
 type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 	Runtime,
 	AccumulateForwardFeePercent,
-	DealWithFees<Runtime>,
+	ResolveTo<pallet_collator_selection::StakingPotAccountId<Runtime>, Balances>,
 >;
 
 impl pallet_transaction_payment::Config for Runtime {
@@ -332,6 +340,8 @@ type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
 parameter_types! {
 	pub MessageQueueServiceWeight: Weight =
 		Perbill::from_percent(35) * RuntimeBlockWeights::get().max_block;
+	pub MessageQueueIdleServiceWeight: Weight =
+		Perbill::from_percent(20) * RuntimeBlockWeights::get().max_block;
 }
 
 impl pallet_message_queue::Config for Runtime {
@@ -353,7 +363,7 @@ impl pallet_message_queue::Config for Runtime {
 	type HeapSize = sp_core::ConstU32<{ 103 * 1024 }>;
 	type MaxStale = sp_core::ConstU32<8>;
 	type ServiceWeight = MessageQueueServiceWeight;
-	type IdleMaxServiceWeight = MessageQueueServiceWeight;
+	type IdleMaxServiceWeight = MessageQueueIdleServiceWeight;
 	type WeightInfo = weights::pallet_message_queue::WeightInfo<Runtime>;
 }
 
@@ -396,6 +406,15 @@ impl cumulus_pallet_xcmp_queue::migration::v5::V5Config for Runtime {
 pub const PERIOD: u32 = 6 * HOURS;
 pub const OFFSET: u32 = 0;
 
+parameter_types! {
+	/// One `NextKeys` entry plus one `KeyOwner` entry per session key.
+	pub SessionKeyDeposit: Balance = deposit(1, SessionKeys::max_encoded_len() as u32)
+		.saturating_add(deposit(
+			<SessionKeys as OpaqueKeys>::key_ids().len() as u32,
+			<Runtime as pallet_session::Config>::ValidatorId::max_encoded_len() as u32,
+		));
+}
+
 impl pallet_session::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type ValidatorId = <Self as frame_system::Config>::AccountId;
@@ -406,24 +425,24 @@ impl pallet_session::Config for Runtime {
 	type SessionManager =
 		pallet_session::UnionSessionManager<CollatorSelection, ValidatorCollators>;
 	// Essentially just Aura, but let's be pedantic.
-	type SessionHandler = <SessionKeys as sp_runtime::traits::OpaqueKeys>::KeyTypeIdProviders;
+	type SessionHandler = <SessionKeys as OpaqueKeys>::KeyTypeIdProviders;
 	type Keys = SessionKeys;
 	type DisablingStrategy = ();
 	type WeightInfo = weights::pallet_session::WeightInfo<Runtime>;
 	type Currency = Balances;
-	type KeyDeposit = ();
+	type KeyDeposit = SessionKeyDeposit;
 }
 
 impl pallet_aura::Config for Runtime {
 	type AuthorityId = AuraId;
 	type DisabledValidators = ();
-	type MaxAuthorities = ConstU32<100_000>;
+	type MaxAuthorities = ConstU32<MAX_AURA_AUTHORITIES>;
 	type AllowMultipleBlocksPerSlot = ConstBool<true>;
 	type SlotDuration = ConstU64<SLOT_DURATION>;
 }
 
 impl pallet_authority_discovery::Config for Runtime {
-	type MaxAuthorities = ConstU32<1000>;
+	type MaxAuthorities = ConstU32<MAX_AURA_AUTHORITIES>;
 }
 
 parameter_types! {
@@ -614,6 +633,10 @@ pub enum ProxyType {
 	/// Contains `Session` (set_keys, purge_keys) and `Utility` batching calls (batch,
 	/// batch_all, force_batch).
 	StakingOperator,
+	/// Validator stash proxy. Can do what `StakingOperator` does, and add or remove
+	/// `StakingOperator` proxies.
+	// Last, so that the variants before it keep their encoding.
+	Staking,
 }
 impl Default for ProxyType {
 	fn default() -> Self {
@@ -625,11 +648,39 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(
+			ProxyType::NonTransfer => matches!(
 				c,
-				RuntimeCall::Balances { .. } |
-				// `request_judgement` puts up a deposit to transfer to a registrar
-				RuntimeCall::Identity(pallet_identity::Call::request_judgement { .. })
+				RuntimeCall::System(_) |
+					RuntimeCall::ParachainSystem(_) |
+					RuntimeCall::Timestamp(_) |
+					RuntimeCall::CollatorSelection(_) |
+					RuntimeCall::Session(_) |
+					RuntimeCall::Utility(_) |
+					RuntimeCall::Multisig(_) |
+					RuntimeCall::Proxy(_) |
+					// We don't allow:
+					// `request_judgement` puts up a deposit to transfer to a registrar,
+					// `set_subs` and `add_sub` will take and repatriate deposits from the proxied
+					// account, should not be allowed.
+					RuntimeCall::Identity(pallet_identity::Call::add_registrar { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::set_identity { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::clear_identity { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::cancel_request { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::set_fee { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::set_account_id { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::set_fields { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::provide_judgement { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::kill_identity { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::rename_sub { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::remove_sub { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::quit_sub { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::add_username_authority { .. }) |
+					RuntimeCall::Identity(
+						pallet_identity::Call::remove_username_authority { .. }
+					) | RuntimeCall::Identity(pallet_identity::Call::set_username_for { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::accept_username { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::remove_expired_approval { .. }) |
+					RuntimeCall::Identity(pallet_identity::Call::set_primary_username { .. })
 			),
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -657,6 +708,19 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
+			ProxyType::Staking => {
+				ProxyType::StakingOperator.filter(c) ||
+					matches!(
+						c,
+						RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						}) | RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						})
+					)
+			},
 			ProxyType::StakingOperator => matches!(
 				c,
 				RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
@@ -676,7 +740,8 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Identity, ProxyType::IdentityJudgement) => true,
 			(ProxyType::NonTransfer, ProxyType::IdentityJudgement) => true,
 			(ProxyType::NonTransfer, ProxyType::Collator) => true,
-			(ProxyType::NonTransfer, ProxyType::StakingOperator) => true,
+			(ProxyType::NonTransfer, ProxyType::Staking | ProxyType::StakingOperator) => true,
+			(ProxyType::Staking, ProxyType::StakingOperator) => true,
 			_ => false,
 		}
 	}
@@ -707,7 +772,7 @@ impl pallet_proxy::Config for Runtime {
 	type CallHasher = BlakeTwo256;
 	type AnnouncementDepositBase = AnnouncementDepositBase;
 	type AnnouncementDepositFactor = AnnouncementDepositFactor;
-	type BlockNumberProvider = frame_system::Pallet<Runtime>;
+	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 }
 
 impl pallet_utility::Config for Runtime {
@@ -732,7 +797,7 @@ parameter_types! {
 impl pallet_migrations::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	#[cfg(not(feature = "runtime-benchmarks"))]
-	type Migrations = pallet_identity::migration::v2::LazyMigrationV1ToV2<Runtime>;
+	type Migrations = ();
 	// Benchmarks need mocked migrations to guarantee that they succeed.
 	#[cfg(feature = "runtime-benchmarks")]
 	type Migrations = pallet_migrations::mock_helpers::MockedMigrations;
@@ -1197,6 +1262,11 @@ impl_runtime_apis! {
 			use cumulus_pallet_session_benchmarking::Pallet as SessionBench;
 			impl cumulus_pallet_session_benchmarking::Config for Runtime {
 				fn generate_session_keys_and_proof(owner: Self::AccountId) -> (Self::Keys, Vec<u8>) {
+					use frame_support::traits::fungible::Mutate;
+					// Mint the key deposit on top of the balance the benchmark already funded.
+					// TODO: Remove after https://github.com/paritytech/polkadot-sdk/issues/13336 is fixed.
+					Balances::mint_into(&owner, SessionKeyDeposit::get())
+						.expect("mint session key deposit");
 					let keys = SessionKeys::generate(&owner.encode(), None);
 					(keys.keys, keys.proof.encode())
 				}

@@ -137,5 +137,5 @@ impl pallet_salary::Config<SecretarySalaryInstance> for Runtime {
 	// 15 days to claim the salary payment.
 	type PayoutPeriod = ConstU32<{ 15 * DAYS }>;
 	// Total monthly salary budget.
-	type Budget = ConstU128<{ 6666 * USDT_UNITS }>;
+	type Budget = ConstU128<{ 13_332 * USDT_UNITS }>;
 }

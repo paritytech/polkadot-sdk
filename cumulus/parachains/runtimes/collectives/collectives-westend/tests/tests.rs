@@ -217,8 +217,8 @@ fn governance_authorize_upgrade_works() {
 fn fees_go_to_accumulation_account() {
 	use frame_support::traits::{fungible::Balanced, tokens::imbalance::OnUnbalanced};
 
-	// Collectives has no ChargeTransactionPayment in its TxExtension, so extrinsics don't pay fees.
-	// Test the DealWithFeesAccumulate wiring via OnUnbalanced.
+	// Transaction fees (via `DealWithFeesAccumulate`) and XCM execution fees (via the `Trader`)
+	// are routed to `AccumulateForward`. Test its `OnUnbalanced` handling directly.
 	let accumulation_account =
 		pallet_accumulate_and_forward::Pallet::<Runtime>::accumulation_account();
 	let ed = ExistentialDeposit::get();

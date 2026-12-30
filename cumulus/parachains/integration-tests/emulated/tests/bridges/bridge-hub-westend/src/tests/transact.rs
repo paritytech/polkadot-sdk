@@ -134,7 +134,8 @@ fn transact_from_ethereum_to_penpalb_through_asset_hub() {
 	AssetHubWestend::fund_accounts(vec![
 		(sov_of_sender_on_asset_hub.clone().into(), ASSET_HUB_WESTEND_ED),
 		(sov_of_receiver_on_asset_hub.clone().into(), ASSET_HUB_WESTEND_ED),
-		(snowbridge_sovereign().into(), 10_000_000_000_00),
+		// Enough for the WND side of the pool below and the pool setup fee.
+		(snowbridge_sovereign().into(), 10_000_000_000_000),
 	]);
 
 	// We create a pool between WND and WETH in AssetHub to support paying for fees with WETH.

@@ -22,12 +22,11 @@ use crate::{TransactionByteFee, CENTS};
 use frame_support::{
 	parameter_types,
 	traits::{
-		fungible::HoldConsideration, tokens::imbalance::ResolveTo, ConstU32, ConstU8, Contains,
-		Equals, Everything, LinearStoragePrice, Nothing,
+		fungible::HoldConsideration, ConstU32, ConstU8, Contains, Equals, Everything,
+		LinearStoragePrice, Nothing,
 	},
 };
 use frame_system::EnsureRoot;
-use pallet_collator_selection::StakingPotAccountId;
 use pallet_xcm::{AuthorizedAliasers, XcmPassthrough};
 use parachains_common::xcm_config::{
 	AliasAccountId32FromSiblingSystemChain, AllSiblingSystemParachains, ConcreteAssetFromSystem,
@@ -35,7 +34,7 @@ use parachains_common::xcm_config::{
 };
 use polkadot_parachain_primitives::primitives::Sibling;
 use testnet_parachains_constants::westend::locations::AssetHubLocation;
-use westend_runtime_constants::system_parachain::COLLECTIVES_ID;
+use westend_runtime_constants::system_parachain::{ASSET_HUB_ID, COLLECTIVES_ID};
 use xcm::latest::{prelude::*, WESTEND_GENESIS_HASH};
 use xcm_builder::{
 	AccountId32Aliases, AliasChildLocation, AliasOriginRootUsingFilter,
@@ -164,6 +163,14 @@ impl Contains<Location> for FellowsPlurality {
 	}
 }
 
+/// Pluralities (e.g. governance bodies) on Asset Hub.
+pub struct AssetHubPlurality;
+impl Contains<Location> for AssetHubPlurality {
+	fn contains(location: &Location) -> bool {
+		matches!(location.unpack(), (1, [Parachain(ASSET_HUB_ID), Plurality { .. }]))
+	}
+}
+
 pub type Barrier = TrailingSetTopicAsId<
 	DenyThenTry<
 		DenyRecursively<DenyReserveTransferToRelayChain>,
@@ -177,14 +184,15 @@ pub type Barrier = TrailingSetTopicAsId<
 					// If the message is one that immediately attempts to pay for execution, then
 					// allow it.
 					AllowTopLevelPaidExecutionFrom<Everything>,
-					// Parent, the Fellows plurality, and sibling system parachains get free
-					// execution.
+					// Parent, the Fellows plurality, sibling system parachains, and Asset Hub and
+					// its pluralities (i.e. governance bodies) get free execution.
 					AllowExplicitUnpaidExecutionFrom<
 						(
 							IsParentsOnly<ConstU8<1>>,
 							RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
 							FellowsPlurality,
 							Equals<GovernanceLocation>,
+							AssetHubPlurality,
 						),
 						CheapTrustedAliasers,
 					>,
@@ -205,6 +213,7 @@ pub type Barrier = TrailingSetTopicAsId<
 pub type WaivedLocations = (
 	RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
 	Equals<RootLocation>,
+	FellowsPlurality,
 	LocalPlurality,
 	Equals<AccumulateForwardLocation>,
 );
@@ -253,16 +262,8 @@ impl xcm_executor::Config for XcmConfig {
 		RuntimeCall,
 		MaxInstructions,
 	>;
-	// TODO: once DAP allocates collator budgets, redirect XCM execution fees to the accumulation
-	// account instead of StakingPot (use crate::DealWithFeesAccumulate as the OnUnbalanced
-	// handler).
-	type Trader = UsingComponents<
-		WeightToFee,
-		RelayLocation,
-		AccountId,
-		Balances,
-		ResolveTo<StakingPotAccountId<Runtime>, Balances>,
-	>;
+	type Trader =
+		UsingComponents<WeightToFee, RelayLocation, AccountId, Balances, crate::AccumulateForward>;
 	type ResponseHandler = PolkadotXcm;
 	type AssetTrap = PolkadotXcm;
 	type SubscriptionService = PolkadotXcm;

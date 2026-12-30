@@ -23,6 +23,7 @@ use pallet_identity::{Data, IdentityInformationProvider};
 use parachains_common::DAYS;
 use scale_info::TypeInfo;
 use sp_runtime::{traits::Verify, Debug};
+use xcm::latest::prelude::BodyId;
 
 parameter_types! {
 	//   27 | Min encoded size of `Registration`
@@ -33,7 +34,14 @@ parameter_types! {
 	pub const ByteDeposit: Balance = deposit(0, 1);
 	pub const UsernameDeposit: Balance = deposit(0, 32);
 	pub const SubAccountDeposit: Balance = deposit(1, 53);
+	pub const GeneralAdminBodyId: BodyId = BodyId::Administration;
 }
+
+/// Root or the `GeneralAdmin` body of governance (on Asset Hub).
+pub type IdentityAdminOrigin = EitherOfDiverse<
+	EnsureRoot<AccountId>,
+	EnsureXcm<IsVoiceOfBody<GovernanceLocation, GeneralAdminBodyId>>,
+>;
 
 impl pallet_identity::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
@@ -47,10 +55,10 @@ impl pallet_identity::Config for Runtime {
 	type MaxRegistrars = ConstU32<20>;
 	type Slashed = pallet_accumulate_and_forward::LegacyAdapter<Runtime, Balances>;
 	type ForceOrigin = EnsureRoot<Self::AccountId>;
-	type RegistrarOrigin = EnsureRoot<Self::AccountId>;
+	type RegistrarOrigin = IdentityAdminOrigin;
 	type OffchainSignature = Signature;
 	type SigningPublicKey = <Signature as Verify>::Signer;
-	type UsernameAuthorityOrigin = EnsureRoot<Self::AccountId>;
+	type UsernameAuthorityOrigin = IdentityAdminOrigin;
 	type PendingUsernameExpiration = ConstU32<{ 7 * DAYS }>;
 	type UsernameGracePeriod = ConstU32<{ 3 * DAYS }>;
 	type MaxSuffixLength = ConstU32<7>;

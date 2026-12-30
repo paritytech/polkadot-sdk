@@ -44,6 +44,7 @@ pub mod pallet_indices;
 pub mod pallet_message_queue;
 pub mod pallet_meta_tx;
 pub mod pallet_migrations;
+pub mod pallet_multi_asset_bounties;
 pub mod pallet_multisig;
 pub mod pallet_nft_fractionalization;
 pub mod pallet_nfts;

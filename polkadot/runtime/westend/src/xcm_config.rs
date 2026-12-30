@@ -26,10 +26,7 @@ use frame_support::{
 };
 use frame_system::EnsureRoot;
 use pallet_xcm::XcmPassthrough;
-use polkadot_runtime_common::{
-	xcm_sender::{ChildParachainRouter, ExponentialPrice},
-	ToAuthor,
-};
+use polkadot_runtime_common::xcm_sender::{ChildParachainRouter, ExponentialPrice};
 use polkadot_runtime_parachains::unpaid_transact::AllowUnpaidTransact;
 use sp_core::ConstU32;
 use westend_runtime_constants::{currency::CENTS, system_parachain::*};
@@ -61,6 +58,8 @@ parameter_types! {
 	pub const BaseDeliveryFee: u128 = CENTS.saturating_mul(3);
 	// Fellows pluralistic body.
 	pub const FellowsBodyId: BodyId = BodyId::Technical;
+	// General admin pluralistic body.
+	pub const GeneralAdminBodyId: BodyId = BodyId::Administration;
 	/// The accumulation account location on this chain.
 	pub AccumulateForwardLocation: Location = {
 		AccountId32 { network: None, id: AccumulateAccount::get().into() }.into()
@@ -161,6 +160,13 @@ impl Contains<Location> for Fellows {
 	}
 }
 
+pub struct AssetHubPlurality;
+impl Contains<Location> for AssetHubPlurality {
+	fn contains(loc: &Location) -> bool {
+		matches!(loc.unpack(), (0, [Parachain(ASSET_HUB_ID), Plurality { .. }]))
+	}
+}
+
 pub struct LocalPlurality;
 impl Contains<Location> for LocalPlurality {
 	fn contains(loc: &Location) -> bool {
@@ -183,7 +189,11 @@ pub type Barrier = TrailingSetTopicAsId<(
 			// Subscriptions for version tracking are OK.
 			AllowSubscriptionsFrom<OnlyParachains>,
 			// Messages from system parachains or the Fellows plurality need not pay for execution.
-			AllowExplicitUnpaidExecutionFrom<(IsChildSystemParachain<ParaId>, Fellows)>,
+			AllowExplicitUnpaidExecutionFrom<(
+				IsChildSystemParachain<ParaId>,
+				Fellows,
+				AssetHubPlurality,
+			)>,
 		),
 		UniversalLocation,
 		ConstU32<8>,
@@ -216,11 +226,13 @@ impl xcm_executor::Config for XcmConfig {
 		RuntimeCall,
 		MaxInstructions,
 	>;
-	// TODO: once DAP allocates validator/author budgets, redirect XCM execution fees to the
-	// accumulation account instead of block author (use AccumulateForward as the OnUnbalanced
-	// handler).
-	type Trader =
-		UsingComponents<WeightToFee, TokenLocation, AccountId, Balances, ToAuthor<Runtime>>;
+	type Trader = UsingComponents<
+		WeightToFee,
+		TokenLocation,
+		AccountId,
+		Balances,
+		crate::DealWithFeesAccumulate,
+	>;
 	type ResponseHandler = XcmPallet;
 	type AssetTrap = XcmPallet;
 	type AssetLocker = ();
