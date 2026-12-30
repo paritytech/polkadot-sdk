@@ -23,11 +23,13 @@ use crate::{
 	chain_spec::DiskChainSpecLoader,
 	common::{
 		chain_spec::{Extensions, LoadSpec},
+		spec_msg::SpecMsgConfig,
 		NodeExtraArgs,
 	},
 };
 use chain_spec_builder::ChainSpecBuilder;
 use clap::{Command, CommandFactory, FromArgMatches, ValueEnum};
+use cumulus_client_spec_msg::ARCHIVE_PRUNING;
 use sc_chain_spec::ChainSpec;
 use sc_cli::{
 	CliConfiguration, DefaultConfigurationValues, ImportParams, KeystoreParams, NetworkParams,
@@ -360,8 +362,55 @@ pub struct Cli<Config: CliConfig> {
 	#[command(flatten)]
 	pub hop: sc_hop::HopParams,
 
+	/// Enable speculative messaging: archive and serve this chain's sends and, on a collator,
+	/// fetch and consume other chains' messages. Idle while the runtime has no `SpecMsgApi`.
+	///
+	/// Peer chains must have distinct chain-spec `protocolId`s: chains sharing one fail each
+	/// other's block-announce handshake and ban the peer, refusing fetches for about a minute.
+	///
+	/// Pruned state is fine: a node archives each block's sends while its import pins the state,
+	/// and a node whose start state is pruned seeds the archive and backfills it from its own
+	/// chain's peers.
+	#[arg(long)]
+	pub enable_spec_msg: bool,
+
+	/// Minimum number of blocks of spec-msg roots and register history to keep behind finality.
+	/// Older roots in the finalized relay window can require more disk. Channel messages
+	/// stay until a finalized acknowledgement covers them.
+	#[arg(
+		long,
+		value_name = "BLOCKS",
+		requires = "enable_spec_msg",
+		default_value_t = ARCHIVE_PRUNING,
+		value_parser = clap::value_parser!(u64).range(ARCHIVE_PRUNING..),
+	)]
+	pub spec_msg_archive_pruning: u64,
+
+	/// A node to fetch speculative messages from, as `<PARA_ID>=<MULTIADDR>`: a collator of a
+	/// source chain, or with this chain's own id, a peer to backfill the archive from. The address
+	/// must end in `/p2p/<PEER_ID>`. Repeat it for more peers. Background fetches try a chain's
+	/// peers in turn, starting from a different one each round. Proofs missing when a block is
+	/// submitted are requested from all of them at once.
+	#[arg(
+		long,
+		value_name = "PARA_ID=MULTIADDR",
+		requires = "enable_spec_msg",
+		value_parser = parse_spec_msg_peer,
+	)]
+	pub spec_msg_peer: Vec<(u32, sc_network::config::MultiaddrWithPeerId)>,
+
 	#[arg(skip)]
 	pub(crate) _phantom: PhantomData<Config>,
+}
+
+/// Parse a `--spec-msg-peer` value: `<PARA_ID>=<MULTIADDR>`.
+fn parse_spec_msg_peer(
+	value: &str,
+) -> Result<(u32, sc_network::config::MultiaddrWithPeerId), String> {
+	let (para_id, address) = value.split_once('=').ok_or("expected `<PARA_ID>=<MULTIADDR>`")?;
+	let para_id = para_id.parse().map_err(|e| format!("invalid para id `{para_id}`: {e}"))?;
+	let address = address.parse().map_err(|e| format!("invalid address `{address}`: {e}"))?;
+	Ok((para_id, address))
 }
 
 /// Development sealing mode.
@@ -426,6 +475,16 @@ impl<Config: CliConfig> Cli<Config> {
 			storage_monitor: self.storage_monitor.clone(),
 			collator_reserved_slots: self.collator_reserved_slots,
 			hop: self.hop.enabled.then(|| self.hop.clone()),
+			spec_msg: self.enable_spec_msg.then(|| {
+				let mut config = SpecMsgConfig {
+					archive_pruning: self.spec_msg_archive_pruning,
+					..Default::default()
+				};
+				for (para_id, address) in &self.spec_msg_peer {
+					config.peers.entry((*para_id).into()).or_default().push(address.clone());
+				}
+				config
+			}),
 		}
 	}
 
@@ -683,6 +742,7 @@ impl<Config: CliConfig> CliConfiguration<Self> for RelayChainCli<Config> {
 mod tests {
 	use super::*;
 	use clap::{CommandFactory, FromArgMatches};
+	use cumulus_primitives_core::ParaId;
 
 	struct TestCliConfig;
 	impl CliConfig for TestCliConfig {
@@ -718,6 +778,72 @@ mod tests {
 			cli.statement_affinity_topics,
 			vec![sc_statement_store::Topic([0x11; 32]), sc_statement_store::Topic([0x22; 32])]
 		);
+	}
+
+	#[test]
+	fn spec_msg_peers_group_by_source_in_order() {
+		let a = "/ip4/127.0.0.1/tcp/30333/p2p/12D3KooWQYV9dGMFoRzNStwpXztXaBUjtPqi6aU76ZgUriHhKust";
+		let b = "/ip4/127.0.0.1/tcp/30334/p2p/12D3KooWRpzRTivvJ5ySvgbFnPeEE6rDhitQKL1fFJvvBGhnenSk";
+		let c = "/ip4/127.0.0.1/tcp/30335/p2p/12D3KooWQYV9dGMFoRzNStwpXztXaBUjtPqi6aU76ZgUriHhKust";
+		let matches = Cli::<TestCliConfig>::command().version("0.0.0").get_matches_from([
+			"polkadot-omni-node",
+			"--enable-spec-msg",
+			"--spec-msg-peer",
+			&format!("2000={a}"),
+			"--spec-msg-peer",
+			&format!("2001={b}"),
+			"--spec-msg-peer",
+			&format!("2000={c}"),
+		]);
+		let cli = Cli::<TestCliConfig>::from_arg_matches(&matches).expect("args parse");
+		let peers = cli.node_extra_args().spec_msg.expect("enabled").peers;
+		let addresses = |id: u32| -> Vec<String> {
+			peers[&ParaId::from(id)].iter().map(ToString::to_string).collect()
+		};
+		assert_eq!(peers.len(), 2);
+		assert_eq!(addresses(2000), vec![a.to_string(), c.to_string()]);
+		assert_eq!(addresses(2001), vec![b.to_string()]);
+
+		let alone = ["polkadot-omni-node", "--spec-msg-peer", &format!("2000={a}")];
+		let command = Cli::<TestCliConfig>::command().version("0.0.0");
+		assert!(command.try_get_matches_from(alone).is_err());
+	}
+
+	#[test]
+	fn spec_msg_archive_pruning_defaults_to_the_minimum() {
+		let parse = |args: &[&str]| {
+			let matches = Cli::<TestCliConfig>::command()
+				.version("0.0.0")
+				.try_get_matches_from(std::iter::once("node").chain(args.iter().copied()))?;
+			let cli = Cli::<TestCliConfig>::from_arg_matches(&matches)?;
+			Ok::<_, clap::Error>(
+				cli.node_extra_args().spec_msg.map(|config| config.archive_pruning),
+			)
+		};
+		let enable = "--enable-spec-msg";
+		let flag = "--spec-msg-archive-pruning";
+		for (args, blocks) in [
+			(&[enable][..], 45_000),
+			(&[enable, flag, "45000"], 45_000),
+			(&[enable, flag, "100000"], 100_000),
+		] {
+			assert_eq!(parse(args).expect("valid pruning; qed"), Some(blocks));
+		}
+		assert!(parse(&[flag, "100000"]).is_err());
+		assert!(parse(&[enable, flag, "44999"]).is_err());
+	}
+
+	#[test]
+	fn spec_msg_is_off_by_default_and_peers_need_a_peer_id() {
+		let matches = Cli::<TestCliConfig>::command()
+			.version("0.0.0")
+			.get_matches_from(["polkadot-omni-node"]);
+		let cli = Cli::<TestCliConfig>::from_arg_matches(&matches).expect("args parse");
+		assert!(cli.node_extra_args().spec_msg.is_none());
+
+		assert!(parse_spec_msg_peer("2000=/ip4/127.0.0.1/tcp/30333").is_err());
+		assert!(parse_spec_msg_peer("/ip4/127.0.0.1/tcp/30333").is_err());
+		assert!(parse_spec_msg_peer("x=/ip4/127.0.0.1/tcp/30333").is_err());
 	}
 
 	#[test]

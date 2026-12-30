@@ -209,6 +209,14 @@ where
 			.await
 			.map_err(Box::new)?;
 
+		if let Some(provider) = self.collator_service.spec_msg() {
+			provider
+				.inherent_data(parent_hash, relay_parent)
+				.await
+				.provide_inherent_data(&mut other_inherent_data)
+				.await?;
+		}
+
 		if let Some(timestamp) = timestamp.into() {
 			other_inherent_data.replace_data(sp_timestamp::INHERENT_IDENTIFIER, &timestamp);
 		}
@@ -365,6 +373,7 @@ where
 	/// This does not announce the collation to the parachain network or the relay chain.
 	pub async fn collate(
 		&mut self,
+		relay_parent: PHash,
 		parent_header: &Block::Header,
 		slot_claim: &SlotClaim<P::Public>,
 		additional_pre_digest: impl Into<Option<Vec<DigestItem>>>,
@@ -390,12 +399,11 @@ where
 		let Some(candidate) = maybe_candidate else { return Ok(None) };
 
 		let hash = candidate.block.header().hash();
-		if let Some((collation, block_data)) = self.collator_service.build_collation(
-			parent_header,
-			hash,
-			candidate.into(),
-			scheduling_proof,
-		) {
+		if let Some((collation, block_data)) = self
+			.collator_service
+			.build_collation(relay_parent, parent_header, hash, candidate.into(), scheduling_proof)
+			.await
+		{
 			block_data.log_size_info();
 
 			if let MaybeCompressedPoV::Compressed(ref pov) = collation.proof_of_validity {
