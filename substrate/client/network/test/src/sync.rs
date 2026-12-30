@@ -1484,3 +1484,82 @@ async fn fork_block_announcement_does_not_cause_unknown_parent() {
 	// fork.
 	assert_eq!(net.peer(1).import_error_count(), 0);
 }
+
+/// A validator that is cut off from the network keeps building on a fork of its own, while also
+/// knowing the main chain's next block as a side branch. When finality for that block arrives,
+/// its client makes it the best block again without importing anything. The sync engine has to
+/// follow the client: it has to tell the network where the node really is and ask for the blocks
+/// after its real best block, instead of announcing a block nobody has
+/// (paritytech/polkadot-sdk#12364).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn syncs_after_finality_moved_its_best_block_back() {
+	sp_tracing::try_init_simple();
+	let mut net = TestNet::new(1);
+
+	// The chain as far as the validator last saw it.
+	let main_11 = *net.peer(0).push_blocks(11, false).last().unwrap();
+
+	// Cut off, it keeps its slots and builds five blocks of its own on top of block 10, which
+	// makes that fork its best block.
+	net.peer(0).push_blocks_at(BlockId::Number(10), 5, true);
+	let fork_tip = net.peer(0).client().info().best_hash;
+	assert_eq!(net.peer(0).client().info().best_number, 15);
+	assert_ne!(fork_tip, main_11);
+
+	// Finality for the main chain's block 11 arrives. It is not on the validator's fork, so the
+	// client makes it the best block again …
+	net.peer(0)
+		.client()
+		.finalize_block(main_11, Some((*b"FRNK", Vec::new())), true)
+		.unwrap();
+	assert_eq!(net.peer(0).client().info().best_number, 11);
+	assert_eq!(net.peer(0).client().info().best_hash, main_11);
+
+	// … and the node's network worker passes the finality on to the sync engine.
+	let header = net.peer(0).client().header(main_11).unwrap().unwrap();
+	net.peer(0).sync_service().on_block_finalized(main_11, header);
+
+	// The network comes back: a node that kept following the main chain up to block 31 connects.
+	net.add_full_peer_with_config(FullPeerConfig {
+		connect_to_peers: Some(vec![0]),
+		..Default::default()
+	});
+	let main_blocks = net.peer(1).push_blocks(31, false);
+	assert_eq!(main_blocks[10], main_11);
+	let main_tip = *main_blocks.last().unwrap();
+
+	net.run_until_connected().await;
+
+	// From the validator's handshake, it sees the validator at its real best block and not at
+	// the tip of the abandoned fork, which it has no reason to look for on the main chain.
+	let validator = sc_network_types::PeerId::from(net.peer(0).id());
+	let sync_service = net.peer(1).sync_service().clone();
+	let peers_info = sync_service.peers_info();
+	futures::pin_mut!(peers_info);
+	let info = futures::future::poll_fn::<_, _>(|cx| {
+		net.poll(cx);
+		peers_info
+			.as_mut()
+			.poll(cx)
+			.map(|info| info.unwrap().into_iter().find(|(id, _)| *id == validator).unwrap().1)
+	})
+	.await;
+	assert_eq!((info.best_number, info.best_hash), (11, main_11));
+
+	// The validator asks it for the blocks after that one and catches up with the main chain.
+	net.peer(1).announce_block(main_tip, None);
+	let mut polls = 0;
+	futures::future::poll_fn::<(), _>(|cx| {
+		net.poll(cx);
+		polls += 1;
+		if net.peer(0).has_block(main_tip) || polls > 600 {
+			Poll::Ready(())
+		} else {
+			Poll::Pending
+		}
+	})
+	.await;
+
+	assert!(net.peer(0).has_block(main_tip), "The validator did not catch up with the main chain");
+	assert_eq!(net.peer(0).client().info().best_hash, main_tip);
+}

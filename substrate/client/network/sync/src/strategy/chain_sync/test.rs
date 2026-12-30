@@ -2497,3 +2497,382 @@ fn no_ancestry_search_during_major_sync() {
 		}
 	}
 }
+
+/// Take the one request `sync` wants to send to `peer` and resolve it into a block request.
+fn take_start_request(
+	sync: &mut ChainSync<Block, TestClient>,
+	peer: &PeerId,
+	proxy_block_downloader: &ProxyBlockDownloader,
+) -> BlockRequest<Block> {
+	let actions = sync.take_actions().collect::<Vec<_>>();
+	assert_eq!(1, actions.len(), "Expected exactly one request");
+
+	match actions.into_iter().next().unwrap() {
+		SyncingAction::StartRequest { peer_id, request, .. } => {
+			assert_eq!(*peer, peer_id);
+			block_on(request).unwrap().unwrap();
+			proxy_block_downloader.next_request()
+		},
+		action => panic!("Unexpected action: {}", action.name()),
+	}
+}
+
+/// A regression test for a validator that stayed stuck in "syncing" on a live network
+/// (paritytech/polkadot-sdk#12364).
+///
+/// Cut off from the network, a validator keeps authoring on a fork of its own. Before or while
+/// being cut off it also learns the main chain's next block, as a side branch. When it
+/// reconnects and finality for that block arrives, the client makes the main chain's block its
+/// best block. No block is imported for that, so the strategy only learns about it through
+/// `update_chain_info`. It has to follow the client: a peer that is ahead on the main chain must
+/// be asked for the blocks after our real best block, not after the abandoned fork's tip.
+#[test]
+fn follows_the_client_when_finality_moves_its_best_block_back() {
+	sp_tracing::try_init_simple();
+
+	let client = Arc::new(TestClientBuilder::new().build());
+	let protocol_name = ProtocolName::Static("");
+	let proxy_block_downloader = Arc::new(ProxyBlockDownloader::new(protocol_name.clone()));
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		client.clone(),
+		1,
+		8,
+		protocol_name,
+		proxy_block_downloader.clone(),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+
+	// Ten blocks that everyone agrees on.
+	for _ in 0..10 {
+		build_block(&client, None, false);
+	}
+	let common = client.info();
+	assert_eq!(common.best_number, 10);
+
+	// The main chain's next block, which we learn about but do not build on.
+	let main_next = build_block(&client, Some(common.best_hash), true);
+
+	// Cut off, we keep building on the block we agree on instead, on a fork of our own.
+	let mut own_fork_tip = common.best_hash;
+	for _ in 0..5 {
+		own_fork_tip = build_block(&client, Some(own_fork_tip), false).hash();
+	}
+
+	// As far as the strategy knows, our fork's tip is our best block …
+	let info = client.info();
+	assert_eq!((info.best_number, info.best_hash), (15, own_fork_tip));
+	sync.update_chain_info(&info.best_hash, info.best_number);
+	assert_eq!((sync.best_queued_number, sync.best_queued_hash), (15, own_fork_tip));
+
+	// … until finality for the main chain's block arrives. It is not an ancestor of the fork's
+	// tip, so the client makes it our best block, four blocks lower.
+	client.finalize_block(main_next.hash(), Some((*b"TEST", Vec::new()))).unwrap();
+	let info = client.info();
+	assert_eq!((info.best_number, info.best_hash), (11, main_next.hash()));
+
+	sync.on_block_finalized(&info.best_hash, info.best_number);
+	sync.update_chain_info(&info.best_hash, info.best_number);
+
+	// The strategy follows the client instead of staying on the fork's tip.
+	assert_eq!((sync.best_queued_number, sync.best_queued_hash), (11, main_next.hash()));
+
+	// A peer that is ahead on the main chain connects. We look for what we have in common,
+	// starting from our real best block …
+	let peer = PeerId::random();
+	let peer_best_hash = Hash::random();
+	sync.add_peer(peer, peer_best_hash, 16);
+
+	let request = take_start_request(&mut sync, &peer, &proxy_block_downloader);
+	assert_eq!(request.from, FromBlock::Number(11));
+	assert_eq!(Some(1), request.max);
+
+	// … and find it, as the peer is on the main chain and has that block.
+	sync.on_block_data(&peer, Some(request), create_block_response(vec![main_next.clone()]))
+		.unwrap();
+	assert!(sync.take_actions().next().is_none());
+
+	// Now we ask it for the five blocks after our real best block.
+	get_block_request(&mut sync, FromBlock::Hash(peer_best_hash), 5, &peer);
+	assert_eq!(
+		sync.peers.get(&peer).unwrap().common_number,
+		11,
+		"The common block with the peer must be our real best block"
+	);
+}
+
+/// Finality can also switch us to another fork at the same height as our best block. Nothing is
+/// imported for that either, so the strategy must be told as well and stop reporting a block on
+/// the abandoned fork as our best block: a peer on the new fork is right after that block, not
+/// after one it has never seen.
+#[test]
+fn follows_the_client_when_finality_switches_forks_at_the_same_height() {
+	sp_tracing::try_init_simple();
+
+	let client = Arc::new(TestClientBuilder::new().build());
+	let protocol_name = ProtocolName::Static("");
+	let proxy_block_downloader = Arc::new(ProxyBlockDownloader::new(protocol_name.clone()));
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		client.clone(),
+		1,
+		8,
+		protocol_name,
+		proxy_block_downloader.clone(),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+
+	// Ten blocks that everyone agrees on, and two competing ones on top of them.
+	for _ in 0..10 {
+		build_block(&client, None, false);
+	}
+	let common = client.info();
+	assert_eq!(common.best_number, 10);
+
+	let competing =
+		(build_block(&client, None, false), build_block(&client, Some(common.best_hash), true));
+	assert_ne!(competing.0.hash(), competing.1.hash());
+
+	// Which of the two the client makes its best block is up to the order of their hashes, so
+	// work with whichever it is.
+	let (first_best, other) = if client.info().best_hash == competing.0.hash() {
+		(&competing.0, &competing.1)
+	} else {
+		(&competing.1, &competing.0)
+	};
+
+	sync.update_chain_info(&first_best.hash(), 11);
+	assert_eq!((sync.best_queued_number, sync.best_queued_hash), (11, first_best.hash()));
+
+	// The next block on the other fork, which only a peer has.
+	let peer_best =
+		Header::new(12, Default::default(), Default::default(), other.hash(), Default::default());
+	let peer_best_hash = peer_best.hash();
+
+	// Finality picks the other fork. The client follows at the same height, and so does the
+	// strategy.
+	client.finalize_block(other.hash(), Some((*b"TEST", Vec::new()))).unwrap();
+	let info = client.info();
+	assert_eq!((info.best_number, info.best_hash), (11, other.hash()));
+
+	sync.on_block_finalized(&info.best_hash, info.best_number);
+	sync.update_chain_info(&info.best_hash, info.best_number);
+
+	assert_eq!((sync.best_queued_number, sync.best_queued_hash), (11, other.hash()));
+
+	// A peer connects that is one block ahead of us on the new fork. We look for what we have in
+	// common, starting from our best block on that fork, and find it …
+	let peer = PeerId::random();
+	sync.add_peer(peer, peer_best_hash, 12);
+
+	let request = take_start_request(&mut sync, &peer, &proxy_block_downloader);
+	assert_eq!(request.from, FromBlock::Number(11));
+	assert_eq!(Some(1), request.max);
+
+	sync.on_block_data(&peer, Some(request), create_block_response(vec![other.clone()]))
+		.unwrap();
+	assert!(sync.take_actions().next().is_none());
+
+	// … and ask it for the one block after it.
+	get_block_request(&mut sync, FromBlock::Hash(peer_best_hash), 1, &peer);
+	assert_eq!(sync.peers.get(&peer).unwrap().common_number, 11);
+}
+
+/// While downloaded blocks are waiting to be imported, the client's best block is below the last
+/// block we queued. Reporting it, as the sync engine does for every new best block, must not be
+/// mistaken for the client's best block having moved back.
+#[test]
+fn reporting_the_client_catching_up_with_queued_blocks_does_not_restart_sync() {
+	sp_tracing::try_init_simple();
+
+	let client = Arc::new(TestClientBuilder::new().build());
+	let source = TestClientBuilder::new().build();
+	for _ in 0..10 {
+		build_block(&client, None, false);
+		build_block(&source, None, false);
+	}
+	let info = client.info();
+	assert_eq!(info.best_hash, source.info().best_hash);
+
+	let protocol_name = ProtocolName::Static("");
+	let proxy_block_downloader = Arc::new(ProxyBlockDownloader::new(protocol_name.clone()));
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		client.clone(),
+		1,
+		8,
+		protocol_name,
+		proxy_block_downloader,
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+	sync.update_chain_info(&info.best_hash, info.best_number);
+
+	// Ten blocks are downloaded and queued for import, of which the client has imported the
+	// first two.
+	let downloaded = (0..10).map(|_| build_block(&source, None, false)).collect::<Vec<_>>();
+	for (i, block) in downloaded.iter().enumerate() {
+		sync.queue_blocks.insert(block.hash());
+		sync.on_block_queued(&block.hash(), 11 + i as u64);
+	}
+	for block in &downloaded[..2] {
+		block_on(client.import(BlockOrigin::Own, block.clone())).unwrap();
+	}
+	let info = client.info();
+	assert_eq!((info.best_number, info.best_hash), (12, downloaded[1].hash()));
+
+	// Reporting where the client is now does not start the sync over, which would download the
+	// queued blocks again.
+	sync.update_chain_info(&info.best_hash, info.best_number);
+
+	assert_eq!(sync.best_queued_number, 20);
+	assert!(sync.take_actions().next().is_none());
+}
+
+/// The same defect as it hit an RPC node (paritytech/polkadot-sdk#12364): we synced one fork and
+/// were told about blocks of another fork, and then a block of that other fork is finalized. The
+/// client makes the finalized block our best block again, below the fork we synced, which it
+/// then prunes. The strategy has to follow, and so does what we think we have in common with
+/// the peer we synced the other fork from, or the blocks after the finalized one are never
+/// asked for.
+#[test]
+fn follows_the_client_when_finality_moves_its_best_block_to_another_fork() {
+	sp_tracing::try_init_simple();
+
+	//                       ┌── #10 a10 ── #11 a11                the fork we sync first
+	// genesis ── … ── #9 ───┤
+	//                       └── #10 b10 ── #11 b11 ── #12 b12    the fork that is finalized
+	let build_branch = |markers: &[u8]| {
+		let scratch = TestClientBuilder::new().build();
+		for _ in 0..9 {
+			build_block(&scratch, None, false);
+		}
+		markers
+			.iter()
+			.map(|marker| {
+				let mut builder = BlockBuilderBuilder::new(&scratch)
+					.on_parent_block(scratch.info().best_hash)
+					.fetch_parent_block_number(&scratch)
+					.unwrap()
+					.build()
+					.unwrap();
+				builder.push_storage_change(vec![*marker], Some(vec![1])).unwrap();
+				let block = builder.build().unwrap().block;
+				block_on(scratch.import(BlockOrigin::Own, block.clone())).unwrap();
+				block
+			})
+			.collect::<Vec<_>>()
+	};
+	let first = build_branch(&[0xA0, 0xA1]);
+	let other = build_branch(&[0xB0, 0xB1, 0xB2]);
+	let (a10, a11) = (first[0].clone(), first[1].clone());
+	let (b10, b11, b12) = (other[0].clone(), other[1].clone(), other[2].clone());
+	let common = {
+		let scratch = TestClientBuilder::new().build();
+		(0..9).map(|_| build_block(&scratch, None, false)).collect::<Vec<_>>()
+	};
+	assert_eq!(common.last().unwrap().hash(), *a10.header().parent_hash());
+	assert_eq!(common.last().unwrap().hash(), *b10.header().parent_hash());
+
+	let client = Arc::new(TestClientBuilder::new().build());
+	let protocol_name = ProtocolName::Static("");
+	let proxy_block_downloader = Arc::new(ProxyBlockDownloader::new(protocol_name.clone()));
+	let mut sync = ChainSync::new(
+		ChainSyncMode::Full,
+		client.clone(),
+		1,
+		64,
+		protocol_name,
+		proxy_block_downloader.clone(),
+		GapSyncBodyPolicy::HeadersOnly,
+		None,
+		std::iter::empty(),
+	)
+	.unwrap();
+
+	// We sync the first fork from a peer: the nine blocks both forks share, then a10 and a11.
+	let peer = PeerId::random();
+	sync.add_peer(peer, a11.hash(), 11);
+
+	let mut first_fork = common.clone();
+	first_fork.push(a10.clone());
+	first_fork.push(a11.clone());
+	let request = get_block_request(&mut sync, FromBlock::Hash(a11.hash()), 11, &peer);
+
+	let mut response = first_fork.clone();
+	response.reverse();
+	sync.on_block_data(&peer, Some(request), create_block_response(response))
+		.unwrap();
+	assert!(matches!(sync.take_actions().next(), Some(SyncingAction::ImportBlocks { .. })));
+	let _ = sync.on_blocks_processed(
+		first_fork.len(),
+		first_fork.len(),
+		first_fork
+			.iter()
+			.rev()
+			.map(|b| {
+				(
+					Ok(BlockImportStatus::ImportedUnknown(
+						*b.header().number(),
+						Default::default(),
+						Some(peer),
+					)),
+					b.hash(),
+				)
+			})
+			.collect(),
+	);
+	for block in &first_fork {
+		block_on(client.import(BlockOrigin::Own, block.clone())).unwrap();
+	}
+	sync.update_chain_info(&a11.hash(), 11);
+
+	assert_eq!((sync.best_queued_number, sync.best_queued_hash), (11, a11.hash()));
+	assert_eq!(client.info().best_hash, a11.hash());
+	assert_eq!(sync.peers.get(&peer).unwrap().common_number, 11);
+
+	// Two blocks of the other fork arrive as side blocks …
+	for block in [&b10, &b11] {
+		block_on(client.import(BlockOrigin::Own, block.clone())).unwrap();
+	}
+	assert_eq!(client.info().best_number, 11);
+
+	// … and then its block 10 is finalized: the client makes it our best block again, one below
+	// the fork we synced.
+	client.finalize_block(b10.hash(), Some((*b"TEST", Vec::new()))).unwrap();
+	let info = client.info();
+	assert_eq!((info.best_number, info.best_hash), (10, b10.hash()));
+
+	sync.on_block_finalized(&info.best_hash, info.best_number);
+	sync.update_chain_info(&info.best_hash, info.best_number);
+
+	// The strategy is where the client is, and so is what we have in common with the peer we
+	// synced the other fork from.
+	assert_eq!((sync.best_queued_number, sync.best_queued_hash), (10, b10.hash()));
+	assert_eq!(sync.peers.get(&peer).unwrap().common_number, 10);
+
+	// That peer leaves and a peer that is ahead on the other fork connects: we look for what we
+	// have in common from our real best block …
+	sync.remove_peer(&peer);
+	let peer2 = PeerId::random();
+	sync.add_peer(peer2, b12.hash(), 12);
+
+	let request = take_start_request(&mut sync, &peer2, &proxy_block_downloader);
+	assert_eq!(request.from, FromBlock::Number(10));
+	assert_eq!(Some(1), request.max);
+
+	sync.on_block_data(&peer2, Some(request), create_block_response(vec![b10.clone()]))
+		.unwrap();
+	assert!(sync.take_actions().next().is_none());
+
+	// … and then ask it for the two blocks after it.
+	get_block_request(&mut sync, FromBlock::Hash(b12.hash()), 2, &peer2);
+}
