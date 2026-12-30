@@ -113,13 +113,11 @@ fn test_parse_pallet_task_list_in_wrong_place() {
 }
 
 #[test]
-fn test_parse_pallet_manual_tasks_impl_without_manual_tasks_enum() {
-	assert_pallet_parse_error! {
+fn test_parse_pallet_manual_tasks_impl_not_intercepted() {
+	let pallet = assert_pallet_parses! {
 		#[manifest_dir("../../examples/basic")]
-		#[error_regex(".*attribute must be attached to your.*")]
 		#[frame_support::pallet]
 		pub mod pallet {
-
 			impl<T: Config> frame_support::traits::Task for Task<T>
 			where
 				T: TypeInfo,
@@ -137,12 +135,14 @@ fn test_parse_pallet_manual_tasks_impl_without_manual_tasks_enum() {
 			#[pallet::pallet]
 			pub struct Pallet<T>(_);
 		}
-	}
+	};
+	assert!(pallet.tasks.is_none());
+	assert!(pallet.task_enum.is_none());
 }
 
 #[test]
-fn test_parse_pallet_manual_task_enum_non_manual_impl() {
-	assert_pallet_parses! {
+fn test_parse_pallet_manual_task_enum_not_intercepted() {
+	let pallet = assert_pallet_parses! {
 		#[manifest_dir("../../examples/basic")]
 		#[frame_support::pallet]
 		pub mod pallet {
@@ -163,12 +163,15 @@ fn test_parse_pallet_manual_task_enum_non_manual_impl() {
 			pub struct Pallet<T>(_);
 		}
 	};
+	assert!(pallet.tasks.is_some());
+	assert!(pallet.task_enum.is_none());
 }
 
 #[test]
-fn test_parse_pallet_non_manual_task_enum_manual_impl() {
-	assert_pallet_parses! {
+fn test_parse_pallet_task_enum_with_manual_impl_errors() {
+	assert_pallet_parse_error! {
 		#[manifest_dir("../../examples/basic")]
+		#[error_regex("Missing `\\#\\[pallet::tasks_experimental\\]` impl")]
 		#[frame_support::pallet]
 		pub mod pallet {
 			#[pallet::task_enum]
@@ -191,8 +194,8 @@ fn test_parse_pallet_non_manual_task_enum_manual_impl() {
 }
 
 #[test]
-fn test_parse_pallet_manual_task_enum_manual_impl() {
-	assert_pallet_parses! {
+fn test_parse_pallet_manual_task_enum_and_manual_impl_ignored() {
+	let pallet = assert_pallet_parses! {
 		#[manifest_dir("../../examples/basic")]
 		#[frame_support::pallet]
 		pub mod pallet {
@@ -212,29 +215,6 @@ fn test_parse_pallet_manual_task_enum_manual_impl() {
 			pub struct Pallet<T>(_);
 		}
 	};
-}
-
-#[test]
-fn test_parse_pallet_manual_task_enum_mismatch_ident() {
-	assert_pallet_parses! {
-		#[manifest_dir("../../examples/basic")]
-		#[frame_support::pallet]
-		pub mod pallet {
-			pub enum WrongIdent<T: Config> {
-				Something,
-			}
-
-			#[pallet::tasks_experimental]
-			impl<T: Config> frame_support::traits::Task for MyCustomTaskEnum<T>
-			where
-				T: TypeInfo,
-			{}
-
-			#[pallet::config]
-			pub trait Config: frame_system::Config {}
-
-			#[pallet::pallet]
-			pub struct Pallet<T>(_);
-		}
-	};
+	assert!(pallet.tasks.is_none());
+	assert!(pallet.task_enum.is_none());
 }
