@@ -1,0 +1,26 @@
+title: Bump Rust 1.100
+doc:
+- audience: Node Dev
+  description: |-
+    Moves CI to Rust 1.100.1. Bumps `trybuild` (the new Cargo build directory layout) and `memfd`
+    (rustix 0.37 no longer builds for wasm under 1.100), updates the UI test expectations, finds
+    the PVF worker binaries in the new build directory layout, and allows the clippy lints that
+    1.100 newly reports in the workspace lint config instead of rewriting code.
+    `sc-hop` and `pallet-revive-eth-rpc` now use the atomic `try_update` (still unstable in Rust 1.93)
+    instead of the deprecated `fetch_update`.
+- audience: Runtime Dev
+  description: |-
+    `CloneNoBound` allows `clippy::clone_on_copy` in the generated impl.
+crates:
+- name: frame-support-procedural
+  bump: patch
+- name: pallet-revive-eth-rpc
+  bump: patch
+- name: polkadot-node-core-pvf
+  bump: patch
+- name: sc-hop
+  bump: patch
+- name: sc-network-statement
+  bump: none
+- name: sp-runtime-interface
+  bump: none
