@@ -638,16 +638,14 @@ where
 					})
 					.await;
 
-				for a in current.drain() {
-					self.connected_authorities.remove(&a);
-				}
+				current.clear();
 			}
 		}
 
 		// peer has new authority set.
 		for (peer_id, new) in authority_ids {
 			// If the peer is connected _and_ the authority IDs have changed.
-			if let Some(prev) = self.connected_peers.get(&peer_id).filter(|x| x != &&new) {
+			if self.connected_peers.get(&peer_id).is_some_and(|prev| prev != &new) {
 				sender
 					.send_message(NetworkBridgeRxMessage::UpdatedAuthorityIds {
 						peer_id,
@@ -655,14 +653,18 @@ where
 					})
 					.await;
 
-				prev.iter().for_each(|a| {
-					self.connected_authorities.remove(a);
-				});
-				new.iter().for_each(|a| {
-					self.connected_authorities.insert(a.clone(), peer_id);
-				});
-
 				self.connected_peers.insert(peer_id, new);
+			}
+		}
+
+		// Several connected peers can carry the same authority, so an authority is only gone once
+		// none of them does.
+		self.connected_authorities.retain(|authority, peer_id| {
+			self.connected_peers.get(peer_id).is_some_and(|ids| ids.contains(authority))
+		});
+		for (peer_id, authority_ids) in &self.connected_peers {
+			for authority in authority_ids {
+				self.connected_authorities.entry(authority.clone()).or_insert(*peer_id);
 			}
 		}
 	}
