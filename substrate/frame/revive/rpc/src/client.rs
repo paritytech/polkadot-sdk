@@ -388,7 +388,7 @@ impl SubscriptionGapQueue {
 	pub fn mark_done(&self) {
 		let res = self
 			.pending
-			.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_sub(1));
+			.try_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_sub(1));
 		if res.is_err() {
 			debug_assert!(false, "subscription gap queue pending counter underflowed");
 			log::error!(target: LOG_TARGET,

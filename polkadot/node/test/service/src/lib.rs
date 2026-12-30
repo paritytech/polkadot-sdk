@@ -59,7 +59,7 @@ use sp_state_machine::BasicExternalities;
 use std::{
 	collections::HashSet,
 	net::{Ipv4Addr, SocketAddr},
-	path::PathBuf,
+	path::{Path, PathBuf},
 	sync::Arc,
 };
 use substrate_test_client::{
@@ -117,14 +117,20 @@ pub fn new_full<OverseerGenerator: OverseerGen>(
 	}
 }
 
-fn get_relative_workers_path_for_test() -> PathBuf {
-	// If no explicit worker path is passed in, we need to specify it ourselves as test binaries
-	// are in the "deps/" directory, one level below where the worker binaries are generated.
-	let mut exe_path = std::env::current_exe()
+/// Returns the directory of the worker binaries, for tests that do not pass one explicitly.
+///
+/// The workers are built in the profile's output directory (e.g. `target/debug`) and test binaries
+/// are below it: in `deps/`, or in `build/<package>/<hash>/out/` with the build directory layout of
+/// newer Cargo versions.
+pub fn get_relative_workers_path_for_test() -> PathBuf {
+	let exe_path = std::env::current_exe()
 		.expect("for test purposes it's reasonable to expect that this will not fail");
-	let _ = exe_path.pop();
-	let _ = exe_path.pop();
 	exe_path
+		.ancestors()
+		.find(|dir| matches!(dir.file_name().and_then(|name| name.to_str()), Some("deps" | "build")))
+		.and_then(Path::parent)
+		.map(Path::to_path_buf)
+		.unwrap_or_else(|| exe_path.parent().and_then(Path::parent).unwrap_or(&exe_path).to_path_buf())
 }
 
 /// Returns a prometheus config usable for testing.

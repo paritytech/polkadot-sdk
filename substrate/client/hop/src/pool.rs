@@ -1299,12 +1299,12 @@ fn parse_hex_hash(stem: &str) -> Option<HopHash> {
 }
 
 /// Atomically subtract `accounted` from `counter`, clamped so the counter
-/// cannot underflow. The CAS retry inside `fetch_update` keeps the clamp
+/// cannot underflow. The CAS retry inside `try_update` keeps the clamp
 /// value fresh — a plain `counter.fetch_sub(accounted.min(counter.load()), …)`
 /// would race with concurrent releases on the same counter and could wrap
 /// to near `u64::MAX`.
 fn saturating_release(counter: &AtomicU64, accounted: u64) {
-	let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
+	let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
 		Some(previous - accounted.min(previous))
 	});
 }

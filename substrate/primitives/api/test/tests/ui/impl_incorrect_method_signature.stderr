@@ -1,30 +1,25 @@
 error[E0603]: struct `RuntimeVersion` is private
- --> tests/ui/impl_incorrect_method_signature.rs:37:27
-  |
- 37 |         fn version() -> sp_api::RuntimeVersion {
-    |                                 ^^^^^^^^^^^^^^ private struct
-    |
+  --> tests/ui/impl_incorrect_method_signature.rs:37:27
+   |
+37 |         fn version() -> sp_api::RuntimeVersion {
+   |                                 ^^^^^^^^^^^^^^ private struct
+   |
 note: the struct `RuntimeVersion` is defined here
-   --> $WORKSPACE/substrate/primitives/api/src/lib.rs
-    |
-    | use sp_version::RuntimeVersion;
-    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
-help: consider importing this struct instead
-    |
- 37 -         fn version() -> sp_api::RuntimeVersion {
- 37 +         fn version() -> sp_version::RuntimeVersion {
-    |
+  --> $WORKSPACE/substrate/primitives/api/src/lib.rs
+   |
+   | use sp_version::RuntimeVersion;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: import `RuntimeVersion` directly
-    |
- 37 -         fn version() -> sp_api::RuntimeVersion {
- 37 +         fn version() -> sp_version::RuntimeVersion {
-    |
+   |
+37 -         fn version() -> sp_api::RuntimeVersion {
+37 +         fn version() -> sp_version::RuntimeVersion {
+   |
 
 error[E0053]: method `test` has an incompatible type for trait
   --> tests/ui/impl_incorrect_method_signature.rs:33:17
    |
 33 |         fn test(data: String) {}
-   |                       ^^^^^^ expected `u64`, found `std::string::String`
+   |                       ^^^^^^ expected `u64`, found `String`
    |
 note: type in trait
   --> tests/ui/impl_incorrect_method_signature.rs:27:17
@@ -32,7 +27,7 @@ note: type in trait
 27 |         fn test(data: u64);
    |                       ^^^
    = note: expected signature `fn(u64)`
-              found signature `fn(std::string::String)`
+              found signature `fn(String)`
 help: change the parameter type to match the trait
    |
 33 -         fn test(data: String) {}

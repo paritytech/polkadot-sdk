@@ -54,4 +54,4 @@ error: associated function `error_metadata` is never used
    |               ^^^^^^ associated function in this implementation
    |
    = note: `-D dead-code` implied by `-D warnings`
-   = help: to override `-D warnings` add `#[allow(dead_code)]`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
