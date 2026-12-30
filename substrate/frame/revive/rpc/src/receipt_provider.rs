@@ -719,6 +719,8 @@ impl<B: BlockInfoProvider> ReceiptProvider<B> {
 	/// Get logs that match the given filter.
 	///
 	/// `resolve_block_number` converts a [`BlockNumberOrTag`] to a concrete block number.
+	///
+	/// Fails with [`FilterError::TooManyLogs`] if more than `MAX_LOG_RESULTS` logs match.
 	pub async fn logs<Fut>(
 		&self,
 		filter: Option<Filter>,
@@ -790,16 +792,14 @@ impl<B: BlockInfoProvider> ReceiptProvider<B> {
 			separated.push_unseparated(")");
 		}
 
+		// Fetch one row past the limit to tell a full result from a truncated one.
 		qb.push(" ORDER BY block_number, log_index LIMIT ")
-			.push_bind(MAX_LOG_RESULTS as i64);
+			.push_bind(MAX_LOG_RESULTS as i64 + 1);
 
 		let logs = qb.build().try_map(parse_log_row).fetch_all(&self.db_ctx.pool).await?;
 
-		if logs.len() == MAX_LOG_RESULTS {
-			log::warn!(
-				target: LOG_TARGET,
-				"Log query hit limit of {MAX_LOG_RESULTS}; results may be truncated",
-			);
+		if logs.len() > MAX_LOG_RESULTS {
+			anyhow::bail!(FilterError::TooManyLogs(MAX_LOG_RESULTS));
 		}
 
 		Ok(logs)
@@ -1263,12 +1263,10 @@ mod tests {
 	}
 
 	#[sqlx::test]
-	async fn logs_are_ordered_by_block_and_log_index_before_truncation(
-		pool: SqlitePool,
-	) -> anyhow::Result<()> {
+	async fn logs_are_ordered_and_rejected_above_the_limit(pool: SqlitePool) -> anyhow::Result<()> {
 		// Arrange
 		let provider = setup_sqlite_provider(pool).await;
-		let logs_per_block = MAX_LOG_RESULTS as u64 / 2 + 1;
+		let logs_per_block = MAX_LOG_RESULTS as u64 / 2;
 		let expected = (1..=2u64)
 			.flat_map(|block_number| {
 				(0..logs_per_block).map(move |log_index| Log {
@@ -1305,17 +1303,41 @@ mod tests {
 				.await?;
 		}
 
+		let filter = Filter::new().from_block(0u64).to_block(2u64);
+		let resolve_block_number = mock_resolve_block_number_with_latest(2);
+
 		// Act
-		let logs = provider
-			.logs(
-				Some(Filter::new().from_block(1u64).to_block(2u64)),
-				mock_resolve_block_number_with_latest(2),
+		let logs = provider.logs(Some(filter.clone()), &resolve_block_number).await?;
+
+		// Assert: a result of exactly the limit is complete.
+		assert_eq!(logs.len(), MAX_LOG_RESULTS);
+		assert_eq!(logs, expected);
+
+		// Act: one more log pushes the query over the limit.
+		let receipt = ReceiptInfo {
+			transaction_hash: H256::from_low_u64_be(10),
+			logs: vec![Log {
+				block_hash: H256::from_low_u64_be(11),
+				block_number: 0.into(),
+				transaction_hash: H256::from_low_u64_be(10),
+				..Default::default()
+			}],
+			..Default::default()
+		};
+		provider
+			.insert(
+				&MockBlockInfo { hash: H256::from_low_u64_be(12), number: 0 },
+				&[(TransactionSigned::default(), receipt)],
+				&H256::from_low_u64_be(11),
 			)
 			.await?;
+		let err = provider.logs(Some(filter), &resolve_block_number).await.unwrap_err();
 
 		// Assert
-		assert_eq!(logs.len(), MAX_LOG_RESULTS);
-		assert_eq!(logs, expected.into_iter().take(MAX_LOG_RESULTS).collect::<Vec<_>>());
+		assert_eq!(
+			err.downcast_ref::<FilterError>(),
+			Some(&FilterError::TooManyLogs(MAX_LOG_RESULTS))
+		);
 		Ok(())
 	}
 

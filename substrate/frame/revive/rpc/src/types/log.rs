@@ -304,6 +304,8 @@ pub enum FilterError {
 	InvalidBlockRange,
 	#[error("block range extends into the future")]
 	BlockRangeFuture,
+	#[error("query matches more than {0} logs, narrow the block range or the filter")]
+	TooManyLogs(usize),
 }
 
 #[cfg(test)]

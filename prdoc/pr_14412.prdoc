@@ -1,0 +1,19 @@
+title: 'eth-rpc: return an error when eth_getLogs matches too many logs'
+doc:
+- audience: Node Operator
+  description: |-
+    `eth_getLogs` returns at most 10,000 logs. A query that matched more used to return the first
+    10,000 as a normal response. It now fails with the error `query matches more than 10000 logs,
+    narrow the block range or the filter`. A query that matches exactly 10,000 logs still succeeds.
+
+    Clients that query wide block ranges have to handle this error by splitting the range into
+    smaller ones or by narrowing the addresses or topics. The eth-rpc server needs no configuration
+    change.
+- audience: Node Dev
+  description: |-
+    `FilterError` has a new variant `TooManyLogs(usize)`, which `ReceiptProvider::logs` returns
+    when more logs match than the limit it carries. Code that matches `FilterError` exhaustively
+    has to add an arm for it.
+crates:
+- name: pallet-revive-eth-rpc
+  bump: major
