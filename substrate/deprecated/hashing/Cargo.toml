@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Hashing primitives (deprecated: use sp-crypto-hashing for new applications)"
 documentation = "https://docs.rs/sp-crypto-hashing"
 
+[lints]
+workspace = true
+
 [badges]
 maintenance = { status = "deprecated" }
 

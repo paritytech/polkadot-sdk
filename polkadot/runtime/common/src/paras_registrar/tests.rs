@@ -18,10 +18,7 @@
 
 #[cfg(test)]
 use super::*;
-use crate::{
-	mock::conclude_pvf_checking, paras_registrar, paras_registrar::mock::*,
-	traits::Registrar as RegistrarTrait,
-};
+use crate::{mock::conclude_pvf_checking, paras_registrar, paras_registrar::mock::*};
 use frame_support::{assert_noop, assert_ok};
 use pallet_balances::Error as BalancesError;
 use polkadot_primitives::SessionIndex;

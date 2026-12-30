@@ -22,7 +22,7 @@
 //! ### Fixed Point Types in Practice
 //!
 //! If one needs to exceed the value of one (1), then
-//! [`FixedU64`](FixedU64) (and its signed and `u128` counterparts) can be utilized.
+//! [`FixedU64`] (and its signed and `u128` counterparts) can be utilized.
 //! Take for example this very rudimentary pricing mechanism, where we wish to calculate the demand
 //! / supply to get a price for some on-chain compute:
 #![doc = docify::embed!(
@@ -34,7 +34,7 @@
 //!
 //! #### Fixed Point Types in Practice
 //!
-//! Just as with [`PerThing`](PerThing), you can also perform regular mathematical
+//! Just as with [`PerThing`], you can also perform regular mathematical
 //! expressions:
 #![doc = docify::embed!(
 	"./src/lib.rs",

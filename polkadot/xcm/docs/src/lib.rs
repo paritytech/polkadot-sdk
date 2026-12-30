@@ -27,16 +27,16 @@
 //!
 //! ## Getting started
 //!
-//! Head over to the [fundamentals](fundamentals) section.
-//! Then, go to the [guides](guides), to learn about how to do things with XCM.
+//! Head over to the [fundamentals] section.
+//! Then, go to the [guides], to learn about how to do things with XCM.
 //!
 //! ## Cookbook
 //!
-//! There's also the [cookbook](cookbook) for useful recipes for XCM.
+//! There's also the [cookbook] for useful recipes for XCM.
 //!
 //! ## Glossary
 //!
-//! There's a [glossary](glossary) with common terms used throughout the docs.
+//! There's a [glossary] with common terms used throughout the docs.
 //!
 //! ## Contribute
 //!

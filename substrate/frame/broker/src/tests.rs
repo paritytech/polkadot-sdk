@@ -724,7 +724,7 @@ fn setup_instapool_revenue() {
 	assert_ok!(Broker::do_reserve(Schedule::truncate_from(vec![item])));
 	assert_ok!(Broker::do_start_sales(100, 2));
 	advance_to(2);
-	let region = Broker::do_purchase(1, u64::max_value()).unwrap();
+	let region = Broker::do_purchase(1, u64::MAX).unwrap();
 	assert_ok!(Broker::do_pool(region, None, 2, Final));
 	assert_ok!(Broker::do_purchase_credit(1, 20, 1));
 	advance_to(8);
@@ -864,7 +864,7 @@ fn drop_history_works_with_revenue_from_the_relay_chain() {
 			OnDemandEnabled::set(false);
 			assert_ok!(Broker::do_start_sales(100, 1));
 			advance_to(2);
-			let mut region = Broker::do_purchase(1, u64::max_value()).unwrap();
+			let mut region = Broker::do_purchase(1, u64::MAX).unwrap();
 			// Place region in pool. Active in pool timeslices 4, 5, 6 = rcblocks 8, 10, 12; we
 			// expect to make/receive revenue reports on blocks 10, 12, 14.
 			assert_ok!(Broker::do_pool(region, Some(1), 1, Final));
@@ -928,7 +928,7 @@ fn instapool_payouts_work_with_revenue_from_the_relay_chain() {
 		assert_ok!(Broker::do_reserve(Schedule::truncate_from(vec![item])));
 		assert_ok!(Broker::do_start_sales(100, 2));
 		advance_to(2);
-		let region = Broker::do_purchase(1, u64::max_value()).unwrap();
+		let region = Broker::do_purchase(1, u64::MAX).unwrap();
 		assert_eq!(revenue(), 100);
 		assert_ok!(Broker::do_pool(region, None, 2, Final));
 		assert_ok!(Broker::do_purchase_credit(1, 20, 1));
@@ -958,7 +958,7 @@ fn instapool_claim_does_not_consume_unsettled_timeslices() {
 	TestExt::new().endow(1, 1000).execute_with(|| {
 		assert_ok!(Broker::do_start_sales(100, 1));
 		advance_to(2);
-		let region = Broker::do_purchase(1, u64::max_value()).unwrap();
+		let region = Broker::do_purchase(1, u64::MAX).unwrap();
 		assert_ok!(Broker::do_pool(region, None, 2, Final));
 		assert_ok!(Broker::do_purchase_credit(1, 20, 1));
 
@@ -1020,7 +1020,7 @@ fn instapool_claim_skips_dropped_history() {
 	TestExt::new().contribution_timeout(4).endow(1, 1000).execute_with(|| {
 		assert_ok!(Broker::do_start_sales(100, 1));
 		advance_to(2);
-		let region = Broker::do_purchase(1, u64::max_value()).unwrap();
+		let region = Broker::do_purchase(1, u64::MAX).unwrap();
 		assert_ok!(Broker::do_pool(region, None, 2, Final));
 		assert_ok!(Broker::do_purchase_credit(1, 30, 1));
 
@@ -1488,7 +1488,7 @@ fn instapool_contributions_cannot_be_duplicated_through_repooling() {
 		assert_ok!(Broker::do_start_sales(100, 1));
 		advance_to(2);
 
-		let region_id = Broker::do_purchase(1, u64::max_value()).unwrap();
+		let region_id = Broker::do_purchase(1, u64::MAX).unwrap();
 		let region = Regions::<Test>::get(&region_id).unwrap();
 
 		// Pooling the same region provisionally twice only counts it once.
@@ -2592,7 +2592,7 @@ fn enable_auto_renew_twice_is_rejected() {
 	TestExt::new().endow(1, 1000).limit_cores_offered(Some(10)).execute_with(|| {
 		assert_ok!(Broker::do_start_sales(100, 5));
 		advance_to(2);
-		let region_id = Broker::do_purchase(1, u64::max_value()).unwrap();
+		let region_id = Broker::do_purchase(1, u64::MAX).unwrap();
 		assert_ok!(Broker::do_assign(region_id, Some(1), 1001, Final));
 
 		// First enable succeeds via the `workload_end_hint` branch.

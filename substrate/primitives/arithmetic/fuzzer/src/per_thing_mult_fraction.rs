@@ -41,7 +41,7 @@ fn main() {
 			check_reciprocal_mul::<Percent>(n, d);
 			check_reciprocal_mul::<Perbill>(n, d);
 			check_reciprocal_mul::<Perquintill>(n, d);
-		})
+		});
 	}
 }
 

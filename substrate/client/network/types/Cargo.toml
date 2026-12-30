@@ -9,6 +9,9 @@ homepage.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/sc-network-types"
 
+[lints]
+workspace = true
+
 [dependencies]
 bs58 = { workspace = true, default-features = true }
 bytes = { workspace = true, default-features = false }

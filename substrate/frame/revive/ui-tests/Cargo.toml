@@ -9,6 +9,9 @@ repository.workspace = true
 edition.workspace = true
 description = "UI tests for pallet-revive."
 
+[lints]
+workspace = true
+
 [dependencies]
 alloy-core = { workspace = true, features = ["rlp", "sol-types"] }
 codec = { workspace = true }

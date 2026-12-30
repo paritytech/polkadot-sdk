@@ -2129,7 +2129,7 @@ pub mod pallet_macros {
 	/// should be used.
 	///
 	/// For more information, look at the types that implement
-	/// [`frame_support::StorageHasher`](frame_support::StorageHasher).
+	/// [`frame_support::StorageHasher`].
 	///
 	/// Lastly, it's recommended for hashers with "concat" to have reversible hashes. Refer to
 	/// the implementors section of
@@ -2139,13 +2139,13 @@ pub mod pallet_macros {
 	///
 	/// Internally, every storage type generates a "prefix". This prefix serves as the initial
 	/// segment of the key utilized to store values in the on-chain state (i.e., the final key
-	/// used in [`sp_io::storage`](sp_io::storage)). For all storage types, the following rule
+	/// used in [`sp_io::storage`]). For all storage types, the following rule
 	/// applies:
 	///
 	/// > The storage prefix begins with `twox128(pallet_prefix) ++ twox128(STORAGE_PREFIX)`,
 	/// > where
 	/// > `pallet_prefix` is the name assigned to the pallet instance in
-	/// > [`frame_support::construct_runtime`](frame_support::construct_runtime), and
+	/// > [`frame_support::construct_runtime`], and
 	/// > `STORAGE_PREFIX` is the name of the `type` aliased to a particular storage type, such
 	/// > as
 	/// > `Foo` in `type Foo<T> = StorageValue<..>`.

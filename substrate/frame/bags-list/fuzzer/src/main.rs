@@ -89,6 +89,6 @@ fn main() {
 			}
 
 			assert!(BagsList::do_try_state().is_ok());
-		})
+		});
 	});
 }
