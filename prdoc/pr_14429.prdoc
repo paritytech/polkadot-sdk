@@ -10,3 +10,5 @@ doc:
 crates:
 - name: frame-system
   bump: major
+- name: frame-executive
+  bump: none
