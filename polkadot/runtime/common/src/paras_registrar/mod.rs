@@ -452,6 +452,8 @@ pub mod pallet {
 
 		/// Schedule a parachain upgrade.
 		///
+		/// The para must be registered and neither onboarding nor offboarding.
+		///
 		/// This will kick off a check of `new_code` by all validators. After the majority of the
 		/// validators have reported on the validity of the code, the code will either be enacted
 		/// or the upgrade will be rejected. If the code will be enacted, the current code of the
@@ -713,8 +715,9 @@ impl<T: Config> registrar_primitives::ParachainRegistrar for Pallet<T> {
 	fn check_code_upgrade(para_id: u32, code_len: u32) -> Result<(), ()> {
 		let id = ParaId::from(para_id);
 		let max = configuration::ActiveConfig::<T>::get().max_code_size as u32;
-		// `paras` would still schedule an upgrade while onboarding, where a rejected genesis PVF
-		// leaves it behind, or while offboarding.
+		// The same refusals as scheduling the upgrade itself: a para that is not registered, one
+		// that is onboarding, where a rejected genesis PVF would leave the upgrade behind, or one
+		// that is offboarding.
 		if !paras::Pallet::<T>::is_valid_para(id) ||
 			!polkadot_runtime_parachains::can_upgrade_validation_code::<T>(id) ||
 			code_len > max ||

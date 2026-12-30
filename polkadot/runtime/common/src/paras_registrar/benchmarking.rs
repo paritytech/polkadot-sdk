@@ -186,11 +186,15 @@ mod benchmarks {
 	fn schedule_code_upgrade(
 		b: Linear<MIN_CODE_SIZE, MAX_CODE_SIZE>,
 	) -> Result<(), BenchmarkError> {
-		let new_code = ValidationCode(vec![0; b as usize]);
-		let para_id = ParaId::from(1000);
+		// Not the code `register_para` onboards with: upgrading to the current code is a no-op.
+		let new_code = ValidationCode(vec![1; b as usize]);
+		let para_id = register_para::<T>(LOWEST_PUBLIC_ID.into());
+		next_scheduled_session::<T>();
 
 		#[extrinsic_call]
-		_(RawOrigin::Root, para_id, new_code);
+		_(RawOrigin::Root, para_id, new_code.clone());
+
+		assert_eq!(paras::FutureCodeHash::<T>::get(para_id), Some(new_code.hash()));
 
 		Ok(())
 	}

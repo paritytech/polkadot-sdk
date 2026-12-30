@@ -314,6 +314,52 @@ fn schedule_code_upgrade_external_rejects_oversized_new_validation_code() {
 }
 
 #[test]
+fn schedule_code_upgrade_external_rejects_a_para_that_is_not_live() {
+	let live = ParaId::from(1_u32);
+	let offboarding = ParaId::from(2_u32);
+	let onboarding = ParaId::from(3_u32);
+	let unknown = ParaId::from(4_u32);
+	let genesis_args = |code: u8| ParaGenesisArgs {
+		para_kind: ParaKind::Parathread,
+		genesis_head: dummy_head_data(),
+		validation_code: ValidationCode(vec![code; 32]),
+	};
+
+	let genesis_config = MockGenesisConfig {
+		paras: GenesisConfig {
+			paras: vec![(live, genesis_args(1)), (offboarding, genesis_args(2))],
+			..Default::default()
+		},
+		..Default::default()
+	};
+
+	new_test_ext(genesis_config).execute_with(|| {
+		let schedule = |id| {
+			Paras::schedule_code_upgrade_external(
+				id,
+				ValidationCode(vec![9u8; 32]),
+				UpgradeStrategy::ApplyAtExpectedBlock,
+			)
+		};
+
+		// No lifecycle at all: never registered, or only reserved in the registrar.
+		assert_noop!(schedule(unknown), Error::<Test>::NotRegistered);
+
+		assert_ok!(Paras::schedule_para_initialize(onboarding, genesis_args(3)));
+		assert_noop!(schedule(onboarding), Error::<Test>::NotRegistered);
+
+		assert_ok!(Paras::schedule_para_cleanup(offboarding));
+		assert_noop!(schedule(offboarding), Error::<Test>::NotRegistered);
+
+		assert_ok!(schedule(live));
+		assert!(FutureCodeHash::<Test>::get(live).is_some());
+		for not_live in [unknown, onboarding, offboarding] {
+			assert!(FutureCodeHash::<Test>::get(not_live).is_none());
+		}
+	});
+}
+
+#[test]
 fn para_past_code_pruning_in_initialize() {
 	let code_retention_period = 10;
 	let paras = vec![
