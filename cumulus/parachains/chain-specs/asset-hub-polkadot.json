@@ -11,7 +11,10 @@
     "/dns/boot-asset-hub-polkadot.stakeworld.io/tcp/443/wss/p2p/12D3KooWD8pxR4Ervm4tLsmsxNc82ouSQxaYWYWmVnrT5bYhAxQv",
     "/dns/bootnode1-asset-hub-polkadot.helixstreet.io/tcp/22081/ws/p2p/12D3KooWACcsvNT1Kdt6iMUaZPLSnzx5pjMP7DgbNJco2pPkH2cC",
     "/dns/bootnode1-asset-hub-polkadot.helixstreet.io/tcp/443/wss/p2p/12D3KooWACcsvNT1Kdt6iMUaZPLSnzx5pjMP7DgbNJco2pPkH2cC",
-    "/dns/bootnode1-asset-hub-polkadot.helixstreet.io/udp/22081/webrtc-direct/certhash/uEiA2d1xnFfaJaZl6AsPA97K8iT8t_webQ2j6pkSQhSqmMw/p2p/12D3KooWACcsvNT1Kdt6iMUaZPLSnzx5pjMP7DgbNJco2pPkH2cC"
+    "/dns/bootnode1-asset-hub-polkadot.helixstreet.io/udp/22081/webrtc-direct/certhash/uEiA2d1xnFfaJaZl6AsPA97K8iT8t_webQ2j6pkSQhSqmMw/p2p/12D3KooWACcsvNT1Kdt6iMUaZPLSnzx5pjMP7DgbNJco2pPkH2cC",
+    "/dns/boot.ah-polkadot.rubynodes.io/tcp/30333/ws/p2p/12D3KooWPxAjZ6h1ig8cYQXPU8HcipUESqBjRUGWuLojNRbszGxw",
+    "/dns/boot.ah-polkadot.rubynodes.io/tcp/443/wss/p2p/12D3KooWPxAjZ6h1ig8cYQXPU8HcipUESqBjRUGWuLojNRbszGxw",
+    "/dns/boot.ah-polkadot.rubynodes.io/udp/30333/webrtc-direct/certhash/uEiAtt8NGgLtU3WQeK7g1REr_uDygIU2lD02TUKhj51desQ/p2p/12D3KooWPxAjZ6h1ig8cYQXPU8HcipUESqBjRUGWuLojNRbszGxw"
   ],
   "telemetryEndpoints": null,
   "protocolId": null,
