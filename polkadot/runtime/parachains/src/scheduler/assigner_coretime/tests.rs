@@ -302,6 +302,97 @@ fn assign_core_enforces_higher_or_equal_block_number() {
 }
 
 #[test]
+fn assign_core_with_adjusted_begin_replaces_last_entry() {
+	let core_idx = CoreIndex(0);
+
+	new_test_ext(GenesisConfigBuilder::default().build()).execute_with(|| {
+		run_to_block(1, |n| if n == 1 { Some(Default::default()) } else { None });
+
+		// Existing assignment, so `begin` within the claim queue gets adjusted.
+		assert_ok!(assign_core::<Test>(core_idx, 1, default_test_assignments(), None));
+		run_to_block(10, |_| None);
+
+		let lookahead = configuration::ActiveConfig::<Test>::get().scheduler_params.lookahead;
+		let claim_queue_end = System::block_number() + 1 + lookahead;
+
+		// Two full core assignments, both adjusted to `claim_queue_end`.
+		assert_ok!(assign_core::<Test>(
+			core_idx,
+			5,
+			vec![(CoreAssignment::Task(1), PartsOf57600::FULL)],
+			None,
+		));
+		assert_ok!(assign_core::<Test>(
+			core_idx,
+			6,
+			vec![(CoreAssignment::Task(2), PartsOf57600::FULL)],
+			None,
+		));
+
+		// The second one replaces the first.
+		assert_eq!(
+			CoreSchedules::<Test>::get((claim_queue_end, core_idx)),
+			Some(Schedule {
+				assignments: vec![(CoreAssignment::Task(2), PartsOf57600::FULL)],
+				end_hint: None,
+				next_schedule: None,
+			})
+		);
+	});
+}
+
+#[test]
+fn assign_core_with_adjusted_begin_appends_split_assignment() {
+	let core_idx = CoreIndex(0);
+
+	new_test_ext(GenesisConfigBuilder::default().build()).execute_with(|| {
+		run_to_block(1, |n| if n == 1 { Some(Default::default()) } else { None });
+
+		// Existing assignment, so `begin` within the claim queue gets adjusted.
+		assert_ok!(assign_core::<Test>(core_idx, 1, default_test_assignments(), None));
+		run_to_block(10, |_| None);
+
+		let lookahead = configuration::ActiveConfig::<Test>::get().scheduler_params.lookahead;
+		let claim_queue_end = System::block_number() + 1 + lookahead;
+
+		// Full core assignment, adjusted to `claim_queue_end`.
+		assert_ok!(assign_core::<Test>(
+			core_idx,
+			5,
+			vec![(CoreAssignment::Task(1), PartsOf57600::FULL)],
+			None,
+		));
+
+		// Next assignment split into two calls, both adjusted to `claim_queue_end`.
+		assert_ok!(assign_core::<Test>(
+			core_idx,
+			6,
+			vec![(CoreAssignment::Task(2), PartsOf57600(28800))],
+			None,
+		));
+		assert_ok!(assign_core::<Test>(
+			core_idx,
+			6,
+			vec![(CoreAssignment::Task(3), PartsOf57600(28800))],
+			None,
+		));
+
+		// The first call replaces the full core assignment, the second one is appended.
+		assert_eq!(
+			CoreSchedules::<Test>::get((claim_queue_end, core_idx)),
+			Some(Schedule {
+				assignments: vec![
+					(CoreAssignment::Task(2), PartsOf57600(28800)),
+					(CoreAssignment::Task(3), PartsOf57600(28800)),
+				],
+				end_hint: None,
+				next_schedule: None,
+			})
+		);
+	});
+}
+
+#[test]
 fn assign_core_enforces_well_formed_schedule() {
 	let core_idx = CoreIndex(0);
 

@@ -1,0 +1,14 @@
+title: 'Coretime assigner: don''t merge separate assignments adjusted to the same `begin`'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `assign_core` moves a `begin` that is already inside the claim queue to the end of the claim
+    queue. Two delayed assignments for the same core could end up on the same block and were
+    appended into one schedule, so the core alternated between them.
+
+    New assignments are now only appended if they fit into a full core together with the existing
+    ones. Otherwise they replace them.
+
+crates:
+- name: polkadot-runtime-parachains
+  bump: patch
