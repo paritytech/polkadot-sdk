@@ -120,7 +120,7 @@ mod create_pool {
 
 	#[test]
 	fn success() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			assert_eq!(NextPoolId::<MockRuntime>::get(), 0);
 
 			System::set_block_number(10);
@@ -241,7 +241,7 @@ mod create_pool {
 
 	#[test]
 	fn success_same_assets() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			assert_eq!(NextPoolId::<MockRuntime>::get(), 0);
 
 			System::set_block_number(10);
@@ -296,7 +296,7 @@ mod create_pool {
 
 	#[test]
 	fn fails_for_non_existent_asset() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let valid_asset = NativeOrWithId::<u32>::WithId(1);
 			let invalid_asset = NativeOrWithId::<u32>::WithId(200);
 
@@ -340,7 +340,7 @@ mod create_pool {
 
 	#[test]
 	fn fails_for_not_permissioned() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 100;
 			let staked_asset_id = NativeOrWithId::<u32>::Native;
 			let reward_asset_id = NativeOrWithId::<u32>::WithId(1);
@@ -362,7 +362,7 @@ mod create_pool {
 
 	#[test]
 	fn create_pool_with_caller_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			assert_eq!(NextPoolId::<MockRuntime>::get(), 0);
 
 			System::set_block_number(10);
@@ -400,7 +400,7 @@ mod stake {
 
 	#[test]
 	fn success() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 1;
 			create_default_pool();
 			let pool_id = 0;
@@ -469,7 +469,7 @@ mod stake {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 1;
 			assert_err!(
 				StakingRewards::stake(RuntimeOrigin::signed(user), 999, 1000),
@@ -480,7 +480,7 @@ mod stake {
 
 	#[test]
 	fn fails_for_insufficient_balance() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 1;
 			create_default_pool();
 			let pool_id = 0;
@@ -503,7 +503,7 @@ mod unstake {
 
 	#[test]
 	fn success() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 1;
 			create_default_pool();
 			let pool_id = 0;
@@ -544,7 +544,7 @@ mod unstake {
 
 	#[test]
 	fn unstake_for_other() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let staker = 1;
 			let caller = 2;
 			let pool_id = 0;
@@ -580,7 +580,7 @@ mod unstake {
 
 	#[test]
 	fn post_expiry_interactions_do_not_underflow() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let staker = 1;
 			let caller = 2;
 			let pool_id = 0;
@@ -623,7 +623,7 @@ mod unstake {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 1;
 			let non_existent_pool_id = 999;
 
@@ -642,7 +642,7 @@ mod unstake {
 
 	#[test]
 	fn fails_for_insufficient_staked_amount() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let user = 1;
 			create_default_pool();
 			let pool_id = 0;
@@ -664,7 +664,7 @@ mod harvest_rewards {
 
 	#[test]
 	fn success() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let staker = 1;
 			let pool_id = 0;
 			let reward_asset_id = NativeOrWithId::<u32>::Native;
@@ -705,7 +705,7 @@ mod harvest_rewards {
 
 	#[test]
 	fn harvest_for_other() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let caller = 2;
 			let staker = 1;
 			let pool_id = 0;
@@ -752,7 +752,7 @@ mod harvest_rewards {
 
 	#[test]
 	fn fails_for_non_existent_staker() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let non_existent_staker = 999;
 
 			create_default_pool();
@@ -769,7 +769,7 @@ mod harvest_rewards {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let staker = 1;
 			let non_existent_pool_id = 999;
 
@@ -790,7 +790,7 @@ mod set_pool_admin {
 
 	#[test]
 	fn success_signed_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let new_admin = 2;
 			let pool_id = 0;
@@ -814,7 +814,7 @@ mod set_pool_admin {
 
 	#[test]
 	fn success_permissioned_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let new_admin = 2;
 			let pool_id = 0;
 			create_default_pool_permissioned_admin();
@@ -833,7 +833,7 @@ mod set_pool_admin {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let new_admin = 2;
 			let non_existent_pool_id = 999;
@@ -851,7 +851,7 @@ mod set_pool_admin {
 
 	#[test]
 	fn fails_for_non_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let new_admin = 2;
 			let non_admin = 3;
 			let pool_id = 0;
@@ -874,7 +874,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn success_permissioned_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let pool_id = 0;
 			let new_expiry_block = System::block_number() + DEFAULT_EXPIRE_AFTER + 1u64;
 			create_default_pool_permissioned_admin();
@@ -896,7 +896,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn success_signed_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let pool_id = 0;
 			let new_expiry_block = System::block_number() + DEFAULT_EXPIRE_AFTER + 1u64;
@@ -919,7 +919,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn extends_reward_accumulation() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let staker = 2;
 			let pool_id = 0;
@@ -966,7 +966,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn fails_to_cutback_expiration() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let pool_id = 0;
 			create_default_pool();
@@ -984,7 +984,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let non_existent_pool_id = 999;
 			let new_expiry_block = 200u64;
@@ -1002,7 +1002,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn fails_for_non_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let non_admin = 2;
 			let pool_id = 0;
 			let new_expiry_block = 200u64;
@@ -1021,7 +1021,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn fails_for_expiry_block_in_the_past() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let pool_id = 0;
 			create_default_pool();
@@ -1039,7 +1039,7 @@ mod set_pool_expiry_block {
 
 	#[test]
 	fn extends_pool_after_post_expiry_interaction() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = DEFAULT_ADMIN;
 			let staker = 2;
 			let caller = 3;
@@ -1090,7 +1090,7 @@ mod set_pool_reward_rate_per_block {
 
 	#[test]
 	fn success_signed_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let pool_id = 0;
 			let new_reward_rate = 200;
 			create_default_pool();
@@ -1121,7 +1121,7 @@ mod set_pool_reward_rate_per_block {
 
 	#[test]
 	fn success_permissioned_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let pool_id = 0;
 			let new_reward_rate = 200;
 			create_default_pool_permissioned_admin();
@@ -1152,7 +1152,7 @@ mod set_pool_reward_rate_per_block {
 
 	#[test]
 	fn staker_rewards_are_affected_correctly() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let staker = 2;
 			let pool_id = 0;
@@ -1186,7 +1186,7 @@ mod set_pool_reward_rate_per_block {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let admin = 1;
 			let non_existent_pool_id = 999;
 			let new_reward_rate = 200;
@@ -1204,7 +1204,7 @@ mod set_pool_reward_rate_per_block {
 
 	#[test]
 	fn fails_for_non_admin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let non_admin = 2;
 			let pool_id = 0;
 			let new_reward_rate = 200;
@@ -1223,7 +1223,7 @@ mod set_pool_reward_rate_per_block {
 
 	#[test]
 	fn fails_to_decrease() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			create_default_pool_permissioned_admin();
 
 			assert_noop!(
@@ -1243,7 +1243,7 @@ mod deposit_reward_tokens {
 
 	#[test]
 	fn success() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let depositor = 1;
 			let pool_id = 0;
 			let amount = 1000;
@@ -1274,7 +1274,7 @@ mod deposit_reward_tokens {
 
 	#[test]
 	fn fails_for_non_existent_pool() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			assert_err!(
 				StakingRewards::deposit_reward_tokens(RuntimeOrigin::signed(1), 999, 100),
 				Error::<MockRuntime>::NonExistentPool
@@ -1284,7 +1284,7 @@ mod deposit_reward_tokens {
 
 	#[test]
 	fn fails_for_insufficient_balance() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			create_default_pool();
 			assert_err!(
 				StakingRewards::deposit_reward_tokens(RuntimeOrigin::signed(1), 0, 100_000_000),
@@ -1299,7 +1299,7 @@ mod cleanup_pool {
 
 	#[test]
 	fn success() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let pool_id = 0;
 			let admin = DEFAULT_ADMIN;
 			let admin_balance_before = <Balances as fungible::Inspect<u128>>::balance(&admin);
@@ -1322,7 +1322,7 @@ mod cleanup_pool {
 
 	#[test]
 	fn success_only_when_pool_empty() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let pool_id = 0;
 			let staker = 20;
 			let admin = DEFAULT_ADMIN;
@@ -1358,7 +1358,7 @@ mod cleanup_pool {
 
 	#[test]
 	fn fails_on_wrong_origin() {
-		new_test_ext().execute_with(|| {
+		build_and_execute(|| {
 			let caller = 888;
 			let pool_id = 0;
 			create_default_pool();
@@ -1366,6 +1366,111 @@ mod cleanup_pool {
 			assert_noop!(
 				StakingRewards::cleanup_pool(RuntimeOrigin::signed(caller), pool_id),
 				BadOrigin
+			);
+		});
+	}
+}
+
+mod try_state {
+	use super::*;
+
+	const POOL: u32 = 0;
+	const STAKER: u128 = 20;
+
+	fn assert_violation(corrupt: impl FnOnce(), error: &'static str) {
+		hypothetically!({
+			corrupt();
+			assert_eq!(StakingRewards::do_try_state(), Err(error.into()));
+		});
+	}
+
+	fn mutate_pool(f: impl FnOnce(&mut PoolInfo<u128, NativeOrWithId<u32>, u128, u64>)) {
+		Pools::<MockRuntime>::mutate(POOL, |pool| f(pool.as_mut().unwrap()));
+	}
+
+	#[test]
+	fn detects_violations() {
+		build_and_execute(|| {
+			create_default_pool();
+			assert_ok!(StakingRewards::stake(RuntimeOrigin::signed(STAKER), POOL, 100));
+
+			assert_violation(
+				|| NextPoolId::<MockRuntime>::put(0),
+				"Pool ID is not lower than NextPoolId",
+			);
+			assert_violation(
+				|| PoolCost::<MockRuntime>::remove(POOL),
+				"Pool without a creation cost entry",
+			);
+			assert_violation(
+				|| {
+					let cost = PoolCost::<MockRuntime>::get(POOL).unwrap();
+					PoolCost::<MockRuntime>::insert(1, cost);
+				},
+				"Creation cost entry without a matching pool",
+			);
+			assert_violation(
+				|| Pools::<MockRuntime>::remove(POOL),
+				"Staker entry without a matching pool",
+			);
+			assert_violation(
+				|| mutate_pool(|pool| pool.total_tokens_staked += 1),
+				"Sum of stakes differs from the pool's total",
+			);
+			assert_violation(
+				|| {
+					// Keep the pool total consistent, so that only the freeze is off.
+					mutate_pool(|pool| pool.total_tokens_staked += 1);
+					PoolStakers::<MockRuntime>::mutate(POOL, STAKER, |info| {
+						info.as_mut().unwrap().amount += 1
+					});
+				},
+				"Frozen balance differs from the staked amount",
+			);
+			assert_violation(
+				|| {
+					PoolStakers::<MockRuntime>::mutate(POOL, STAKER, |info| {
+						info.as_mut().unwrap().reward_per_token_paid = u128::MAX
+					})
+				},
+				"Staker was paid more per token than the pool accumulated",
+			);
+			assert_violation(
+				|| mutate_pool(|pool| pool.last_update_block = 2),
+				"Pool was updated in the future",
+			);
+		});
+	}
+
+	#[test]
+	fn accepts_empty_staker_entry_and_update_after_expiry() {
+		build_and_execute(|| {
+			create_default_pool();
+			System::set_block_number(DEFAULT_EXPIRE_AFTER + 10);
+
+			assert_ok!(StakingRewards::stake(RuntimeOrigin::signed(STAKER), POOL, 0));
+
+			assert!(PoolStakers::<MockRuntime>::contains_key(POOL, STAKER));
+			let pool = Pools::<MockRuntime>::get(POOL).unwrap();
+			assert!(pool.last_update_block > pool.expiry_block);
+		});
+	}
+
+	#[test]
+	fn accepts_uncomputable_reward_per_token() {
+		build_and_execute(|| {
+			create_default_pool();
+			assert_ok!(StakingRewards::stake(RuntimeOrigin::signed(STAKER), POOL, 100));
+			assert_ok!(StakingRewards::set_pool_reward_rate_per_block(
+				RuntimeOrigin::signed(DEFAULT_ADMIN),
+				POOL,
+				u128::MAX
+			));
+			System::set_block_number(10);
+
+			assert_err!(
+				StakingRewards::unstake(RuntimeOrigin::signed(STAKER), POOL, 100, None),
+				ArithmeticError::Overflow
 			);
 		});
 	}
@@ -1382,7 +1487,7 @@ mod cleanup_pool {
 /// insignificant.
 #[test]
 fn integration() {
-	new_test_ext().execute_with(|| {
+	build_and_execute(|| {
 		let admin = 1;
 		let staker1 = 10u128;
 		let staker2 = 20;
