@@ -866,6 +866,502 @@ fn peer_with_higher_view_leads_to_catch_up_request() {
 	futures::executor::block_on(test);
 }
 
+// Drives catch up replies from connected authorities through the network bridge to the voter.
+struct CatchUpTester {
+	tester: Tester,
+	bridge: super::NetworkBridge<Block, TestNetwork, TestSync>,
+	incoming: Pin<Box<dyn Stream<Item = super::CommunicationIn<Block>>>>,
+	rounds: std::collections::HashMap<PeerId, u64>,
+}
+
+const CATCH_UP_KEYS: [Ed25519Keyring; 3] =
+	[Ed25519Keyring::Alice, Ed25519Keyring::Bob, Ed25519Keyring::Charlie];
+
+impl CatchUpTester {
+	// we're at round 1 of set 0, connected to `peers`, which are all authorities.
+	fn new(peers: &[PeerId]) -> Self {
+		let tester = futures::executor::block_on(make_test_network().0);
+		let voters = Arc::new(VoterSet::new(make_ids(&CATCH_UP_KEYS)).unwrap());
+		let (incoming, _) = tester.net_handle.global_communication(SetId(0), voters, false);
+		let bridge = tester.net_handle.clone();
+
+		let mut catch_up_tester = CatchUpTester {
+			tester,
+			bridge,
+			incoming: Box::pin(incoming),
+			rounds: Default::default(),
+		};
+
+		for peer in peers {
+			let _ = catch_up_tester.tester.notification_tx.unbounded_send(
+				NotificationEvent::NotificationStreamOpened {
+					peer: *peer,
+					direction: Direction::Inbound,
+					negotiated_fallback: None,
+					handshake: Roles::AUTHORITY.encode(),
+				},
+			);
+		}
+		catch_up_tester.drive();
+
+		catch_up_tester
+	}
+
+	// lets the network bridge process everything it received, returning the resulting events.
+	fn drive(&mut self) -> Vec<Event> {
+		let mut context = std::task::Context::from_waker(futures::task::noop_waker_ref());
+		for _ in 0..2 {
+			assert!(self.bridge.poll_unpin(&mut context).is_pending());
+		}
+
+		std::iter::from_fn(|| self.tester.events.next().now_or_never().flatten()).collect()
+	}
+
+	fn receive(&mut self, peer: &PeerId, message: gossip::GossipMessage<Block>) -> Vec<Event> {
+		let notification = message.encode();
+		let event = NotificationEvent::NotificationReceived { peer: *peer, notification };
+		let _ = self.tester.notification_tx.unbounded_send(event);
+		self.drive()
+	}
+
+	// the peer announces a round 9 rounds ahead of its previous one, returning the peers we
+	// ask to help us catch up.
+	fn announce_round_ahead(&mut self, peer: &PeerId) -> Vec<PeerId> {
+		let round = self.rounds.get(peer).unwrap_or(&1) + 9;
+		self.announce_round(peer, round)
+	}
+
+	fn announce_round(&mut self, peer: &PeerId, round: u64) -> Vec<PeerId> {
+		self.rounds.insert(*peer, round);
+		let packet = gossip::NeighborPacket {
+			round: Round(round),
+			set_id: SetId(0),
+			commit_finalized_height: 1,
+		};
+
+		catch_up_requests(self.receive(peer, packet.into()))
+	}
+
+	fn age_catch_up_request(&mut self, peer: &PeerId, age: std::time::Duration) {
+		self.tester.gossip_validator.age_catch_up_request(peer, age);
+	}
+
+	// we start a new round, as the voter does after importing a catch up.
+	fn note_round(&mut self, round: u64) {
+		self.tester.gossip_validator.note_round(Round(round), |_, _| {});
+	}
+
+	// the next catch up passed on to the voter, if any.
+	fn next_catch_up(&mut self) -> Option<finality_grandpa::voter::Callback<CatchUpOutcome>> {
+		self.next_catch_up_with_round().map(|(_, callback)| callback)
+	}
+
+	fn next_catch_up_with_round(
+		&mut self,
+	) -> Option<(u64, finality_grandpa::voter::Callback<CatchUpOutcome>)> {
+		let mut context = std::task::Context::from_waker(futures::task::noop_waker_ref());
+		match self.incoming.poll_next_unpin(&mut context) {
+			Poll::Ready(Some(finality_grandpa::voter::CommunicationIn::CatchUp(
+				catch_up,
+				callback,
+			))) => Some((catch_up.round_number, callback)),
+			Poll::Pending => None,
+			_ => panic!("expected catch up"),
+		}
+	}
+}
+
+type CatchUpOutcome = finality_grandpa::voter::CatchUpProcessingOutcome;
+
+fn catch_up_requests(events: Vec<Event>) -> Vec<PeerId> {
+	events
+		.into_iter()
+		.filter_map(|event| match event {
+			Event::WriteNotification(peer, data) => {
+				match gossip::GossipMessage::<Block>::decode_all(&mut &data[..]) {
+					Ok(gossip::GossipMessage::CatchUpRequest(_)) => Some(peer),
+					_ => None,
+				}
+			},
+			_ => None,
+		})
+		.collect()
+}
+
+fn reports_for(events: &[Event], who: &PeerId) -> Vec<ReputationChange> {
+	events
+		.iter()
+		.filter_map(|event| match event {
+			Event::Report(peer, cost_benefit) if peer == who => Some(*cost_benefit),
+			_ => None,
+		})
+		.collect()
+}
+
+// a catch up for `round` of set 0. A forged one has votes with invalid signatures.
+fn catch_up_reply(round: u64, forged: bool) -> gossip::GossipMessage<Block> {
+	let set_id = 0;
+	let target_hash: Hash = [1; 32].into();
+	let prevote = finality_grandpa::Prevote { target_hash, target_number: 1 };
+	let precommit = finality_grandpa::Precommit { target_hash, target_number: 1 };
+
+	let sign = |key: &Ed25519Keyring, message| {
+		let signer = if forged { Ed25519Keyring::Dave } else { *key };
+		let payload = sp_consensus_grandpa::localized_payload(round, set_id, &message);
+		sp_consensus_grandpa::AuthoritySignature::from(signer.sign(&payload[..]))
+	};
+
+	let prevotes = CATCH_UP_KEYS
+		.iter()
+		.map(|key| finality_grandpa::SignedPrevote {
+			prevote: prevote.clone(),
+			signature: sign(key, finality_grandpa::Message::Prevote(prevote.clone())),
+			id: key.public().into(),
+		})
+		.collect();
+	let precommits = CATCH_UP_KEYS
+		.iter()
+		.map(|key| finality_grandpa::SignedPrecommit {
+			precommit: precommit.clone(),
+			signature: sign(key, finality_grandpa::Message::Precommit(precommit.clone())),
+			id: key.public().into(),
+		})
+		.collect();
+
+	gossip::GossipMessage::CatchUp(gossip::FullCatchUpMessage {
+		set_id: SetId(set_id),
+		message: finality_grandpa::CatchUp {
+			round_number: round,
+			prevotes,
+			precommits,
+			base_hash: Default::default(),
+			base_number: Default::default(),
+		},
+	})
+}
+
+fn is_penalty(cost_benefit: &ReputationChange) -> bool {
+	cost_benefit.value < 0
+}
+
+#[test]
+fn invalid_catch_up_reply_does_not_block_valid_one() {
+	let (fast_junk, honest) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[fast_junk, honest]);
+	assert_eq!(tester.announce_round_ahead(&fast_junk), vec![fast_junk]);
+	assert_eq!(tester.announce_round_ahead(&honest), vec![honest]);
+
+	tester.receive(&fast_junk, catch_up_reply(9, true));
+	tester.receive(&honest, catch_up_reply(9, false));
+
+	// the junk reply is filtered out, the honest one reaches the voter.
+	assert!(tester.next_catch_up().is_some());
+	assert!(tester.next_catch_up().is_none());
+	assert!(reports_for(&tester.drive(), &fast_junk).iter().any(is_penalty));
+}
+
+#[test]
+fn invalid_catch_up_reply_does_not_block_lower_valid_one_in_same_batch() {
+	let (junk, honest) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[junk, honest]);
+	assert_eq!(tester.announce_round(&junk, 50), vec![junk]);
+	assert_eq!(tester.announce_round(&honest, 10), vec![honest]);
+
+	// replies are let through before their signatures are checked. The junk reply claims to move
+	// us further, but once its check fails it must not keep the honest reply from the voter.
+	tester.receive(&junk, catch_up_reply(49, true));
+	tester.receive(&honest, catch_up_reply(9, false));
+
+	assert!(tester.next_catch_up().is_some());
+	assert!(tester.next_catch_up().is_none());
+	assert!(reports_for(&tester.drive(), &junk).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_replies_each_moving_us_further_are_all_handed_to_voter() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	// both replies are checked before the voter sees either of them. Dropping the far one
+	// because the near one is on its way to the voter would leave us 39 rounds short.
+	let mut events = tester.receive(&near, catch_up_reply(9, false));
+	events.extend(tester.receive(&far, catch_up_reply(49, false)));
+	let (near_round, mut near_callback) = tester.next_catch_up_with_round().expect("near reply");
+	let (far_round, mut far_callback) = tester.next_catch_up_with_round().expect("far reply");
+	assert_eq!((near_round, far_round), (9, 49));
+
+	// the voter imports them in order, ending at the far round.
+	near_callback.run(CatchUpOutcome::good());
+	tester.note_round(10);
+	far_callback.run(CatchUpOutcome::good());
+	tester.note_round(50);
+
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &near).iter().any(is_penalty));
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_reply_below_one_handed_to_voter_is_dropped_unchecked() {
+	let (far, near) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[far, near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+
+	tester.receive(&far, catch_up_reply(49, false));
+	let mut events = tester.receive(&near, catch_up_reply(9, true));
+	assert!(tester.next_catch_up().is_some());
+
+	// the near reply can't move us further than the far one, so checking its signatures would be
+	// wasted work. We observe that through the forged reply going unpunished.
+	assert!(tester.next_catch_up().is_none());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &near).iter().any(is_penalty));
+}
+
+#[test]
+fn invalid_catch_up_reply_frees_its_request_slot() {
+	let peers = (0..4).map(|_| PeerId::random()).collect::<Vec<_>>();
+	let (junk, waiting) = (peers[0], peers[3]);
+	let mut tester = CatchUpTester::new(&peers);
+	for peer in &peers[..3] {
+		assert_eq!(tester.announce_round_ahead(peer), vec![*peer]);
+	}
+	assert!(tester.announce_round_ahead(&waiting).is_empty());
+
+	tester.receive(&junk, catch_up_reply(9, true));
+	assert!(tester.next_catch_up().is_none());
+	assert!(reports_for(&tester.drive(), &junk).iter().any(is_penalty));
+
+	// we can ask someone else right away instead of waiting for the junk reply to time out.
+	assert_eq!(tester.announce_round_ahead(&waiting), vec![waiting]);
+}
+
+#[test]
+fn disconnected_peer_frees_its_catch_up_request_slot() {
+	let peers = (0..4).map(|_| PeerId::random()).collect::<Vec<_>>();
+	let (disconnected, waiting) = (peers[0], peers[3]);
+	let mut tester = CatchUpTester::new(&peers);
+	for peer in &peers[..3] {
+		assert_eq!(tester.announce_round_ahead(peer), vec![*peer]);
+	}
+	assert!(tester.announce_round_ahead(&waiting).is_empty());
+
+	let event = NotificationEvent::NotificationStreamClosed { peer: disconnected };
+	let _ = tester.tester.notification_tx.unbounded_send(event);
+	tester.drive();
+
+	// a disconnected peer can't reply, so we ask someone else right away.
+	assert_eq!(tester.announce_round_ahead(&waiting), vec![waiting]);
+}
+
+#[test]
+fn late_valid_catch_up_reply_is_neither_imported_nor_penalized() {
+	let (first, late) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[first, late]);
+	assert_eq!(tester.announce_round_ahead(&first), vec![first]);
+	assert_eq!(tester.announce_round_ahead(&late), vec![late]);
+
+	tester.receive(&first, catch_up_reply(9, false));
+	let mut events = tester.receive(&late, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// the late reply passed the gossip checks while we were still behind. Now the voter would
+	// reject it, as it doesn't move us forward, and penalize the sender for it, even though the
+	// sender did nothing wrong.
+	assert!(tester.next_catch_up().is_none());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &late).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_reply_further_ahead_than_imported_one_is_imported() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	tester.receive(&near, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// the far peer's reply moves us 39 rounds further than the one we just imported.
+	let mut events = tester.receive(&far, catch_up_reply(49, false));
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
+}
+
+#[test]
+fn peer_is_not_asked_again_while_its_catch_up_reply_is_checked() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	tester.receive(&near, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// the far peer's reply passed the gossip checks, and its neighbor packet comes in before the
+	// reply's signatures are checked. Asking it again would make us drop the reply we're about
+	// to check, and penalize the peer when it answers the new request.
+	let mut events = tester.receive(&far, catch_up_reply(49, false));
+	assert!(tester.announce_round(&far, 51).is_empty());
+
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_reply_to_request_from_finished_attempt_is_imported() {
+	let (near, far) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[near, far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+
+	tester.receive(&near, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(10);
+
+	// we're still far behind, but the far peer is already working on our earlier request: asking
+	// it again would make its reply to that request look malformed.
+	assert!(tester.announce_round(&far, 51).is_empty());
+
+	// its reply still moves us forward, so it is imported, and the honest peer isn't penalized.
+	let mut events = tester.receive(&far, catch_up_reply(49, false));
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &far).iter().any(is_penalty));
+}
+
+#[test]
+fn stale_catch_up_reply_is_neither_imported_nor_penalized() {
+	let peers = (0..3).map(|_| PeerId::random()).collect::<Vec<_>>();
+	let (far, near, further) = (peers[0], peers[1], peers[2]);
+	let mut tester = CatchUpTester::new(&peers);
+	assert_eq!(tester.announce_round(&far, 50), vec![far]);
+	assert_eq!(tester.announce_round(&near, 10), vec![near]);
+
+	tester.receive(&far, catch_up_reply(49, false));
+	tester
+		.next_catch_up()
+		.expect("first valid reply is imported")
+		.run(CatchUpOutcome::good());
+	tester.note_round(50);
+
+	// a new attempt starts while the near peer's request is still open.
+	assert_eq!(tester.announce_round(&further, 60), vec![further]);
+
+	// the voter would reject a catch up to a round we're already past, and penalize the honest
+	// peer for it.
+	let mut events = tester.receive(&near, catch_up_reply(9, false));
+	assert!(tester.next_catch_up().is_none());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &near).iter().any(is_penalty));
+}
+
+#[test]
+fn catch_up_rejected_after_we_reached_its_round_is_not_penalized() {
+	let (peer, other) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[peer, other]);
+	assert_eq!(tester.announce_round(&peer, 10), vec![peer]);
+
+	tester.receive(&peer, catch_up_reply(9, false));
+	let mut callback = tester.next_catch_up().expect("valid reply is imported");
+
+	// while the reply waited for its blocks to be imported, we reached its round through regular
+	// voting, so the voter rejects it. The peer did nothing wrong.
+	tester.note_round(10);
+	callback.run(CatchUpOutcome::bad());
+	assert!(!reports_for(&tester.drive(), &peer).iter().any(is_penalty));
+
+	// the rejected reply doesn't hold up further catch up requests.
+	assert_eq!(tester.announce_round(&other, 30), vec![other]);
+}
+
+#[test]
+fn old_catch_up_rejection_does_not_cancel_newer_request() {
+	let peer = PeerId::random();
+	let mut tester = CatchUpTester::new(&[peer]);
+	assert_eq!(tester.announce_round(&peer, 10), vec![peer]);
+	tester.receive(&peer, catch_up_reply(9, false));
+	let mut old_callback = tester.next_catch_up().expect("valid reply is imported");
+
+	// the reply waits for its blocks for longer than the processing timeout, so we ask the peer
+	// again.
+	tester.age_catch_up_request(&peer, gossip::CATCH_UP_PROCESS_TIMEOUT);
+	assert_eq!(tester.announce_round(&peer, 20), vec![peer]);
+
+	// the voter rejects the old reply only now. That must not cancel the newer request.
+	old_callback.run(CatchUpOutcome::bad());
+	let mut events = tester.receive(&peer, catch_up_reply(19, false));
+	assert!(tester.next_catch_up().is_some());
+	events.extend(tester.drive());
+	assert!(!reports_for(&events, &peer).contains(&super::cost::OUT_OF_SCOPE_MESSAGE));
+}
+
+#[test]
+fn old_catch_up_import_does_not_clear_newer_one_in_flight() {
+	let (peer, other) = (PeerId::random(), PeerId::random());
+	let mut tester = CatchUpTester::new(&[peer, other]);
+	assert_eq!(tester.announce_round(&peer, 10), vec![peer]);
+	tester.receive(&peer, catch_up_reply(9, false));
+	let mut old_callback = tester.next_catch_up().expect("valid reply is imported");
+
+	tester.age_catch_up_request(&peer, gossip::CATCH_UP_PROCESS_TIMEOUT);
+	assert_eq!(tester.announce_round(&peer, 20), vec![peer]);
+	tester.receive(&peer, catch_up_reply(19, false));
+	let mut new_callback = tester.next_catch_up().expect("newer reply is imported");
+
+	// the voter imports the old reply only now.
+	tester.note_round(10);
+	old_callback.run(CatchUpOutcome::good());
+
+	// the newer reply is still on its way to the voter, so we don't ask anyone else yet.
+	assert!(tester.announce_round(&other, 40).is_empty());
+	new_callback.run(CatchUpOutcome::good());
+}
+
+#[test]
+fn voter_rejecting_catch_up_frees_its_request_slot() {
+	let peers = (0..4).map(|_| PeerId::random()).collect::<Vec<_>>();
+	let (rejected, waiting) = (peers[0], peers[3]);
+	let mut tester = CatchUpTester::new(&peers);
+	for peer in &peers[..3] {
+		assert_eq!(tester.announce_round_ahead(peer), vec![*peer]);
+	}
+	assert!(tester.announce_round_ahead(&waiting).is_empty());
+
+	tester.receive(&rejected, catch_up_reply(9, false));
+	tester
+		.next_catch_up()
+		.expect("valid reply is imported")
+		.run(CatchUpOutcome::bad());
+	assert!(reports_for(&tester.drive(), &rejected).contains(&super::cost::INVALID_CATCH_UP));
+
+	// the attempt goes on: we can ask someone else, and other asked peers can still help us.
+	assert_eq!(tester.announce_round_ahead(&waiting), vec![waiting]);
+	tester.receive(&peers[1], catch_up_reply(9, false));
+	assert!(tester.next_catch_up().is_some());
+}
+
 fn local_chain_spec() -> Box<dyn sc_chain_spec::ChainSpec> {
 	let chain_spec =
 		sc_chain_spec::GenericChainSpec::<sc_chain_spec::NoExtension, ()>::from_json_bytes(
