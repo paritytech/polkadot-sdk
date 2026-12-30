@@ -21,13 +21,13 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 use cumulus_primitives_core::ParaId;
-use frame_support::{build_struct_json_patch, PalletId};
+use frame_support::build_struct_json_patch;
 use hex_literal::hex;
 use parachains_common::{AccountId, AuraId};
 use sp_core::crypto::UncheckedInto;
 use sp_genesis_builder::PresetId;
 use sp_keyring::Sr25519Keyring;
-use sp_runtime::traits::AccountIdConversion;
+use sp_staking::ServiceKind;
 use testnet_parachains_constants::westend::{
 	currency::UNITS as WND, xcm_version::SAFE_XCM_VERSION,
 };
@@ -45,6 +45,7 @@ fn asset_hub_westend_genesis(
 	id: ParaId,
 	foreign_assets: Vec<(Location, AccountId, Balance)>,
 	foreign_assets_endowed_accounts: Vec<(Location, AccountId, Balance)>,
+	points_per_service: Vec<(ParaId, ServiceKind, u32)>,
 ) -> serde_json::Value {
 	let mut balances: Vec<_> = endowed_accounts.iter().cloned().map(|k| (k, endowment)).collect();
 	// The DAP buffer receives slashes and is the signed-phase reward pot. Payouts transfer with
@@ -52,8 +53,14 @@ fn asset_hub_westend_genesis(
 	// `RewardBase` rather than tracking whatever endowment a preset picked.
 	balances
 		.push((Dap::buffer_account(), ASSET_HUB_WESTEND_ED + staking::RewardBase::get() * 1_000));
-	// The staging account only receives, so ED is enough for it to exist.
+	// Deposits below ED into a missing account fail, so staging starts with ED.
 	balances.push((Dap::staging_account(), ASSET_HUB_WESTEND_ED));
+	// The XCM trap account holds the existential deposit so that trapped amounts of any size
+	// can be received and claimed, see `pallet_xcm::Config::TrapAccountLocation`.
+	balances.push((
+		PolkadotXcm::trap_account().expect("the trap location converts to an account; qed"),
+		ASSET_HUB_WESTEND_ED,
+	));
 
 	build_struct_json_patch!(RuntimeGenesisConfig {
 		balances: BalancesConfig { balances },
@@ -71,6 +78,7 @@ fn asset_hub_westend_genesis(
 				.collect(),
 		},
 		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
+		staking_points_converter: StakingPointsConverterConfig { points_per_service },
 		staking: StakingConfig {
 			stakers: vec![
 				(
@@ -101,9 +109,9 @@ fn asset_hub_westend_genesis(
 		assets: AssetsConfig {
 			assets: vec![(
 				PGASAssetId::get(),
-				PalletId(*b"py/pgasa").into_account_truncating(),
-				true,
-				1,
+				PGASAssetOwner::get(),
+				PGASAssetIsSufficient::get(),
+				PGASAssetMinBalance::get(),
 			)],
 			..Default::default()
 		},
@@ -158,8 +166,10 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 			1000.into(),
 			vec![],
 			vec![],
+			vec![],
 		),
 		sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET => {
+			let id: ParaId = 1000.into();
 			asset_hub_westend_genesis(
 				// initial collators.
 				vec![
@@ -177,7 +187,7 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 				Sr25519Keyring::well_known().map(|k| k.to_account_id()).collect(),
 				WND * 1_000_000,
 				dev_stakers,
-				1000.into(),
+				id,
 				vec![
 			// bridged ROC
 			(
@@ -197,6 +207,11 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 						10_000_000 * 4096 * 4096,
 					),
 				],
+				// Era points per block authored on each chain that reports its blocks.
+				core::iter::once(id)
+					.chain(ValidatorCollatorChains::get())
+					.map(|id| (id, ServiceKind::Collation, 20))
+					.collect(),
 			)
 		},
 		sp_genesis_builder::DEV_RUNTIME_PRESET => asset_hub_westend_genesis(
@@ -215,6 +230,7 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 			WND * 1_000_000,
 			dev_stakers,
 			1000.into(),
+			vec![],
 			vec![],
 			vec![],
 		),

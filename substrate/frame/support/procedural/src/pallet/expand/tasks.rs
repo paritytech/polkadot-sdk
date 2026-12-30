@@ -32,36 +32,29 @@ impl TaskEnumDef {
 	pub fn generate(tasks: &TasksDef, def: &Def) -> Self {
 		// We use the span of the attribute to indicate that the error comes from code generated
 		// for the specific section, otherwise the item impl.
-		let span = tasks
-			.tasks_attr
-			.as_ref()
-			.map_or_else(|| tasks.item_impl.span(), |attr| attr.span());
+		let span = tasks.tasks_attr.span();
 
 		let type_decl_bounded_generics = def.type_decl_bounded_generics(span);
 
-		let variants = if tasks.tasks_attr.is_some() {
-			tasks
-				.tasks
-				.iter()
-				.map(|task| {
-					let ident = &task.item.sig.ident;
-					let ident =
-						format_ident!("{}", ident.to_string().to_class_case(), span = ident.span());
+		let variants = tasks
+			.tasks
+			.iter()
+			.map(|task| {
+				let ident = &task.item.sig.ident;
+				let ident =
+					format_ident!("{}", ident.to_string().to_class_case(), span = ident.span());
 
-					let args = task.item.sig.inputs.iter().collect::<Vec<_>>();
+				let args = task.item.sig.inputs.iter().collect::<Vec<_>>();
 
-					if args.is_empty() {
-						quote!(#ident)
-					} else {
-						quote!(#ident {
-							#(#args),*
-						})
-					}
-				})
-				.collect::<Vec<_>>()
-		} else {
-			Vec::new()
-		};
+				if args.is_empty() {
+					quote!(#ident)
+				} else {
+					quote!(#ident {
+						#(#args),*
+					})
+				}
+			})
+			.collect::<Vec<_>>();
 
 		parse_quote_spanned! { span =>
 			/// Auto-generated enum that encapsulates all tasks defined by this pallet.

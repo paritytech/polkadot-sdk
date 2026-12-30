@@ -65,7 +65,7 @@ pub struct Def {
 	pub genesis_config: Option<genesis_config::GenesisConfigDef>,
 	pub genesis_build: Option<genesis_build::GenesisBuildDef>,
 	pub validate_unsigned: Option<validate_unsigned::ValidateUnsignedDef>,
-	pub extra_constants: Option<extra_constants::ExtraConstantsDef>,
+	pub extra_constants: Vec<extra_constants::ExtraConstantsDef>,
 	pub composites: Vec<composite::CompositeDef>,
 	pub type_values: Vec<type_value::TypeValueDef>,
 	pub frame_system: syn::Path,
@@ -102,7 +102,7 @@ impl Def {
 		let mut genesis_config = None;
 		let mut genesis_build = None;
 		let mut validate_unsigned = None;
-		let mut extra_constants = None;
+		let mut extra_constants = vec![];
 		let mut storages = vec![];
 		let mut type_values = vec![];
 		let mut composites: Vec<CompositeDef> = vec![];
@@ -185,8 +185,7 @@ impl Def {
 				Some(PalletAttr::TypeValue(span)) =>
 					type_values.push(type_value::TypeValueDef::try_from(span, index, item)?),
 				Some(PalletAttr::ExtraConstants(_)) =>
-					extra_constants =
-						Some(extra_constants::ExtraConstantsDef::try_from(item)?),
+					extra_constants.push(extra_constants::ExtraConstantsDef::try_from(item)?),
 				Some(PalletAttr::Composite(span)) => {
 					let composite =
 						composite::CompositeDef::try_from(span, &frame_support, item)?;
@@ -213,7 +212,7 @@ impl Def {
 					}
 					composites.push(composite);
 				},
-				Some(PalletAttr::ViewFunctions(span)) => {
+				Some(PalletAttr::ViewFunctions(span)) if view_functions.is_none() => {
 					view_functions = Some(view_functions::ViewFunctionsImplDef::try_from(span, item)?);
 				}
 				Some(attr) => {
@@ -235,7 +234,9 @@ impl Def {
 			return Err(syn::Error::new(item_span, msg));
 		}
 
-		Self::resolve_tasks(&item_span, &mut tasks, &mut task_enum, items)?;
+		if task_enum.is_some() && tasks.is_none() {
+			return Err(syn::Error::new(item_span, "Missing `#[pallet::tasks_experimental]` impl"));
+		}
 
 		let def = Def {
 			item,
@@ -270,101 +271,6 @@ impl Def {
 		Ok(def)
 	}
 
-	/// Performs extra logic checks necessary for the `#[pallet::tasks_experimental]` feature.
-	fn resolve_tasks(
-		item_span: &proc_macro2::Span,
-		tasks: &mut Option<tasks::TasksDef>,
-		task_enum: &mut Option<tasks::TaskEnumDef>,
-		items: &mut Vec<syn::Item>,
-	) -> syn::Result<()> {
-		// fallback for manual (without macros) definition of tasks impl
-		Self::resolve_manual_tasks_impl(tasks, task_enum, items)?;
-
-		// fallback for manual (without macros) definition of task enum
-		Self::resolve_manual_task_enum(tasks, task_enum, items)?;
-
-		// ensure that if `task_enum` is specified, `tasks` is also specified
-		match (&task_enum, &tasks) {
-			(Some(_), None) => {
-				return Err(syn::Error::new(
-					*item_span,
-					"Missing `#[pallet::tasks_experimental]` impl",
-				))
-			},
-			(None, Some(tasks)) => {
-				if tasks.tasks_attr.is_none() {
-					return Err(syn::Error::new(
-						tasks.item_impl.impl_token.span(),
-						"A `#[pallet::tasks_experimental]` attribute must be attached to your `Task` impl if the \
-						task enum has been omitted",
-					));
-				} else {
-				}
-			},
-			_ => (),
-		}
-
-		Ok(())
-	}
-
-	/// Tries to locate task enum based on the tasks impl target if attribute is not specified
-	/// but impl is present. If one is found, `task_enum` is set appropriately.
-	fn resolve_manual_task_enum(
-		tasks: &Option<tasks::TasksDef>,
-		task_enum: &mut Option<tasks::TaskEnumDef>,
-		items: &mut Vec<syn::Item>,
-	) -> syn::Result<()> {
-		let (None, Some(tasks)) = (&task_enum, &tasks) else { return Ok(()) };
-		let syn::Type::Path(type_path) = &*tasks.item_impl.self_ty else { return Ok(()) };
-		let type_path = type_path.path.segments.iter().collect::<Vec<_>>();
-		let (Some(seg), None) = (type_path.get(0), type_path.get(1)) else { return Ok(()) };
-		let mut result = None;
-		for item in items {
-			let syn::Item::Enum(item_enum) = item else { continue };
-			if item_enum.ident == seg.ident {
-				result = Some(syn::parse2::<tasks::TaskEnumDef>(item_enum.to_token_stream())?);
-				// replace item with a no-op because it will be handled by the expansion of
-				// `task_enum`. We use a no-op instead of simply removing it from the vec
-				// so that any indices collected by `Def::try_from` remain accurate
-				*item = syn::Item::Verbatim(quote::quote!());
-				break;
-			}
-		}
-		*task_enum = result;
-		Ok(())
-	}
-
-	/// Tries to locate a manual tasks impl (an impl implementing a trait whose last path segment is
-	/// `Task`) in the event that one has not been found already via the attribute macro
-	pub fn resolve_manual_tasks_impl(
-		tasks: &mut Option<tasks::TasksDef>,
-		task_enum: &Option<tasks::TaskEnumDef>,
-		items: &Vec<syn::Item>,
-	) -> syn::Result<()> {
-		let None = tasks else { return Ok(()) };
-		let mut result = None;
-		for item in items {
-			let syn::Item::Impl(item_impl) = item else { continue };
-			let Some((_, path, _)) = &item_impl.trait_ else { continue };
-			let Some(trait_last_seg) = path.segments.last() else { continue };
-			let syn::Type::Path(target_path) = &*item_impl.self_ty else { continue };
-			let target_path = target_path.path.segments.iter().collect::<Vec<_>>();
-			let (Some(target_ident), None) = (target_path.get(0), target_path.get(1)) else {
-				continue;
-			};
-			let matches_task_enum = match task_enum {
-				Some(task_enum) => task_enum.item_enum.ident == target_ident.ident,
-				None => true,
-			};
-			if trait_last_seg.ident == "Task" && matches_task_enum {
-				result = Some(syn::parse2::<tasks::TasksDef>(item_impl.to_token_stream())?);
-				break;
-			}
-		}
-		*tasks = result;
-		Ok(())
-	}
-
 	/// Check that usage of trait `Config` is consistent with the definition, i.e. it is used with
 	/// instance iff it is defined with instance.
 	fn check_instance_usage(&self) -> syn::Result<()> {
@@ -395,7 +301,7 @@ impl Def {
 		if let Some(genesis_build) = &self.genesis_build {
 			genesis_build.instances.as_ref().map(|i| instances.extend_from_slice(&i));
 		}
-		if let Some(extra_constants) = &self.extra_constants {
+		for extra_constants in &self.extra_constants {
 			instances.extend_from_slice(&extra_constants.instances[..]);
 		}
 		if let Some(task_enum) = &self.task_enum {

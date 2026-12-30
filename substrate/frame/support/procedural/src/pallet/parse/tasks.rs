@@ -54,7 +54,7 @@ pub mod keywords {
 /// metadata about the linked [`TaskEnumDef`] if applicable.
 #[derive(Clone, Debug)]
 pub struct TasksDef {
-	pub tasks_attr: Option<PalletTasksAttr>,
+	pub tasks_attr: PalletTasksAttr,
 	pub tasks: Vec<TaskDef>,
 	pub item_impl: ItemImpl,
 	pub enum_ident: Ident,
@@ -65,27 +65,26 @@ impl syn::parse::Parse for TasksDef {
 	fn parse(input: ParseStream) -> Result<Self> {
 		let item_impl: ItemImpl = input.parse()?;
 		let (tasks_attrs, normal_attrs) = partition_tasks_attrs(&item_impl);
-		let tasks_attr = match tasks_attrs.first() {
-			Some(attr) => Some(parse2::<PalletTasksAttr>(attr.to_token_stream())?),
-			None => None,
+		let Some(attr) = tasks_attrs.first() else {
+			return Err(Error::new(
+				item_impl.impl_token.span(),
+				"missing `#[pallet::tasks_experimental]` attribute",
+			));
 		};
+		let tasks_attr = parse2::<PalletTasksAttr>(attr.to_token_stream())?;
 		if let Some(extra_tasks_attr) = tasks_attrs.get(1) {
 			return Err(Error::new(
 				extra_tasks_attr.span(),
 				"unexpected extra `#[pallet::tasks_experimental]` attribute",
 			));
 		}
-		let tasks: Vec<TaskDef> = if tasks_attr.is_some() {
-			item_impl
-				.items
-				.clone()
-				.into_iter()
-				.filter(|impl_item| matches!(impl_item, ImplItem::Fn(_)))
-				.map(|item| parse2::<TaskDef>(item.to_token_stream()))
-				.collect::<Result<_>>()?
-		} else {
-			Vec::new()
-		};
+		let tasks: Vec<TaskDef> = item_impl
+			.items
+			.clone()
+			.into_iter()
+			.filter(|impl_item| matches!(impl_item, ImplItem::Fn(_)))
+			.map(|item| parse2::<TaskDef>(item.to_token_stream()))
+			.collect::<Result<_>>()?;
 		let mut task_indices = HashSet::<LitInt>::new();
 		for task in tasks.iter() {
 			let task_index = &task.index_attr.meta.index;
@@ -856,6 +855,18 @@ fn test_parse_tasks_def_unexpected_extra_task_index_attr() {
 				}
 			}),
 			r"unexpected extra `#\[pallet::task_index\(\.\.\)\]`"
+		);
+	});
+}
+
+#[test]
+fn test_parse_tasks_def_missing_tasks_attr() {
+	simulate_manifest_dir("../../examples/basic", || {
+		assert_parse_error_matches!(
+			parse2::<TasksDef>(quote! {
+				impl<T: Config<I>, I: 'static> Pallet<T, I> {}
+			}),
+			r"missing `#\[pallet::tasks_experimental\]` attribute"
 		);
 	});
 }

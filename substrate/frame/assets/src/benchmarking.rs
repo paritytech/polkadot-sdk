@@ -147,6 +147,26 @@ fn add_approvals<T: Config<I>, I: 'static>(minter: T::AccountId, n: u32) {
 	}
 }
 
+/// Adds `n` approvals for the default asset, each one from a distinct owner.
+fn add_approvals_from_distinct_owners<T: Config<I>, I: 'static>(n: u32) {
+	let asset_id = default_asset_id::<T, I>();
+	let delegate: T::AccountId = account("delegate", 0, SEED);
+	let delegate_lookup = T::Lookup::unlookup(delegate);
+	let min_balance = T::Currency::minimum_balance();
+	let funds = T::ApprovalDeposit::get() + min_balance;
+	for i in 0..n {
+		let owner: T::AccountId = account("approval_owner", i, SEED);
+		T::Currency::make_free_balance_be(&owner, funds);
+		Assets::<T, I>::approve_transfer(
+			SystemOrigin::Signed(owner).into(),
+			asset_id.clone(),
+			delegate_lookup.clone(),
+			100u32.into(),
+		)
+		.unwrap();
+	}
+}
+
 fn assert_last_event<T: Config<I>, I: 'static>(generic_event: <T as Config<I>>::RuntimeEvent) {
 	frame_system::Pallet::<T>::assert_last_event(generic_event.into());
 }
@@ -215,7 +235,7 @@ benchmarks_instance_pallet! {
 	destroy_approvals {
 		let a in 0 .. T::RemoveItemsLimit::get();
 		let (asset_id, caller, _) = create_default_minted_asset::<T, I>(true, 100u32.into());
-		add_approvals::<T, I>(caller.clone(), a);
+		add_approvals_from_distinct_owners::<T, I>(a);
 		Assets::<T, I>::freeze_asset(
 			SystemOrigin::Signed(caller.clone()).into(),
 			asset_id.clone(),

@@ -193,10 +193,10 @@ pub use v1::*;
 ///
 /// ### Optional Attributes
 ///
-/// The keywords `extra` and `skip_meta` can be provided as optional arguments to the
-/// `#[benchmark]` attribute, i.e. `#[benchmark(extra, skip_meta)]`. Including either of these
-/// will enable the `extra` or `skip_meta` option, respectively. These options enable the same
-/// behavior they did in the old benchmarking syntax in `frame_benchmarking`, namely:
+/// The keywords `extra`, `skip_meta` and `pov_mode` can be provided as optional arguments to the
+/// `#[benchmark]` attribute, i.e. `#[benchmark(extra, skip_meta)]`. Including `extra` or
+/// `skip_meta` will enable the respective option. These options enable the same behavior they
+/// did in the old benchmarking syntax in `frame_benchmarking`, namely:
 ///
 /// #### `extra`
 ///
@@ -209,6 +209,38 @@ pub use v1::*;
 /// benchmarked code read or wrote. This useful to suppress the prints in the form of unknown
 /// 0x… in case a storage key that does not have metadata. Note that this skips the analysis of
 /// all accesses, not just ones without metadata.
+///
+/// #### `pov_mode`
+///
+/// Selects how the proof size (PoV) of the storage accessed by the benchmark is estimated. It
+/// is written as `pov_mode = <Mode>`, optionally followed by per-key overrides in braces:
+/// `pov_mode = <Mode> { <key>: <Mode>, .. }`. It can be given only once per benchmark. The
+/// modes are:
+///
+/// - `MaxEncodedLen`: use the maximal encoded length of the accessed value, as given by
+///   `MaxEncodedLen`. This needs the storage item to be bounded.
+/// - `Measured`: use the size of the value that the benchmark actually accessed, plus some trie
+///   overhead. Use it where no `MaxEncodedLen` bound exists. The benchmark runs against an empty
+///   snapshot, so the measured size depends on what the benchmark itself puts into storage and can
+///   be off for the real chain state.
+/// - `Ignored`: do not estimate the proof size.
+///
+/// The mode given first is the default for all storage keys that the benchmark touches. A key
+/// in the braces overrides it for that key. A key is the name of a pallet, such as `Whitelist`,
+/// which covers all of its storage items, or of one of its storage items, such as
+/// `Preimage::PreimageFor`. Without the attribute the mode is taken from the
+/// `--default-pov-mode` option of `frame-benchmarking-cli`, which is `max-encoded-len` unless
+/// set otherwise.
+///
+/// ```ignore
+/// #[benchmark(pov_mode = MaxEncodedLen {
+/// 	// Skip the proof size estimate for this pallet.
+/// 	Whitelist: Ignored,
+/// 	// Use the measured size for this item only.
+/// 	Preimage::PreimageFor: Measured
+/// })]
+/// fn dispatch_whitelisted_call(n: Linear<1, 10_000>) { /* .. */ }
+/// ```
 ///
 /// ## Where Clause
 ///

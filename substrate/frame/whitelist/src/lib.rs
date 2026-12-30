@@ -292,12 +292,11 @@ pub mod pallet {
 		#[pallet::weight({
 			let call_weight = call.get_dispatch_info().call_weight;
 			let call_len = call.encoded_size() as u32;
-			T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
-				.saturating_add(call_weight)
+			Pallet::<T>::dispatch_with_preimage_weight(call_len).saturating_add(call_weight)
 		})]
 		pub fn dispatch_whitelisted_call_with_preimage(
 			origin: OriginFor<T>,
-			call: Box<<T as Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as Config>::RuntimeCall>>,
 		) -> DispatchResultWithPostInfo {
 			let call_hash = T::Hashing::hash_of(&call).into();
 			let call_len = call.encoded_size() as u32;
@@ -316,14 +315,13 @@ pub mod pallet {
 			// Relayer isn't charged; the privileged direct path still pays.
 			let pays_fee = if relayer.is_some() { Pays::No } else { Pays::Yes };
 
-			let call_actual_weight = Self::clean_and_dispatch(call_hash, *call);
+			let call_actual_weight = Self::clean_and_dispatch(call_hash, (*call).into_inner());
 			if let Some(who) = relayer {
 				Self::deposit_event(Event::<T>::DeferredDispatchExecuted { call_hash, who });
 			}
 
-			let actual_weight = call_actual_weight.map(|w| {
-				w.saturating_add(T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len))
-			});
+			let actual_weight = call_actual_weight
+				.map(|w| w.saturating_add(Self::dispatch_with_preimage_weight(call_len)));
 			Ok(PostDispatchInfo { actual_weight, pays_fee })
 		}
 
@@ -432,7 +430,7 @@ impl<T: Config> Pallet<T> {
 	/// [`pallet::authorize`] callback for [`Pallet::dispatch_whitelisted_call_with_preimage`].
 	fn authorize_dispatch_whitelisted_call_with_preimage(
 		_source: TransactionSource,
-		call: &Box<<T as Config>::RuntimeCall>,
+		call: &Box<CachedCall<<T as Config>::RuntimeCall>>,
 	) -> TransactionValidityWithRefund {
 		// Probe before hashing: non-opted-in runtimes reject without the wasted hash.
 		Self::ensure_authorized_origin()?;
@@ -496,6 +494,16 @@ impl<T: Config> Pallet<T> {
 		ensure!(WhitelistedCall::<T>::contains_key(call_hash), Error::<T>::CallIsNotWhitelisted);
 
 		Ok(who)
+	}
+
+	/// The weight of `dispatch_whitelisted_call_with_preimage` for a call of `call_len` bytes,
+	/// excluding the weight of the call itself.
+	///
+	/// The call is hashed whether it is deferred or dispatched, and each of the two is
+	/// benchmarked with a different call, so the larger of the two weights is taken.
+	pub(crate) fn dispatch_with_preimage_weight(call_len: u32) -> Weight {
+		T::WeightInfo::dispatch_whitelisted_call_with_preimage(call_len)
+			.max(T::WeightInfo::defer_dispatch(call_len))
 	}
 
 	/// Clean whitelisting/preimage and dispatch call.

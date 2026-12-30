@@ -23,8 +23,9 @@ use crate::{
 use clap::Args;
 use sc_network::{
 	config::{
-		NetworkConfiguration, NodeKeyConfig, NonReservedPeerMode, SetConfig, TransportConfig,
-		DEFAULT_IDLE_CONNECTION_TIMEOUT, DEFAULT_LIGHT_REQUEST_EXECUTION_TIMEOUT,
+		default_light_request_call_workers, NetworkConfiguration, NodeKeyConfig,
+		NonReservedPeerMode, SetConfig, TransportConfig, DEFAULT_IDLE_CONNECTION_TIMEOUT,
+		DEFAULT_LIGHT_REQUEST_EXECUTION_TIMEOUT,
 	},
 	multiaddr::Protocol,
 };
@@ -73,9 +74,9 @@ pub struct NetworkParams {
 	///
 	/// By default:
 	/// If `--validator` is passed: `/ip4/0.0.0.0/tcp/<port>` and `/ip6/[::]/tcp/<port>`.
-	/// Otherwise: `/ip4/0.0.0.0/tcp/<port>/ws` and `/ip6/[::]/tcp/<port>/ws`, plus, on the
-	/// litep2p network backend, `/ip4/0.0.0.0/udp/<port>/webrtc-direct` and
-	/// `/ip6/[::]/udp/<port>/webrtc-direct`.
+	/// Otherwise: `/ip4/0.0.0.0/tcp/<port>/ws` and `/ip6/[::]/tcp/<port>/ws`.
+	/// In both cases, on the litep2p network backend and unless `--disable-webrtc` is passed,
+	/// also `/ip4/0.0.0.0/udp/<port>/webrtc-direct` and `/ip6/[::]/udp/<port>/webrtc-direct`.
 	///
 	/// WebRTC addresses (`/ip4/<ip>/udp/<port>/webrtc-direct` and
 	/// `/ip6/<ip>/udp/<port>/webrtc-direct`) only work on the litep2p network backend.
@@ -86,13 +87,19 @@ pub struct NetworkParams {
 	#[arg(long, value_name = "LISTEN_ADDR", num_args = 1..)]
 	pub listen_addr: Vec<Multiaddr>,
 
-	/// Listen on WebRTC addresses even on a validator or collator (on para- &
-	/// relaychain side of the node depending on the position of the flag).
+	/// Disable WebRTC.
 	///
-	/// Only applies if no explicit `--listen-addr` is passed. Only works on the
-	/// litep2p network backend.
-	#[arg(long)]
-	pub force_enable_webrtc: bool,
+	/// By default, the node also listens on `webrtc-direct` addresses (see `--listen-addr`).
+	/// This flag removes them.
+	///
+	/// On a collator, the flag applies to the parachain side if passed before `--`, and to the
+	/// relay chain side if passed after it.
+	///
+	/// Cannot be combined with `--listen-addr`. If you pass `--listen-addr`, the node listens
+	/// only on the addresses you give, so WebRTC is already off unless you include a
+	/// `webrtc-direct` address.
+	#[arg(long, conflicts_with_all = &[ "listen_addr" ])]
+	pub disable_webrtc: bool,
 
 	/// Specify p2p protocol TCP port.
 	#[arg(long, value_name = "PORT", conflicts_with_all = &[ "listen_addr" ])]
@@ -197,6 +204,13 @@ pub struct NetworkParams {
 	)]
 	pub light_request_execution_timeout_ms: u64,
 
+	/// Number of light-client call requests executed in parallel.
+	///
+	/// Defaults to half the available CPU cores, at most 4. Every worker may use ~128 MiB of
+	/// memory.
+	#[arg(long, value_name = "COUNT")]
+	pub light_request_call_workers: Option<NonZeroUsize>,
+
 	/// Blockchain syncing mode.
 	#[arg(
 		long,
@@ -249,14 +263,6 @@ impl NetworkParams {
 	) -> NetworkConfiguration {
 		let port = self.port.unwrap_or(default_listen_port);
 
-		if self.force_enable_webrtc && !matches!(self.network_backend, NetworkBackendType::Litep2p)
-		{
-			log::warn!(
-				"`--force-enable-webrtc` has no effect: WebRTC is only supported by the litep2p \
-				 network backend",
-			);
-		}
-
 		let listen_addresses = if self.listen_addr.is_empty() {
 			let mut listen_addresses = if is_validator || is_dev {
 				vec![
@@ -280,9 +286,7 @@ impl NetworkParams {
 				]
 			};
 
-			if matches!(self.network_backend, NetworkBackendType::Litep2p) &&
-				(self.force_enable_webrtc || !is_validator)
-			{
+			if matches!(self.network_backend, NetworkBackendType::Litep2p) && !self.disable_webrtc {
 				listen_addresses.extend([
 					Multiaddr::empty()
 						.with(Protocol::Ip6([0, 0, 0, 0, 0, 0, 0, 0].into()))
@@ -358,6 +362,9 @@ impl NetworkParams {
 				0 => None,
 				ms => Some(Duration::from_millis(ms)),
 			},
+			light_request_call_workers: self
+				.light_request_call_workers
+				.unwrap_or_else(default_light_request_call_workers),
 			sync_mode: self.sync.into(),
 			network_backend: self.network_backend.into(),
 		}
@@ -413,5 +420,16 @@ mod tests {
 		let params = Cli::try_parse_from(["", "--sync", "wArP"]).expect("Parses network params");
 
 		assert_eq!(SyncMode::Warp, params.network_params.sync);
+	}
+
+	#[test]
+	fn light_request_call_workers_must_be_non_zero() {
+		let parse = |workers: &str| {
+			Cli::try_parse_from(["", "--light-request-call-workers", workers])
+				.map(|cli| cli.network_params.light_request_call_workers)
+		};
+
+		assert_eq!(parse("100").unwrap(), NonZeroUsize::new(100));
+		assert!(parse("0").is_err());
 	}
 }
