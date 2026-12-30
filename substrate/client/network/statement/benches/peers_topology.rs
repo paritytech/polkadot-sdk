@@ -185,5 +185,33 @@ fn is_affine(c: &mut Criterion) {
 	group.finish();
 }
 
-criterion_group!(benches, routing_targets, is_routing_target, sync_walk, is_affine);
+fn peers_for_topics(c: &mut Criterion) {
+	const COVER_TOPICS: [usize; 3] = [256, 1024, 4096];
+	const CONNECTED: usize = 50;
+
+	let mut group = c.benchmark_group("peers_for_topics");
+	group.sample_size(10);
+	for count in COVER_TOPICS {
+		let mut rng = StdRng::seed_from_u64(count as u64);
+		let topology = topology(&mut rng, ROUTING_KNOWN_PEERS, CONNECTED);
+		let topics: Vec<Topic> = (0..count).map(|_| Topic(rng.gen())).collect();
+		let expected = topology.peers_for_topics(&topics, |_| false).len();
+		assert!(expected > 0, "fixture must yield some peers");
+
+		group.throughput(Throughput::Elements(count as u64));
+		group.bench_with_input(BenchmarkId::from_parameter(count), &topology, |b, topology| {
+			b.iter(|| assert_eq!(topology.peers_for_topics(&topics, |_| false).len(), expected))
+		});
+	}
+	group.finish();
+}
+
+criterion_group!(
+	benches,
+	routing_targets,
+	is_routing_target,
+	sync_walk,
+	is_affine,
+	peers_for_topics
+);
 criterion_main!(benches);

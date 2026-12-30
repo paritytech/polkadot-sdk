@@ -22,7 +22,7 @@ use sc_network_types::PeerId;
 use sp_statement_store::{Statement, Topic};
 use std::{
 	cmp::Reverse,
-	collections::{HashMap, HashSet},
+	collections::{BinaryHeap, HashMap},
 	num::NonZeroUsize,
 	time::{Duration, Instant},
 };
@@ -191,7 +191,6 @@ impl PeersTopology {
 		self.discovered.get(peer).is_some_and(|info| info.without_dht)
 	}
 
-	#[cfg(test)]
 	fn is_connected(&self, peer: &PeerId) -> bool {
 		self.discovered.get(peer).is_some_and(|info| info.connected)
 	}
@@ -341,31 +340,52 @@ impl PeersTopology {
 
 		let pool_size = self.config.replication_factor.get();
 
-		let closest_pools = topics
-			.iter()
-			.map(|topic| {
-				let mut pool = self.closest_known_keyed(*topic, pool_size);
-				pool.retain(|(peer, _)| !is_skipped(peer));
-				pool
-			})
-			.collect::<Vec<_>>();
+		// Each usable replica with its key and the indices of the topics whose pool holds it.
+		let mut candidates = HashMap::<PeerId, (Key, Vec<usize>)>::new();
+		for (topic_idx, topic) in topics.iter().enumerate() {
+			for (peer, key) in self.closest_known_keyed(*topic, pool_size) {
+				if !is_skipped(&peer) {
+					candidates.entry(peer).or_insert_with(|| (key, Vec::new())).1.push(topic_idx);
+				}
+			}
+		}
 
-		let mut uncovered = (0..topics.len()).collect::<HashSet<_>>();
+		let mut covered = vec![false; topics.len()];
+		let rank = |peer: PeerId, covered: &[bool]| -> Option<CandidateRank> {
+			let (key, topic_idxs) = candidates.get(&peer)?;
+			let (covered_count, best_distance) = topic_idxs
+				.iter()
+				.filter(|topic_idx| !covered[**topic_idx])
+				.map(|topic_idx| xor_distance(*topics[*topic_idx], *key))
+				.fold((0usize, [u8::MAX; 32]), |(count, best), distance| {
+					(count + 1, best.min(distance))
+				});
+			if covered_count == 0 {
+				return None;
+			}
+			Some((Reverse(self.is_connected(&peer)), Reverse(covered_count), best_distance, peer))
+		};
 
+		let mut heap = candidates
+			.keys()
+			.filter_map(|peer| rank(*peer, &covered))
+			.map(Reverse)
+			.collect::<BinaryHeap<_>>();
 		let mut selected = Vec::new();
-		let limit = topics.len();
-		let is_connected =
-			|peer: &PeerId| self.discovered.get(peer).is_some_and(|info| info.connected);
-
-		while !uncovered.is_empty() && selected.len() < limit {
-			let Some(best_peer) =
-				best_candidate(topics, &closest_pools, &uncovered, &selected, is_connected)
-			else {
-				break;
-			};
-
-			selected.push(best_peer);
-			uncovered.retain(|topic_idx| !pool_contains(&closest_pools[*topic_idx], &best_peer));
+		while let Some(Reverse(stale @ (.., peer))) = heap.pop() {
+			let Some(fresh) = rank(peer, &covered) else { continue };
+			// Covering a topic only worsens the rank of a peer, so a top entry that is still
+			// accurate outranks every other candidate.
+			if fresh != stale {
+				heap.push(Reverse(fresh));
+				continue;
+			}
+			selected.push(peer);
+			if let Some((_, topic_idxs)) = candidates.get(&peer) {
+				for topic_idx in topic_idxs {
+					covered[*topic_idx] = true;
+				}
+			}
 		}
 
 		selected
@@ -460,40 +480,11 @@ impl PeersTopology {
 	}
 }
 
+/// Order of the candidates of [`PeersTopology::peers_for_topics`], the smallest first.
+///
 /// A connected peer before any other, then the peer covering the most uncovered topics, breaking
-/// ties by the smallest distance to a covered topic, then by the smallest peer id.
-fn best_candidate(
-	topics: &[Topic],
-	pools: &[Vec<(PeerId, Key)>],
-	uncovered: &HashSet<usize>,
-	selected: &[PeerId],
-	is_connected: impl Fn(&PeerId) -> bool,
-) -> Option<PeerId> {
-	uncovered
-		.iter()
-		.flat_map(|topic_idx| pools[*topic_idx].iter().copied())
-		.filter(|(peer, _)| !selected.contains(peer))
-		.collect::<HashSet<_>>()
-		.into_iter()
-		.map(|(peer, key)| {
-			let (covered_count, best_distance) = uncovered
-				.iter()
-				.filter(|topic_idx| pool_contains(&pools[**topic_idx], &peer))
-				.map(|topic_idx| xor_distance(*topics[*topic_idx], key))
-				.fold((0usize, [u8::MAX; 32]), |(count, best), distance| {
-					(count + 1, best.min(distance))
-				});
-			(peer, covered_count, best_distance)
-		})
-		.min_by_key(|&(peer, covered_count, best_distance)| {
-			(Reverse(is_connected(&peer)), Reverse(covered_count), best_distance, peer)
-		})
-		.map(|(peer, ..)| peer)
-}
-
-fn pool_contains(pool: &[(PeerId, Key)], peer: &PeerId) -> bool {
-	pool.iter().any(|(candidate, _)| candidate == peer)
-}
+/// ties by the smallest distance to one of them, then by the smallest peer id.
+type CandidateRank = (Reverse<bool>, Reverse<usize>, Distance, PeerId);
 
 /// Map a peer id into the 32-byte topic key space.
 ///
@@ -585,7 +576,7 @@ mod tests {
 	use super::*;
 	use crate::test_helpers::{peer, statement_on, topic, topology_config};
 	use rand::{rngs::StdRng, Rng, SeedableRng};
-	use std::cmp::Ordering;
+	use std::{cmp::Ordering, collections::HashSet};
 
 	fn distance_to(topic: Topic, peer: &PeerId) -> [u8; 32] {
 		xor_distance(*topic, peer_key(peer))
@@ -912,6 +903,73 @@ mod tests {
 		let pool = topology.closest_known(topic, 2);
 
 		assert!(topology.peers_for_topics(&[topic], |peer| pool.contains(peer)).is_empty());
+	}
+
+	/// The selection of `peers_for_topics` by a full scan of every candidate at each step.
+	fn peers_for_topics_by_full_scan(
+		topology: &PeersTopology,
+		topics: &[Topic],
+		is_skipped: impl Fn(&PeerId) -> bool,
+	) -> Vec<PeerId> {
+		let pool_size = topology.config.replication_factor.get();
+		let pools = topics
+			.iter()
+			.map(|topic| {
+				let mut pool = topology.closest_known_keyed(*topic, pool_size);
+				pool.retain(|(peer, _)| !is_skipped(peer));
+				pool
+			})
+			.collect::<Vec<_>>();
+		let covers = |topic_idx: usize, peer: &PeerId| {
+			pools[topic_idx].iter().any(|(candidate, _)| candidate == peer)
+		};
+		let mut uncovered = (0..topics.len()).collect::<HashSet<_>>();
+		let mut selected = Vec::new();
+		loop {
+			let best = uncovered
+				.iter()
+				.flat_map(|topic_idx| pools[*topic_idx].iter().copied())
+				.collect::<HashSet<_>>()
+				.into_iter()
+				.map(|(peer, key)| {
+					let (covered_count, best_distance) = uncovered
+						.iter()
+						.filter(|topic_idx| covers(**topic_idx, &peer))
+						.map(|topic_idx| xor_distance(*topics[*topic_idx], key))
+						.fold((0usize, [u8::MAX; 32]), |(count, best), distance| {
+							(count + 1, best.min(distance))
+						});
+					let connected = topology.is_connected(&peer);
+					(Reverse(connected), Reverse(covered_count), best_distance, peer)
+				})
+				.min();
+			let Some((.., peer)) = best else { return selected };
+			selected.push(peer);
+			uncovered.retain(|topic_idx| !covers(*topic_idx, &peer));
+		}
+	}
+
+	#[test]
+	fn peers_for_topics_matches_a_full_scan() {
+		let mut rng = StdRng::seed_from_u64(7);
+		for _ in 0..200 {
+			let mut topology = PeersTopology::new(peer(1), topology_config(3, 2));
+			let peers = (2..rng.gen_range(3..60u8)).map(peer).collect::<Vec<_>>();
+			for peer in &peers {
+				dht_peer(&mut topology, *peer);
+				if rng.gen_bool(0.2) {
+					topology.on_substream_opened(*peer);
+				}
+			}
+			let skipped =
+				peers.iter().copied().filter(|_| rng.gen_bool(0.2)).collect::<HashSet<_>>();
+			let topics = (0..rng.gen_range(1..40)).map(|_| Topic(rng.gen())).collect::<Vec<_>>();
+
+			assert_eq!(
+				topology.peers_for_topics(&topics, |peer| skipped.contains(peer)),
+				peers_for_topics_by_full_scan(&topology, &topics, |peer| skipped.contains(peer)),
+			);
+		}
 	}
 
 	#[test]
