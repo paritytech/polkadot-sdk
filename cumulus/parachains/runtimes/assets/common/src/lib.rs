@@ -15,6 +15,7 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+pub mod barriers;
 #[cfg(feature = "runtime-benchmarks")]
 pub mod benchmarks;
 mod erc20_transactor;
@@ -25,6 +26,7 @@ pub mod matching;
 pub mod migrations;
 pub mod runtime_api;
 
+pub use barriers::DenyPreFeeWithdrawOf;
 pub use erc20_transactor::ERC20Transactor;
 
 extern crate alloc;
