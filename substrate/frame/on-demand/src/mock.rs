@@ -128,12 +128,22 @@ impl MockCorePool {
 	}
 }
 
+/// Rejects system parachain IDs, mirroring the production configuration.
+pub struct NoSystemParaIds;
+impl frame_support::traits::Contains<TaskId> for NoSystemParaIds {
+	fn contains(id: &TaskId) -> bool {
+		// System parachain IDs are `< 2000` (`polkadot_parachain_primitives::IsSystem`).
+		*id >= 2000
+	}
+}
+
 impl Config for Test {
 	type WeightInfo = ();
 	type Currency = Balances;
 	type AdminOrigin = EnsureOneOrRoot;
 	type RelayBlockNumberProvider = MockRelayBlockNumberProvider;
 	type PoolCapacityProvider = MockCorePool;
+	type ParaIdFilter = NoSystemParaIds;
 	type PricingProvider = DefaultPricingProvider;
 	type OrderQueue = RecordingOrderQueue;
 	type MaxBatchSize = ConstU32<1000>;

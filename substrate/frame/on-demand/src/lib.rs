@@ -57,7 +57,7 @@ mod tests;
 
 use alloc::{collections::BTreeMap, vec::Vec};
 use fp_coretime::{TaskId, Timeslice};
-use frame_support::traits::EnsureOrigin;
+use frame_support::traits::{Contains, EnsureOrigin};
 use sp_runtime::traits::BlockNumberProvider;
 
 pub use types::*;
@@ -150,6 +150,13 @@ pub mod pallet {
 
 		/// Provider of the on-demand pool capacity.
 		type PoolCapacityProvider: PoolCapacityProvider;
+
+		/// Sanity filter for paras that on-demand orders can be placed for.
+		///
+		/// The Coretime chain cannot know which paras are registered on the Relay chain, so
+		/// this is a structural check only: e.g. system parachains have reserved cores and never
+		/// need on-demand Coretime, so orders for their IDs can be rejected outright.
+		type ParaIdFilter: Contains<TaskId>;
 
 		/// Provider of the order pricing algorithm.
 		type PricingProvider: PricingProvider<BalanceOf<Self>>;
@@ -281,6 +288,9 @@ pub mod pallet {
 		OrderPriceCanOverflow,
 		/// On-demand Coretime sales are disabled.
 		Disabled,
+		/// On-demand orders cannot be placed for the given para (e.g. system parachains, which
+		/// have reserved cores and never need on-demand Coretime).
+		InvalidParaId,
 	}
 
 	#[pallet::hooks]
@@ -353,7 +363,6 @@ pub mod pallet {
 			max_amount: BalanceOf<T>,
 		) -> DispatchResult {
 			let who = ensure_signed(origin)?;
-			// TODO(ahm-v2): add a check that the para_id is valid
 			Self::do_place_order(who, para_id, max_amount)
 		}
 
@@ -413,9 +422,12 @@ pub mod pallet {
 			para_id: TaskId,
 			max_amount: BalanceOf<T>,
 		) -> DispatchResult {
-			// Fail early if the parachain does not yet accept orders (so the migration is not yet
+			// Fail early if on-demand Coretime is not sold here (so the migration is not yet
 			// complete).
 			ensure!(Enabled::<T>::get(), Error::<T>::Disabled);
+			// The Coretime chain cannot know which paras are registered on the Relay chain;
+			// this is a structural sanity check only.
+			ensure!(T::ParaIdFilter::contains(&para_id), Error::<T>::InvalidParaId);
 			// Fail early if the batch is already full.
 			ensure!(
 				PendingBatch::<T>::decode_len().unwrap_or(0) < T::MaxBatchSize::get() as usize,

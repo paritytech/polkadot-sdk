@@ -125,6 +125,30 @@ fn place_order_respects_max_amount() {
 }
 
 #[test]
+fn place_order_rejects_system_para_ids() {
+	build_and_execute(|| {
+		// System parachains have reserved cores and never need on-demand Coretime.
+		for system_id in [0u32, 1000, 1999] {
+			assert_noop!(
+				OnDemand::place_order(
+					RuntimeOrigin::signed(ALICE),
+					system_id,
+					DEFAULT_ACCOUNT_BALANCE / 2
+				),
+				Error::<Test>::InvalidParaId
+			);
+		}
+		assert!(PendingBatch::<Test>::get().is_empty());
+		// A public parachain ID is accepted.
+		assert_ok!(OnDemand::place_order(
+			RuntimeOrigin::signed(ALICE),
+			2000,
+			DEFAULT_ACCOUNT_BALANCE / 2
+		));
+	});
+}
+
+#[test]
 fn place_order_fails_once_the_order_cap_is_reached() {
 	build_and_execute(|| {
 		set_order_cap(1);
