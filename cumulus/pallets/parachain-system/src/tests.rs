@@ -35,7 +35,7 @@ use rand::Rng;
 use relay_chain::HrmpChannelId;
 use sp_core::H256;
 use sp_inherents::InherentDataProvider;
-use sp_runtime::DigestItem;
+use sp_runtime::{traits::Header as _, DigestItem};
 use sp_trie::StorageProof;
 
 #[test]
@@ -78,7 +78,7 @@ fn test_inherent_compatibility() {
 		.expect("Put validation function params failed");
 
 	let mut valid_inherent_data_full_compatibility = sp_inherents::InherentData::new();
-	let data = ParachainInherentData {
+	let mut data = ParachainInherentData {
 		validation_data: Default::default(),
 		relay_chain_state: StorageProof::empty(),
 		downward_messages: Default::default(),
@@ -88,6 +88,37 @@ fn test_inherent_compatibility() {
 	};
 	let _ = futures::executor::block_on(
 		data.provide_inherent_data(&mut valid_inherent_data_full_compatibility),
+	);
+	assert_eq!(
+		valid_inherent_data_full_compatibility.identifiers().collect::<Vec<_>>(),
+		[&PARACHAIN_INHERENT_IDENTIFIER_V0, &INHERENT_IDENTIFIER]
+	);
+
+	// Large data is provided only once, in the legacy format if there are no descendants.
+	let mut large_inherent_data = sp_inherents::InherentData::new();
+	data.downward_messages =
+		vec![InboundDownwardMessage { sent_at: 1, msg: vec![0; 15 * 1024 * 1024] }];
+	futures::executor::block_on(data.provide_inherent_data(&mut large_inherent_data)).unwrap();
+	assert_eq!(
+		large_inherent_data.identifiers().collect::<Vec<_>>(),
+		[&PARACHAIN_INHERENT_IDENTIFIER_V0]
+	);
+
+	let mut large_inherent_data_with_descendants = sp_inherents::InherentData::new();
+	data.relay_parent_descendants = vec![relay_chain::Header::new(
+		1,
+		Default::default(),
+		Default::default(),
+		Default::default(),
+		Default::default(),
+	)];
+	futures::executor::block_on(
+		data.provide_inherent_data(&mut large_inherent_data_with_descendants),
+	)
+	.unwrap();
+	assert_eq!(
+		large_inherent_data_with_descendants.identifiers().collect::<Vec<_>>(),
+		[&INHERENT_IDENTIFIER]
 	);
 
 	wasm_ext().execute_with(|| {
@@ -103,6 +134,14 @@ fn test_inherent_compatibility() {
 		assert!(
 			ParachainSystem::create_inherent(&valid_inherent_data_full_compatibility).is_some(),
 			"Inherent on multiple keys was not accepted."
+		);
+		assert!(
+			ParachainSystem::create_inherent(&large_inherent_data).is_some(),
+			"Large inherent was not accepted"
+		);
+		assert!(
+			ParachainSystem::create_inherent(&large_inherent_data_with_descendants).is_some(),
+			"Large inherent with descendants was not accepted"
 		);
 	})
 }

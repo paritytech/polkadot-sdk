@@ -44,6 +44,10 @@ use sp_inherents::InherentIdentifier;
 pub const PARACHAIN_INHERENT_IDENTIFIER_V0: InherentIdentifier = *b"sysi1337";
 pub const INHERENT_IDENTIFIER: InherentIdentifier = *b"sysi1338";
 
+/// The inherent data is provided in a single format above this size.
+#[cfg(feature = "std")]
+const MAX_DUPLICATED_DATA_SIZE: usize = 15 * 1024 * 1024;
+
 /// Legacy ParachainInherentData that is kept around for backward compatibility.
 /// Can be removed once we can safely assume that parachain nodes provide the
 /// `relay_parent_descendants` and `collator_peer_id` fields.
@@ -151,8 +155,16 @@ impl sp_inherents::InherentDataProvider for ParachainInherentData {
 		&self,
 		inherent_data: &mut sp_inherents::InherentData,
 	) -> Result<(), sp_inherents::Error> {
-		inherent_data.put_data(PARACHAIN_INHERENT_IDENTIFIER_V0, &self.as_v0())?;
-		inherent_data.put_data(INHERENT_IDENTIFIER, &self)
+		if codec::Encode::encoded_size(self) <= MAX_DUPLICATED_DATA_SIZE {
+			inherent_data.put_data(PARACHAIN_INHERENT_IDENTIFIER_V0, &self.as_v0())?;
+			return inherent_data.put_data(INHERENT_IDENTIFIER, &self);
+		}
+
+		if self.relay_parent_descendants.is_empty() {
+			inherent_data.put_data(PARACHAIN_INHERENT_IDENTIFIER_V0, &self.as_v0())
+		} else {
+			inherent_data.put_data(INHERENT_IDENTIFIER, &self)
+		}
 	}
 
 	async fn try_handle_error(
