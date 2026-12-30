@@ -1952,6 +1952,8 @@ dependencies = [
  "pallet-assets",
  "pallet-balances",
  "pallet-message-queue",
+ "pallet-revive",
+ "pallet-revive-fixtures",
  "pallet-treasury",
  "pallet-xcm",
  "parachains-common",

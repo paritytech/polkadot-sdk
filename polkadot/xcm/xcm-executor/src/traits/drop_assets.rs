@@ -17,6 +17,7 @@
 use crate::AssetsInHolding;
 use core::marker::PhantomData;
 use frame_support::traits::Contains;
+use sp_weights::WeightMeter;
 use xcm::latest::{Assets, Location, Weight, XcmContext};
 
 /// Define a handler for when some non-empty `AssetsInHolding` value should be dropped.
@@ -79,6 +80,19 @@ pub trait ClaimAssets {
 		what: &Assets,
 		context: &XcmContext,
 	) -> Option<AssetsInHolding>;
+
+	/// Like `claim_assets`, with metered weight. Must stay within `meter` and record use in it,
+	/// also when claiming nothing. See
+	/// [`TransactAsset::metered_weight_limit`](super::TransactAsset::metered_weight_limit).
+	fn claim_assets_metered(
+		origin: &Location,
+		ticket: &Location,
+		what: &Assets,
+		context: &XcmContext,
+		_meter: &mut WeightMeter,
+	) -> Option<AssetsInHolding> {
+		Self::claim_assets(origin, ticket, what, context)
+	}
 }
 
 #[impl_trait_for_tuples::impl_for_tuples(30)]
@@ -91,6 +105,21 @@ impl ClaimAssets for Tuple {
 	) -> Option<AssetsInHolding> {
 		for_tuples!( #(
 			if let Some(a) = Tuple::claim_assets(origin, ticket, what, context) {
+				return Some(a);
+			}
+		)* );
+		None
+	}
+
+	fn claim_assets_metered(
+		origin: &Location,
+		ticket: &Location,
+		what: &Assets,
+		context: &XcmContext,
+		meter: &mut WeightMeter,
+	) -> Option<AssetsInHolding> {
+		for_tuples!( #(
+			if let Some(a) = Tuple::claim_assets_metered(origin, ticket, what, context, meter) {
 				return Some(a);
 			}
 		)* );

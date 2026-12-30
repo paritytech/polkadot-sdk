@@ -1826,24 +1826,102 @@ fn governance_authorize_upgrade_works() {
 }
 
 #[test]
-fn weight_of_message_increases_when_dealing_with_erc20s() {
-	use xcm::VersionedXcm;
+fn erc20_messages_get_a_metered_weight_reserve() {
+	use xcm::{latest::PreparedMessage, VersionedXcm};
+	use xcm_executor::XcmExecutor;
 	use xcm_runtime_apis::fees::runtime_decl_for_xcm_payment_api::XcmPaymentApiV2;
-	let message = Xcm::<()>::builder_unsafe().withdraw_asset((Parent, 100u128)).build();
-	let versioned = VersionedXcm::<()>::V5(message);
-	let regular_asset_weight = Runtime::query_xcm_weight(versioned).unwrap();
 
-	let message = Xcm::<()>::builder_unsafe()
-		.withdraw_asset((AccountKey20 { network: None, key: [1u8; 20] }, 100u128))
-		.build();
-	let versioned = VersionedXcm::<()>::V5(message);
-	let weight = Runtime::query_xcm_weight(versioned).unwrap();
-	assert!(
-		weight.ref_time() > regular_asset_weight.ref_time()
-			// The proof size really blows up.
-			&& weight.proof_size() > 10 * regular_asset_weight.proof_size()
+	let erc20: Asset = (AccountKey20 { network: None, key: [1u8; 20] }, 100u128).into();
+	let weight_of_instructions = |message: Xcm<RuntimeCall>| {
+		let message = Xcm::<()>::from(message);
+		Runtime::query_xcm_weight(VersionedXcm::V5(message)).unwrap()
+	};
+	let weight_of = |message: Xcm<RuntimeCall>| {
+		XcmExecutor::<XcmConfig>::prepare(message, Weight::MAX).unwrap().weight_of()
+	};
+	let reserve = crate::xcm_config::XcmMeteredWeightReserve::get();
+
+	let regular = || Xcm::<RuntimeCall>::builder_unsafe().withdraw_asset((Parent, 100u128)).build();
+	let withdraws_erc20 =
+		|| Xcm::<RuntimeCall>::builder_unsafe().withdraw_asset(erc20.clone()).build();
+	let withdraws_erc20_in_appendix = || {
+		Xcm::<RuntimeCall>::builder_unsafe()
+			.set_appendix(Xcm(vec![WithdrawAsset(erc20.clone().into())]))
+			.build()
+	};
+
+	// ERC20 instructions weigh like others; contract calls use metered weight.
+	assert_eq!(weight_of_instructions(withdraws_erc20()), weight_of_instructions(regular()));
+	// The reserve is set aside for those calls.
+	assert_eq!(weight_of(regular()), weight_of_instructions(regular()));
+	assert_eq!(weight_of(withdraws_erc20()), weight_of_instructions(withdraws_erc20()) + reserve);
+	assert_eq!(
+		weight_of(withdraws_erc20_in_appendix()),
+		weight_of_instructions(withdraws_erc20_in_appendix()) + reserve
 	);
-	assert_eq!(weight, crate::xcm_config::ERC20TransferGasLimit::get());
+}
+
+/// Paying fees calls no contract: an ERC20 buys neither weight nor another asset. The
+/// executor only accounts for the transactor's contract calls.
+#[test]
+fn erc20s_are_not_accepted_as_fee_assets() {
+	use xcm_executor::{test_helpers::mock_asset_to_holding, traits::AssetExchange, Config};
+
+	let erc20: Asset =
+		(AccountKey20 { network: None, key: [1u8; 20] }, 1_000_000_000_000u128).into();
+	let weight = Weight::from_parts(1_000_000_000, 64 * 1024);
+	let context = XcmContext::with_message_id([0; 32]);
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// No trader takes an ERC20, and the payment comes back untouched.
+		let mut trader = <XcmConfig as Config>::Trader::new();
+		assert!(trader.quote_weight(weight, erc20.id.clone(), &context).is_err());
+		match trader.buy_weight(weight, mock_asset_to_holding(erc20.clone()), &context) {
+			Ok(_) => panic!("an ERC20 bought weight"),
+			Err((payment, _)) => {
+				assert_eq!(payment.assets_iter().collect::<Vec<_>>(), vec![erc20.clone()])
+			},
+		}
+
+		// No pool swaps an ERC20, which paying delivery fees with one would need.
+		let give = xcm::latest::Assets::from(erc20.clone());
+		let want = xcm::latest::Assets::from((Parent, 1u128));
+		for maximal in [true, false] {
+			assert_eq!(
+				<XcmConfig as Config>::AssetExchanger::quote_exchange_price(&give, &want, maximal),
+				None
+			);
+		}
+	});
+}
+
+#[test]
+fn erc20_transfer_extrinsics_with_a_fixed_weight_are_rejected() {
+	let sender: AccountId = ALICE.into();
+	let erc20: Asset = (AccountKey20 { network: None, key: [1u8; 20] }, 100u128).into();
+
+	ExtBuilder::<Runtime>::default()
+		.with_safe_xcm_version(xcm::latest::VERSION)
+		.build()
+		.execute_with(|| {
+			// The extrinsic's weight has no room for the reserve: the message does not run.
+			let result = PolkadotXcm::limited_reserve_transfer_assets(
+				RuntimeOrigin::signed(sender.clone()),
+				Box::new(Location::new(1, [Parachain(2000)]).into()),
+				Box::new(Location::new(0, [AccountId32 { network: None, id: [2u8; 32] }]).into()),
+				Box::new(xcm::latest::Assets::from(erc20).into()),
+				0,
+				Unlimited,
+			);
+			assert_eq!(
+				result,
+				Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+					index: 0,
+					error: pallet_xcm::ExecutionError::WeightLimitReached,
+				}
+				.into())
+			);
+		});
 }
 
 #[test]
@@ -1945,13 +2023,12 @@ fn non_existent_erc20_will_error() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 120_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
 }
 
@@ -1994,13 +2071,12 @@ fn smart_contract_not_erc20_will_error() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 120_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
 }
 
@@ -2052,13 +2128,12 @@ fn smart_contract_does_not_return_bool_fails() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 220_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
 }
 
@@ -2107,14 +2182,325 @@ fn expensive_erc20_runs_out_of_gas() {
 			))
 			.deposit_asset(AllCounted(1), beneficiary.clone())
 			.build();
-		// Execution fails but doesn't panic.
-		assert!(PolkadotXcm::execute(
+		// Enough weight: the ERC20 withdrawal itself fails.
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
 			RuntimeOrigin::signed(sender.clone()),
 			Box::new(VersionedXcm::V5(message)),
-			Weight::from_parts(2_500_000_000, 120_000),
-		)
-		.is_err());
+			Weight::from_parts(600_000_000_000, 15 * 1024 * 1024),
+		));
 	});
+}
+
+/// Trapping an ERC20 calls no contract; the tokens stay in the checking account. Claiming
+/// reads that account's balance, so it never hands out more than the account holds.
+#[test]
+fn erc20s_are_trapped_without_calling_the_contract() {
+	use frame_support::weights::WeightMeter;
+	use xcm_executor::{
+		test_helpers::mock_asset_to_holding,
+		traits::{ClaimAssets, DropAssets},
+	};
+
+	// No contract at this address: nothing can be read, and nobody holds the token.
+	let erc20: Asset = (AccountKey20 { network: None, key: [1u8; 20] }, 100u128).into();
+	let claimer = Location::new(0, [AccountId32 { network: None, id: ALICE }]);
+	let context = XcmContext::with_message_id([0; 32]);
+	let trapped_for = |who: &Location| {
+		pallet_xcm::HeldAssetTraps::<Runtime>::get(
+			xcm::VersionedLocation::from(who.clone()),
+			xcm::VersionedAssetId::from(erc20.id.clone()),
+		)
+	};
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
+		System::set_block_number(1);
+
+		<PolkadotXcm as DropAssets>::drop_assets(
+			&claimer,
+			mock_asset_to_holding(erc20.clone()),
+			&context,
+		);
+		let trap_events = System::events()
+			.into_iter()
+			.filter_map(|record| match record.event {
+				RuntimeEvent::PolkadotXcm(event) => Some(event),
+				_ => None,
+			})
+			.collect::<Vec<_>>();
+		assert!(matches!(
+			trap_events.as_slice(),
+			[pallet_xcm::Event::AssetsTrapped { origin, .. }] if *origin == claimer
+		));
+		assert_eq!(trapped_for(&claimer), 100);
+
+		// The checking account lacks the recorded amount: the claim fails, with or without weight
+		// to read the balance, and the record stays.
+		for limit in [Weight::zero(), crate::xcm_config::XcmMeteredWeightReserve::get()] {
+			let mut meter = WeightMeter::with_limit(limit);
+			let claimed = <PolkadotXcm as ClaimAssets>::claim_assets_metered(
+				&claimer,
+				&Location::here(),
+				&erc20.clone().into(),
+				&context,
+				&mut meter,
+			);
+			assert!(claimed.is_none());
+			assert_eq!(trapped_for(&claimer), 100);
+		}
+	});
+}
+
+/// The `pallet-assets` ERC20 precompile of a trust-backed asset: a real ERC20 contract.
+fn trust_backed_asset_erc20_address(asset_id: AssetIdForTrustBackedAssets) -> H160 {
+	let mut address =
+		<InlineIdConfig<{ TRUST_BACKED_ASSETS_PRECOMPILE }> as AssetPrecompileConfig>::MATCHER
+			.base_address();
+	address[..4].copy_from_slice(&asset_id.to_be_bytes());
+	H160::from(address)
+}
+
+/// An ERC20 left in holding is trapped in the checking account. Its claimer can have it
+/// deposited, up to what the checking account holds.
+#[test]
+fn trapped_erc20_is_claimed_only_if_the_checking_account_holds_it() {
+	use xcm_executor::{test_helpers::mock_asset_to_holding, traits::DropAssets};
+
+	let sender: AccountId = ALICE.into();
+	let beneficiary: AccountId = BOB.into();
+	let revive_account = pallet_revive::Pallet::<Runtime>::account_id();
+	let checking_account =
+		asset_hub_westend_runtime::xcm_config::ERC20TransfersCheckingAccount::get();
+	let initial_wnd_amount = 100_000_000_000_000_000u128;
+	let max_weight = Weight::from_parts(600_000_000_000, 15 * 1024 * 1024);
+	// What `PolkadotXcm::execute` takes the sender for.
+	let claimer = Location::new(
+		0,
+		[AccountId32 {
+			network: asset_hub_westend_runtime::xcm_config::RelayNetwork::get(),
+			id: ALICE,
+		}],
+	);
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
+		// Bring the revive account to life.
+		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
+		// Fund all accounts involved.
+		assert_ok!(Balances::mint_into(&sender, initial_wnd_amount));
+		assert_ok!(Balances::mint_into(&beneficiary, initial_wnd_amount));
+		assert_ok!(Balances::mint_into(&checking_account, initial_wnd_amount));
+
+		let code = compile_module_with_type("MyToken", FixtureType::Resolc)
+			.expect("compile ERC20")
+			.0;
+		let constructor_data = sol_data::Uint::<256>::abi_encode(&U256::from(1_000u128));
+		let Contract { addr: erc20_address, .. } = bare_instantiate(&sender, code)
+			.transaction_limits(TransactionLimits::WeightAndDeposit {
+				weight_limit: Weight::from_parts(500_000_000_000, 10 * 1024 * 1024),
+				deposit_limit: Balance::MAX,
+			})
+			.data(constructor_data)
+			.build_and_unwrap_contract();
+		let erc20 = |amount: u128| {
+			Asset::from((AccountKey20 { key: erc20_address.into(), network: None }, amount))
+		};
+		let erc20_balance =
+			|who: &AccountId| <Revive as fungibles::Inspect<_>>::balance(erc20_address, who);
+		let claim_and_deposit = |amount: u128| {
+			let message = Xcm::<RuntimeCall>::builder_unsafe()
+				.claim_asset(erc20(amount), Here)
+				.deposit_asset(AllCounted(1), beneficiary.clone())
+				.build();
+			// The extrinsic's weight pays for both contract calls: the balance read and the
+			// deposit.
+			PolkadotXcm::execute(
+				RuntimeOrigin::signed(sender.clone()),
+				Box::new(VersionedXcm::V5(message)),
+				max_weight,
+			)
+		};
+
+		// The message withdraws the ERC20 and does nothing with it.
+		let wnd_amount_for_fees = 10_000_000_000_000u128;
+		let message = Xcm::<RuntimeCall>::builder()
+			.withdraw_asset((Parent, wnd_amount_for_fees))
+			.pay_fees((Parent, wnd_amount_for_fees))
+			.withdraw_asset(erc20(100))
+			.build();
+		assert_ok!(PolkadotXcm::execute(
+			RuntimeOrigin::signed(sender.clone()),
+			Box::new(VersionedXcm::V5(message)),
+			max_weight,
+		));
+		// Trapped, the ERC20 stays in the checking account.
+		assert_eq!(erc20_balance(&sender), 900);
+		assert_eq!(erc20_balance(&checking_account), 100);
+
+		// Record another 50 for the claimer, which the checking account does not hold.
+		<PolkadotXcm as DropAssets>::drop_assets(
+			&claimer,
+			mock_asset_to_holding(erc20(50)),
+			&XcmContext::with_message_id([0; 32]),
+		);
+		let trapped = || {
+			pallet_xcm::HeldAssetTraps::<Runtime>::get(
+				xcm::VersionedLocation::from(claimer.clone()),
+				xcm::VersionedAssetId::from(erc20(1).id),
+			)
+		};
+		assert_eq!(trapped(), 150);
+
+		// The record exceeds what the checking account holds: nothing is handed out.
+		assert_eq!(
+			claim_and_deposit(150).map_err(|e| e.error),
+			Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+				index: 0,
+				error: pallet_xcm::ExecutionError::UnknownClaim,
+			}
+			.into())
+		);
+		assert_eq!(trapped(), 150);
+		assert_eq!(erc20_balance(&beneficiary), 0);
+
+		// What the checking account holds is handed out.
+		assert_ok!(claim_and_deposit(100));
+		assert_eq!(trapped(), 50);
+		assert_eq!(erc20_balance(&checking_account), 0);
+		assert_eq!(erc20_balance(&beneficiary), 100);
+
+		// The rest of the record is unbacked.
+		assert!(claim_and_deposit(50).is_err());
+		assert_eq!(trapped(), 50);
+		assert_eq!(erc20_balance(&beneficiary), 100);
+	});
+}
+
+/// A pre-compile can serve the ERC20 interface for an asset whose transfers move more than asked:
+/// `pallet-assets` sends the whole balance when the rest would be dust. A credit cannot account
+/// for that, so the ERC20 transactor only moves deployed contracts.
+#[test]
+fn erc20_precompiles_are_not_moved_over_xcm() {
+	use xcm_executor::{test_helpers::mock_asset_to_holding, traits::DropAssets};
+
+	let sender: AccountId = ALICE.into();
+	let revive_account = pallet_revive::Pallet::<Runtime>::account_id();
+	let checking_account =
+		asset_hub_westend_runtime::xcm_config::ERC20TransfersCheckingAccount::get();
+	let initial_wnd_amount = 100_000_000_000_000_000u128;
+	let asset_id: AssetIdForTrustBackedAssets = 1;
+	let min_balance = 10;
+	let erc20_address = trust_backed_asset_erc20_address(asset_id);
+	let erc20 = |amount: u128| {
+		Asset::from((AccountKey20 { key: erc20_address.into(), network: None }, amount))
+	};
+	// The pre-compile only sees addresses: this is the account it maps `who` to.
+	let seen_as = |who: &AccountId| {
+		let address = <Runtime as pallet_revive::Config>::AddressMapper::to_address(who);
+		<Runtime as pallet_revive::Config>::AddressMapper::to_account_id(&address)
+	};
+	let erc20_balance = |who: &AccountId| Assets::balance(asset_id, seen_as(who));
+	let max_weight = Weight::from_parts(600_000_000_000, 15 * 1024 * 1024);
+	// What `PolkadotXcm::execute` takes the sender for.
+	let claimer = Location::new(
+		0,
+		[AccountId32 {
+			network: asset_hub_westend_runtime::xcm_config::RelayNetwork::get(),
+			id: ALICE,
+		}],
+	);
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		put_revive_storage_version();
+		// Bring the revive account to life.
+		assert_ok!(Balances::mint_into(&revive_account, initial_wnd_amount));
+		// Fund all accounts involved.
+		assert_ok!(Balances::mint_into(&sender, initial_wnd_amount));
+		assert_ok!(Balances::mint_into(&checking_account, initial_wnd_amount));
+		assert_ok!(Assets::force_create(
+			RuntimeHelper::root_origin(),
+			asset_id.into(),
+			sender.clone().into(),
+			true,
+			min_balance
+		));
+		assert_ok!(Assets::mint(
+			RuntimeHelper::origin_of(sender.clone()),
+			asset_id.into(),
+			seen_as(&sender).into(),
+			1_000
+		));
+
+		// Withdraw 100 and deposit 95: the pre-compile would send all 100 back, as the 5 left
+		// in the checking account are dust, and the message would still trap a credit of 5.
+		let wnd_amount_for_fees = 10_000_000_000_000u128;
+		let message = Xcm::<RuntimeCall>::builder()
+			.withdraw_asset((Parent, wnd_amount_for_fees))
+			.pay_fees((Parent, wnd_amount_for_fees))
+			.withdraw_asset(erc20(100))
+			.deposit_asset(erc20(95), sender.clone())
+			.build();
+		assert_fails_at_erc20_withdrawal(PolkadotXcm::execute(
+			RuntimeOrigin::signed(sender.clone()),
+			Box::new(VersionedXcm::V5(message)),
+			max_weight,
+		));
+		assert_eq!(erc20_balance(&sender), 1_000);
+		assert_eq!(erc20_balance(&checking_account), 0);
+		let trapped = || {
+			pallet_xcm::HeldAssetTraps::<Runtime>::get(
+				xcm::VersionedLocation::from(claimer.clone()),
+				xcm::VersionedAssetId::from(erc20(1).id),
+			)
+		};
+		assert_eq!(trapped(), 0);
+
+		// A record for such a token pays nothing out, whatever the checking account holds.
+		<PolkadotXcm as DropAssets>::drop_assets(
+			&claimer,
+			mock_asset_to_holding(erc20(5)),
+			&XcmContext::with_message_id([0; 32]),
+		);
+		assert_eq!(trapped(), 5);
+		assert_ok!(Assets::mint(
+			RuntimeHelper::origin_of(sender.clone()),
+			asset_id.into(),
+			seen_as(&checking_account).into(),
+			100
+		));
+		let message = Xcm::<RuntimeCall>::builder_unsafe()
+			.claim_asset(erc20(5), Here)
+			.deposit_asset(AllCounted(1), sender.clone())
+			.build();
+		assert_eq!(
+			PolkadotXcm::execute(
+				RuntimeOrigin::signed(sender.clone()),
+				Box::new(VersionedXcm::V5(message)),
+				max_weight,
+			)
+			.map_err(|e| e.error),
+			Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+				index: 0,
+				error: pallet_xcm::ExecutionError::UnknownClaim,
+			}
+			.into())
+		);
+		assert_eq!(trapped(), 5);
+		assert_eq!(erc20_balance(&checking_account), 100);
+		assert_eq!(erc20_balance(&sender), 1_000);
+	});
+}
+
+/// Asserts that `withdraw WND, pay fees, withdraw ERC20, ..` failed at the ERC20 withdrawal.
+fn assert_fails_at_erc20_withdrawal(result: frame_support::dispatch::DispatchResultWithPostInfo) {
+	assert_eq!(
+		result.map_err(|e| e.error),
+		Err(pallet_xcm::Error::<Runtime>::LocalExecutionIncompleteWithError {
+			index: 2,
+			error: pallet_xcm::ExecutionError::FailedToTransactAsset,
+		}
+		.into())
+	);
 }
 
 /// Puts the in-code storage version of revive, as the genesis of a chain does.

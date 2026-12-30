@@ -15,6 +15,7 @@
 
 mod aliases;
 mod claim_assets;
+mod erc20;
 mod exchange_asset;
 mod fellowship_treasury;
 mod foreign_assets;
