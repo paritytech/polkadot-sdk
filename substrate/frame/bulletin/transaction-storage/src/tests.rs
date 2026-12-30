@@ -1428,6 +1428,592 @@ fn authorize_preimage_does_not_push_expiry() {
 	});
 }
 
+// ---- `authorize_account_until` / `authorize_preimage_until` ----
+
+/// The stored expiration block of an authorization.
+fn expiration_of(scope: AuthorizationScope<u64>) -> u64 {
+	Authorizations::get(scope).expect("authorization exists").expiration
+}
+
+#[test]
+fn authorize_account_until_uses_the_given_expiration() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		let call = Call::store { data: vec![0; 2000] };
+		// The default would expire at block 1 + 10 = 11.
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			2000,
+			30
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), 30);
+		System::assert_last_event(RuntimeEvent::TransactionStorage(Event::AccountAuthorized {
+			who,
+			transactions: 1,
+			bytes: 2000,
+		}));
+
+		// Valid past the default period, up to the block before the expiration.
+		run_to_block(29, || None);
+		assert_ok!(TransactionStorage::validate_signed(&who, &call));
+
+		// Expired at block 30.
+		run_to_block(30, || None);
+		assert_eq!(
+			TransactionStorage::account_authorization_extent(who),
+			AuthorizationExtent::default(),
+		);
+		assert_noop!(TransactionStorage::validate_signed(&who, &call), InvalidTransaction::Payment);
+	});
+}
+
+#[test]
+fn authorize_account_until_max_block_does_not_expire() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			2000,
+			u64::MAX
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), u64::MAX);
+
+		run_to_block(100, || None);
+		assert_ok!(TransactionStorage::validate_signed(&who, &Call::store { data: vec![0; 2000] }));
+		assert_noop!(
+			TransactionStorage::remove_expired_account_authorization(RuntimeOrigin::none(), who),
+			Error::AuthorizationNotExpired,
+		);
+	});
+}
+
+#[test]
+fn authorize_until_rejects_an_expiration_not_after_now() {
+	new_test_ext().execute_with(|| {
+		run_to_block(5, || None);
+		for expiration in [4, 5] {
+			assert_noop!(
+				TransactionStorage::authorize_account_until(
+					RuntimeOrigin::root(),
+					1,
+					1,
+					1000,
+					expiration
+				),
+				Error::InvalidExpiration,
+			);
+			assert_noop!(
+				TransactionStorage::authorize_preimage_until(
+					RuntimeOrigin::root(),
+					[0u8; 32],
+					1000,
+					expiration
+				),
+				Error::InvalidExpiration,
+			);
+		}
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			1,
+			1,
+			1000,
+			6
+		));
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			[0u8; 32],
+			1000,
+			6
+		));
+	});
+}
+
+#[test]
+fn authorize_account_until_on_unexpired_adds_allowance_and_keeps_the_later_expiration() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		let scope = AuthorizationScope::Account(who);
+		// Default expiration: block 11.
+		assert_ok!(TransactionStorage::authorize_account(RuntimeOrigin::root(), who, 1, 2000));
+
+		// A later expiration replaces the stored one. Allowances add up.
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			1000,
+			30
+		));
+		assert_eq!(expiration_of(scope.clone()), 30);
+
+		// An earlier expiration does not shorten the authorization. Allowances add up.
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			500,
+			20
+		));
+		assert_eq!(expiration_of(scope), 30);
+		assert_eq!(
+			TransactionStorage::account_authorization_extent(who),
+			AuthorizationExtent {
+				bytes: 0,
+				extra: (),
+				bytes_allowance: 3500,
+				transactions: 0,
+				transactions_allowance: 3,
+			},
+		);
+	});
+}
+
+#[test]
+fn authorize_account_until_after_expiry_resets() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			2,
+			2000,
+			5
+		));
+		// Consume part of the first authorization.
+		assert_ok!(TransactionStorage::pre_dispatch_signed(
+			&who,
+			&Call::store { data: vec![0; 500] }
+		));
+		let extent = TransactionStorage::account_authorization_extent(who);
+		assert_eq!((extent.bytes, extent.transactions), (500, 1));
+
+		// The first authorization expired at block 5. The next call replaces it and resets
+		// the consumed counters.
+		run_to_block(6, || None);
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			1000,
+			40
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), 40);
+		assert_eq!(
+			TransactionStorage::account_authorization_extent(who),
+			AuthorizationExtent {
+				bytes: 0,
+				extra: (),
+				bytes_allowance: 1000,
+				transactions: 0,
+				transactions_allowance: 1,
+			},
+		);
+	});
+}
+
+#[test]
+fn authorize_preimage_until_uses_the_given_expiration() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let data = vec![0u8; 2000];
+		let hash = blake2_256(&data);
+		let scope = AuthorizationScope::Preimage(hash);
+		let call = Call::store { data };
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			hash,
+			2000,
+			30
+		));
+		assert_eq!(expiration_of(scope.clone()), 30);
+		System::assert_last_event(RuntimeEvent::TransactionStorage(Event::PreimageAuthorized {
+			content_hash: hash,
+			max_size: 2000,
+		}));
+
+		// On an unexpired authorization the size is replaced, as in `authorize_preimage`,
+		// and an earlier expiration does not shorten it.
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			hash,
+			3000,
+			20
+		));
+		assert_eq!(expiration_of(scope.clone()), 30);
+		assert_eq!(TransactionStorage::preimage_authorization_extent(hash).bytes_allowance, 3000);
+
+		// A later expiration replaces the stored one.
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			hash,
+			3000,
+			40
+		));
+		assert_eq!(expiration_of(scope), 40);
+
+		// Valid past the default period, expired at block 40.
+		run_to_block(39, || None);
+		assert_ok!(TransactionStorage::validate_signed(&1, &call));
+		run_to_block(40, || None);
+		assert_eq!(
+			TransactionStorage::preimage_authorization_extent(hash),
+			AuthorizationExtent::default(),
+		);
+	});
+}
+
+#[test]
+fn valid_until_clamps_authorize_until_expiry() {
+	// An authorizer with `valid_until = 6` cannot grant past block 6, also with an
+	// expiration it chooses. The grant consumes its budget as `authorize_account` does.
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let authorizer = 10u64;
+		AllowedAuthorizers::<Test>::insert(
+			authorizer,
+			AuthorizerBudget { valid_until: Some(6), ..test_budget(5, 10_000) },
+		);
+
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(authorizer),
+			1,
+			2,
+			4000,
+			30
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(1)), 6);
+		assert_eq!(
+			AllowedAuthorizers::<Test>::get(authorizer).unwrap(),
+			AuthorizerBudget { valid_until: Some(6), ..test_budget(3, 6000) },
+		);
+
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::signed(authorizer),
+			[0u8; 32],
+			3000,
+			30
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Preimage([0u8; 32])), 6);
+		assert_eq!(
+			AllowedAuthorizers::<Test>::get(authorizer).unwrap(),
+			AuthorizerBudget { valid_until: Some(6), ..test_budget(2, 3000) },
+		);
+	});
+}
+
+#[test]
+fn authorize_until_requires_the_authorizer_origin() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let authorizer = 10u64;
+		AllowedAuthorizers::<Test>::insert(authorizer, test_budget(5, 10_000));
+		let account_call =
+			Call::authorize_account_until { who: 1, transactions: 1, bytes: 1000, expiration: 30 };
+		let preimage_call = Call::authorize_preimage_until {
+			content_hash: [0u8; 32],
+			max_size: 1000,
+			expiration: 30,
+		};
+
+		// Dispatch rejects an account that is not an authorizer.
+		assert_noop!(
+			TransactionStorage::authorize_account_until(RuntimeOrigin::signed(99), 1, 1, 1000, 30),
+			DispatchError::BadOrigin,
+		);
+		assert_noop!(
+			TransactionStorage::authorize_preimage_until(
+				RuntimeOrigin::signed(99),
+				[0u8; 32],
+				1000,
+				30
+			),
+			DispatchError::BadOrigin,
+		);
+
+		// The signed-transaction check accepts a registered authorizer and rejects other
+		// signers.
+		for call in [&account_call, &preimage_call] {
+			assert_ok!(TransactionStorage::pre_dispatch_signed(&authorizer, call));
+			assert_noop!(
+				TransactionStorage::pre_dispatch_signed(&99, call),
+				InvalidTransaction::BadSigner,
+			);
+		}
+	});
+}
+
+#[test]
+fn authorize_preimage_until_max_block_does_not_expire() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let hash = [7u8; 32];
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			hash,
+			2000,
+			u64::MAX
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Preimage(hash)), u64::MAX);
+
+		run_to_block(100, || None);
+		assert_eq!(TransactionStorage::preimage_authorization_extent(hash).bytes_allowance, 2000);
+		assert_noop!(
+			TransactionStorage::remove_expired_preimage_authorization(RuntimeOrigin::none(), hash),
+			Error::AuthorizationNotExpired,
+		);
+	});
+}
+
+#[test]
+fn authorize_until_rejects_zero_size() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		assert_noop!(
+			TransactionStorage::authorize_account_until(RuntimeOrigin::root(), 1, 1, 0, 30),
+			Error::BadDataSize,
+		);
+		assert_noop!(
+			TransactionStorage::authorize_preimage_until(RuntimeOrigin::root(), [0u8; 32], 0, 30),
+			Error::BadDataSize,
+		);
+	});
+}
+
+#[test]
+fn authorize_until_rejects_a_request_over_the_authorizer_budget() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let authorizer = 10u64;
+		AllowedAuthorizers::<Test>::insert(authorizer, test_budget(1, 1000));
+		assert_noop!(
+			TransactionStorage::authorize_account_until(
+				RuntimeOrigin::signed(authorizer),
+				1,
+				1,
+				1001,
+				5
+			),
+			Error::InsufficientAuthorizerBudget,
+		);
+		assert_noop!(
+			TransactionStorage::authorize_preimage_until(
+				RuntimeOrigin::signed(authorizer),
+				[0u8; 32],
+				1001,
+				5
+			),
+			Error::InsufficientAuthorizerBudget,
+		);
+	});
+}
+
+#[test]
+fn registered_authorizer_cannot_choose_past_the_default_period() {
+	// An `AllowedAuthorizers` entry without `valid_until` is limited to
+	// `now + AuthorizationPeriod` = 11. It can choose an earlier expiration.
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let authorizer = 10u64;
+		AllowedAuthorizers::<Test>::insert(authorizer, test_budget(10, 10_000));
+
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(authorizer),
+			1,
+			1,
+			1000,
+			u64::MAX
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(1)), 11);
+
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::signed(authorizer),
+			[0u8; 32],
+			1000,
+			u64::MAX
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Preimage([0u8; 32])), 11);
+
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(authorizer),
+			2,
+			1,
+			1000,
+			4
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(2)), 4);
+
+		// On the unexpired authorization of account 1, the limit follows the current block:
+		// 5 + 10 = 15.
+		run_to_block(5, || None);
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(authorizer),
+			1,
+			1,
+			1000,
+			u64::MAX
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(1)), 15);
+	});
+}
+
+#[test]
+fn valid_until_limits_authorize_until_on_an_unexpired_authorization() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		let scope = AuthorizationScope::Account(who);
+		let early = 10u64;
+		let late = 11u64;
+		AllowedAuthorizers::<Test>::insert(
+			early,
+			AuthorizerBudget { valid_until: Some(6), ..test_budget(10, 10_000) },
+		);
+		AllowedAuthorizers::<Test>::insert(
+			late,
+			AuthorizerBudget { valid_until: Some(9), ..test_budget(10, 10_000) },
+		);
+
+		// An expiration earlier than `valid_until` is stored as given.
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(early),
+			who,
+			1,
+			1000,
+			4
+		));
+		assert_eq!(expiration_of(scope.clone()), 4);
+
+		// Limited to `valid_until = 9`, which is later than the stored 4.
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(late),
+			who,
+			1,
+			1000,
+			30
+		));
+		assert_eq!(expiration_of(scope.clone()), 9);
+
+		// Limited to `valid_until = 6`, which is earlier than the stored 9: no change.
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::signed(early),
+			who,
+			1,
+			1000,
+			30
+		));
+		assert_eq!(expiration_of(scope), 9);
+		assert_eq!(TransactionStorage::account_authorization_extent(who).bytes_allowance, 3000);
+	});
+}
+
+#[test]
+fn authorize_account_after_authorize_until_keeps_the_expiration() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			2000,
+			30
+		));
+
+		// `authorize_account` adds to the allowances and does not change the expiration.
+		run_to_block(5, || None);
+		assert_ok!(TransactionStorage::authorize_account(RuntimeOrigin::root(), who, 1, 1000));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), 30);
+		assert_eq!(
+			TransactionStorage::account_authorization_extent(who),
+			AuthorizationExtent {
+				bytes: 0,
+				extra: (),
+				bytes_allowance: 3000,
+				transactions: 0,
+				transactions_allowance: 2,
+			},
+		);
+
+		// The same for a preimage: the size is replaced, the expiration is unchanged.
+		let hash = [7u8; 32];
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			hash,
+			2000,
+			30
+		));
+		assert_ok!(TransactionStorage::authorize_preimage(RuntimeOrigin::root(), hash, 3000));
+		assert_eq!(expiration_of(AuthorizationScope::Preimage(hash)), 30);
+		assert_eq!(TransactionStorage::preimage_authorization_extent(hash).bytes_allowance, 3000);
+	});
+}
+
+#[test]
+fn refresh_does_not_shorten_an_authorization() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		let hash = [7u8; 32];
+		assert_ok!(TransactionStorage::authorize_account_until(
+			RuntimeOrigin::root(),
+			who,
+			1,
+			2000,
+			30
+		));
+		assert_ok!(TransactionStorage::authorize_preimage_until(
+			RuntimeOrigin::root(),
+			hash,
+			2000,
+			u64::MAX
+		));
+
+		// A refresh at block 5 would set 5 + 10 = 15. The later stored expiration is kept.
+		run_to_block(5, || None);
+		assert_ok!(TransactionStorage::refresh_account_authorization(RuntimeOrigin::root(), who));
+		assert_ok!(TransactionStorage::refresh_preimage_authorization(RuntimeOrigin::root(), hash));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), 30);
+		assert_eq!(expiration_of(AuthorizationScope::Preimage(hash)), u64::MAX);
+
+		// A refresh at block 25 sets 25 + 10 = 35, later than the stored 30.
+		run_to_block(25, || None);
+		assert_ok!(TransactionStorage::refresh_account_authorization(RuntimeOrigin::root(), who));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), 35);
+	});
+}
+
+#[test]
+fn refresh_by_an_authorizer_with_an_earlier_valid_until_does_not_shorten() {
+	new_test_ext().execute_with(|| {
+		run_to_block(1, || None);
+		let who = 1;
+		let authorizer = 10u64;
+		AllowedAuthorizers::<Test>::insert(
+			authorizer,
+			AuthorizerBudget { valid_until: Some(6), ..test_budget(10, 10_000) },
+		);
+		// Root's grant expires at block 1 + 10 = 11.
+		assert_ok!(TransactionStorage::authorize_account(RuntimeOrigin::root(), who, 1, 1000));
+
+		// The authorizer's refresh is limited to its `valid_until = 6`, which is earlier
+		// than the stored 11. The stored expiration is kept.
+		run_to_block(2, || None);
+		assert_ok!(TransactionStorage::refresh_account_authorization(
+			RuntimeOrigin::signed(authorizer),
+			who,
+		));
+		assert_eq!(expiration_of(AuthorizationScope::Account(who)), 11);
+	});
+}
+
 // ---- v2 → v3 multi-block migration tests ----
 
 /// Drive the v1→v2 stepped migration to completion against the test externalities.
