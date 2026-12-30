@@ -237,6 +237,10 @@ impl<S: ServiceInterface<Block>> ServiceInterface<Block> for DroppingCollatorSer
 	fn announce_block(&self, block_hash: Hash, data: Option<Vec<u8>>) {
 		self.inner.announce_block(block_hash, data)
 	}
+
+	fn has_relay_parent_offset_api(&self, block_hash: Hash) -> bool {
+		self.inner.has_relay_parent_offset_api(block_hash)
+	}
 }
 
 /// Assembly of PartialComponents (enough to run chain ops subcommands)

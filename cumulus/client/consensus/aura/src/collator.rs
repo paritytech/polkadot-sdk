@@ -31,7 +31,9 @@ use cumulus_client_collator::service::ServiceInterface as CollatorServiceInterfa
 use cumulus_client_consensus_common::{
 	self as consensus_common, ParachainBlockImportMarker, ParachainCandidate,
 };
-use cumulus_client_parachain_inherent::{ParachainInherentData, ParachainInherentDataProvider};
+use cumulus_client_parachain_inherent::{
+	ParachainInherentData, ParachainInherentDataProvider, INHERENT_IDENTIFIER,
+};
 use cumulus_primitives_core::{
 	relay_chain::Hash as PHash, DigestItem, ParachainBlockData, PersistedValidationData,
 	RelayProofRequest,
@@ -273,11 +275,14 @@ where
 
 		// Prepare inherent data - merge parachain inherent data with other inherent data
 		let mut inherent_data_combined = params.extra_inherent_data;
-		params
-			.parachain_inherent_data
-			.provide_inherent_data(&mut inherent_data_combined)
-			.await
-			.map_err(|e| Box::new(e) as Box<dyn Error + Send>)?;
+		let parachain_inherent_data = params.parachain_inherent_data;
+		// Runtimes that implement this API don't need the legacy format.
+		if self.collator_service.has_relay_parent_offset_api(params.parent_header.hash()) {
+			inherent_data_combined.put_data(INHERENT_IDENTIFIER, &parachain_inherent_data)
+		} else {
+			parachain_inherent_data.provide_inherent_data(&mut inherent_data_combined).await
+		}
+		.map_err(|e| Box::new(e) as Box<dyn Error + Send>)?;
 
 		let recorder_passed = params.storage_proof_recorder.is_some();
 		let storage_proof_recorder = params.storage_proof_recorder.unwrap_or_default();

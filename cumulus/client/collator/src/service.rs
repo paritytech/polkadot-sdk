@@ -21,12 +21,13 @@
 use cumulus_primitives_core::{
 	bundle_provides,
 	signals::{split_at_separator, ump_signal_tail},
-	CollationInfo, CollectCollationInfo, ParachainBlockData, SchedulingProof,
+	CollationInfo, CollectCollationInfo, ParachainBlockData, RelayParentOffsetApi, SchedulingProof,
 };
 
 use sc_client_api::BlockBackend;
 use sp_api::{ApiExt, ProvideRuntimeApi, StorageProof};
 use sp_consensus::BlockStatus;
+use sp_core::traits::CallContext;
 use sp_runtime::traits::{Block as BlockT, HashingFor, Header as HeaderT, Zero};
 
 use cumulus_client_consensus_common::ParachainCandidate;
@@ -77,6 +78,11 @@ pub trait ServiceInterface<Block: BlockT> {
 
 	/// Directly announce a block on the network.
 	fn announce_block(&self, block_hash: Block::Hash, data: Option<Vec<u8>>);
+
+	/// Returns `true` if the runtime at `block_hash` implements the [`RelayParentOffsetApi`].
+	fn has_relay_parent_offset_api(&self, _block_hash: Block::Hash) -> bool {
+		false
+	}
 }
 
 /// The [`CollatorService`] provides common utilities for parachain consensus and authoring.
@@ -386,6 +392,16 @@ where
 
 	fn announce_block(&self, block_hash: Block::Hash, data: Option<Vec<u8>>) {
 		(self.announce_block)(block_hash, data)
+	}
+
+	fn has_relay_parent_offset_api(&self, block_hash: Block::Hash) -> bool {
+		let mut runtime_api = self.runtime_api.runtime_api();
+		// Use the pending runtime if there is one, it executes the next block.
+		runtime_api.set_call_context(CallContext::Onchain { import: false });
+		matches!(
+			runtime_api.api_version::<dyn RelayParentOffsetApi<Block>>(block_hash),
+			Ok(Some(_))
+		)
 	}
 
 	fn build_multi_block_collation(

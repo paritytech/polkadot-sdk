@@ -1,0 +1,14 @@
+title: 'Cumulus: Improve backwards compatibility for parachain inherents'
+doc:
+- audience: Node Dev
+  description: |-
+    Large parachain inherent data is now provided in a single format instead of being duplicated.
+crates:
+- name: cumulus-primitives-parachain-inherent
+  bump: patch
+- name: cumulus-client-collator
+  bump: minor
+- name: cumulus-client-consensus-aura
+  bump: patch
+- name: cumulus-pallet-parachain-system
+  bump: none
