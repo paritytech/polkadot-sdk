@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798572728778,
+  "lastUpdate": 1798626151229,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "availability-recovery-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "73715684+Szegoo@users.noreply.github.com",
-            "name": "Sergej Sakac",
-            "username": "Szegoo"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "d988144f162df86614159e932493bfa23b7ab5b3",
-          "message": "Introduce `fp-coretime` (#11810)\n\n## Summary\n\nIntroduces `fp-coretime`, a FRAME primitives crate for Polkadot Coretime\ntypes and traits. Moves the following from `pallet-broker` into\n`fp-coretime`:\n\n- **Types**: `CoreIndex`, `Timeslice`, `TaskId`, `PartsOf57600`,\n`RegionId`, `PotentialRenewalId`, `CoreMask`, `CORE_MASK_BITS`\n- **Traits**: `Market`, `CoreRangeProvider`, `TimesliceProvider` and\nassociated result types\n\nThis allows market implementations (e.g. an RFC-17 pallet) to depend on\n`fp-coretime` instead of `pallet-broker`, avoiding a pallet dependency\njust for trait definitions and shared types.\n\n`pallet-broker` currently re-exports everything from `fp-coretime` for\nbackward compatibility.\n\nThis PR also introduces the `frame/primitives` path and also the `fp-*`\nprefix for these shared types which are not actually substrate\nprimitives.\n\n---------\n\nCo-authored-by: Dónal Murray <donal.murray@parity.io>",
-          "timestamp": "2026-07-07T17:21:07Z",
-          "tree_id": "950deceb53c5b14998111393257f71e8bca3e552",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/d988144f162df86614159e932493bfa23b7ab5b3"
-        },
-        "date": 1783451104605,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 307203,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 1.6666666666666665,
-            "unit": "KiB"
-          },
-          {
-            "name": "availability-recovery",
-            "value": 11.660071043766669,
-            "unit": "seconds"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.13366617443333334,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.12566714166666668,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olahfemi@gmail.com",
+            "name": "Femi Olah",
+            "username": "olahfemi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e730adf64685337b75ccd19c49704138e0f80de",
+          "message": "FRAME: remove broken manual pallet task resolution (#14416)\n\n# Description\n\nRemoves the undocumented, untested, and non-compiling attribute-less\nmanual task resolution fallback (`resolve_manual_tasks_impl` and\n`resolve_manual_task_enum`) from `#[frame_support::pallet]`, following\nthe confirmation to drop it in\nhttps://github.com/paritytech/polkadot-sdk/issues/6208#issuecomment-2437052307.\n\nExplicit macro-based tasks (`#[pallet::tasks_experimental]` and\n`#[pallet::task_enum]`) remain unchanged.\n\nCloses #6208\n\n## Integration\n\nNo breaking changes, migrations, or protocol/metadata changes. The\nremoved code path already failed to compile.\n\n## Review Notes\n\n- `substrate/frame/support/procedural/src/pallet/parse/mod.rs`:\n- Removed `Def::resolve_manual_tasks_impl`,\n`Def::resolve_manual_task_enum`, and `Def::resolve_tasks`, inlining the\n`task_enum.is_some() && tasks.is_none()` check in `Def::try_from`\nalongside the `genesis_config`/`genesis_build` check.\n- Kept `PalletAttr::Tasks` and `PalletAttr::RuntimeTask`\n(`#[pallet::task_enum]`) intact so explicit macro-based tasks and\n`task_invalid_gen*.rs` UI tests remain unchanged.\n- `substrate/frame/support/procedural/src/pallet/parse/tasks.rs`:\n- Changed `TasksDef::tasks_attr` from `Option<PalletTasksAttr>` to\n`PalletTasksAttr`, requiring `#[pallet::tasks_experimental]` in\n`TasksDef::parse` and parsing `tasks` unconditionally.\n  - Added `test_parse_tasks_def_missing_tasks_attr`.\n- `substrate/frame/support/procedural/src/pallet/expand/tasks.rs`:\n- Simplified `TaskEnumDef::generate` to use `tasks.tasks_attr.span()`\nand removed the dead `tasks_attr.is_some()` branch.\n- `substrate/frame/support/procedural/src/pallet/parse/tests/tasks.rs`:\n- Replaced the 5 manual-task tests with tests verifying that\nattribute-less `impl Task` and `enum` items are not intercepted into\n`def.tasks` or `def.task_enum`, and that `#[pallet::task_enum]` paired\nonly with an attribute-less `impl Task` returns `Missing\n#[pallet::tasks_experimental] impl`.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-30T08:45:54Z",
+          "tree_id": "3e6d653ce12e31dbaf409b4f1c0772d0974603af",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4e730adf64685337b75ccd19c49704138e0f80de"
+        },
+        "date": 1798626106339,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Received from peers",
+            "value": 307203,
+            "unit": "KiB"
+          },
+          {
+            "name": "Sent to peers",
+            "value": 1.6666666666666665,
+            "unit": "KiB"
+          },
+          {
+            "name": "availability-recovery",
+            "value": 11.146702864100002,
+            "unit": "seconds"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.12854746303333334,
             "unit": "seconds"
           }
         ]
