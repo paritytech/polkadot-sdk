@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798571906187,
+  "lastUpdate": 1798625417323,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "notifications_protocol": [
@@ -294143,6 +294143,198 @@ window.BENCHMARK_DATA = {
             "name": "notifications_protocol/litep2p/with_backpressure/16MB",
             "value": 2518878593,
             "range": "± 30661076",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olahfemi@gmail.com",
+            "name": "Femi Olah",
+            "username": "olahfemi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e730adf64685337b75ccd19c49704138e0f80de",
+          "message": "FRAME: remove broken manual pallet task resolution (#14416)\n\n# Description\n\nRemoves the undocumented, untested, and non-compiling attribute-less\nmanual task resolution fallback (`resolve_manual_tasks_impl` and\n`resolve_manual_task_enum`) from `#[frame_support::pallet]`, following\nthe confirmation to drop it in\nhttps://github.com/paritytech/polkadot-sdk/issues/6208#issuecomment-2437052307.\n\nExplicit macro-based tasks (`#[pallet::tasks_experimental]` and\n`#[pallet::task_enum]`) remain unchanged.\n\nCloses #6208\n\n## Integration\n\nNo breaking changes, migrations, or protocol/metadata changes. The\nremoved code path already failed to compile.\n\n## Review Notes\n\n- `substrate/frame/support/procedural/src/pallet/parse/mod.rs`:\n- Removed `Def::resolve_manual_tasks_impl`,\n`Def::resolve_manual_task_enum`, and `Def::resolve_tasks`, inlining the\n`task_enum.is_some() && tasks.is_none()` check in `Def::try_from`\nalongside the `genesis_config`/`genesis_build` check.\n- Kept `PalletAttr::Tasks` and `PalletAttr::RuntimeTask`\n(`#[pallet::task_enum]`) intact so explicit macro-based tasks and\n`task_invalid_gen*.rs` UI tests remain unchanged.\n- `substrate/frame/support/procedural/src/pallet/parse/tasks.rs`:\n- Changed `TasksDef::tasks_attr` from `Option<PalletTasksAttr>` to\n`PalletTasksAttr`, requiring `#[pallet::tasks_experimental]` in\n`TasksDef::parse` and parsing `tasks` unconditionally.\n  - Added `test_parse_tasks_def_missing_tasks_attr`.\n- `substrate/frame/support/procedural/src/pallet/expand/tasks.rs`:\n- Simplified `TaskEnumDef::generate` to use `tasks.tasks_attr.span()`\nand removed the dead `tasks_attr.is_some()` branch.\n- `substrate/frame/support/procedural/src/pallet/parse/tests/tasks.rs`:\n- Replaced the 5 manual-task tests with tests verifying that\nattribute-less `impl Task` and `enum` items are not intercepted into\n`def.tasks` or `def.task_enum`, and that `#[pallet::task_enum]` paired\nonly with an attribute-less `impl Task` returns `Missing\n#[pallet::tasks_experimental] impl`.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-30T08:45:54Z",
+          "tree_id": "3e6d653ce12e31dbaf409b4f1c0772d0974603af",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4e730adf64685337b75ccd19c49704138e0f80de"
+        },
+        "date": 1798625364812,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "notifications_protocol/libp2p/serially/64B",
+            "value": 5060604,
+            "range": "± 148816",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64B",
+            "value": 353542,
+            "range": "± 8603",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/512B",
+            "value": 5124106,
+            "range": "± 169074",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/512B",
+            "value": 431725,
+            "range": "± 9854",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/4KB",
+            "value": 5905797,
+            "range": "± 153950",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/4KB",
+            "value": 1016725,
+            "range": "± 37182",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/64KB",
+            "value": 11705995,
+            "range": "± 352469",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/64KB",
+            "value": 5166449,
+            "range": "± 59344",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/256KB",
+            "value": 49176489,
+            "range": "± 1012386",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/256KB",
+            "value": 40140263,
+            "range": "± 411677",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/2MB",
+            "value": 384730377,
+            "range": "± 6465061",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/2MB",
+            "value": 310614720,
+            "range": "± 2062628",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/serially/16MB",
+            "value": 2755007879,
+            "range": "± 43635156",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/libp2p/with_backpressure/16MB",
+            "value": 2449950467,
+            "range": "± 30010866",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64B",
+            "value": 4129787,
+            "range": "± 85235",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64B",
+            "value": 2035416,
+            "range": "± 15052",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/512B",
+            "value": 3983730,
+            "range": "± 202895",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/512B",
+            "value": 2136501,
+            "range": "± 10653",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/4KB",
+            "value": 4907534,
+            "range": "± 39479",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/4KB",
+            "value": 2501587,
+            "range": "± 25682",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/64KB",
+            "value": 9442107,
+            "range": "± 77406",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/64KB",
+            "value": 5869891,
+            "range": "± 78381",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/256KB",
+            "value": 40483240,
+            "range": "± 354997",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/256KB",
+            "value": 38337171,
+            "range": "± 518786",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/2MB",
+            "value": 332274922,
+            "range": "± 2891923",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/2MB",
+            "value": 290551230,
+            "range": "± 1859101",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/serially/16MB",
+            "value": 2590599960,
+            "range": "± 44018621",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "notifications_protocol/litep2p/with_backpressure/16MB",
+            "value": 2384683395,
+            "range": "± 28200610",
             "unit": "ns/iter"
           }
         ]
