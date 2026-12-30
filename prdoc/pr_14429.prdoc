@@ -1,0 +1,12 @@
+title: Make CheckWeight more accurate
+doc:
+- audience: Runtime Dev
+  description: |-
+    Transactions are validated against an empty block, but a real block also carries the header
+    digest and the inherents before its first transaction. `BlockLength` gains
+    `pre_extrinsic_reserve` (defaults to 5% of the max block length), and `CheckWeight` now
+    rejects a non-mandatory extrinsic longer than `BlockLength::max_extrinsic(class)`, the class
+    limit minus this reserve. This is the length counterpart of `WeightsPerClass::max_extrinsic`.
+crates:
+- name: frame-system
+  bump: major
