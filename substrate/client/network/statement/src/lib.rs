@@ -952,6 +952,7 @@ impl StatementHandlerPrototype {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -1043,6 +1044,8 @@ pub struct StatementHandler<
 	parked_propagations: VecDeque<PeerId>,
 	/// Pending propagation sends, polled by the main event loop.
 	pending_sends: PendingSends,
+	/// Sends of this node's affinity filter in flight, polled by the main event loop.
+	local_filter_sends: LocalFilterSends,
 	/// Tracks peers that connected while major sync was active and adds them to the reserved set
 	/// once sync ends
 	deferred_peers: HashSet<PeerId>,
@@ -1156,7 +1159,32 @@ pub struct Peer {
 	sync_watermark: u64,
 	/// Consecutive failed sends, see [`STALLED_PEER_FAILED_SENDS`].
 	failed_sends: u32,
+	local_filter_send: LocalFilterSend,
 }
+
+/// Sends of this node's affinity filter to one peer. One send is in flight at a time, so the
+/// filters reach the peer in order.
+#[derive(Debug, Default)]
+struct LocalFilterSend {
+	/// The last encoded filter of the send in flight. A result that carries another allocation
+	/// comes from an earlier connection.
+	in_flight: Option<Arc<Vec<u8>>>,
+	/// A request for a full replay came while a send was in flight.
+	replay_owed: bool,
+}
+
+/// Result of a send of this node's affinity filter.
+struct LocalFilterSendResult {
+	peer: PeerId,
+	/// The last encoded filter of the send.
+	filter: Arc<Vec<u8>>,
+	bytes_sent: u64,
+	result: SendOutcome,
+}
+
+/// Sends of this node's affinity filter in flight.
+type LocalFilterSends =
+	FuturesUnordered<Pin<Box<dyn Future<Output = LocalFilterSendResult> + Send + 'static>>>;
 
 /// Tracks pending initial sync state for a peer as a cursor over the store's admission
 /// journal (statements fetched on-demand).
@@ -1415,6 +1443,7 @@ impl Peer {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			local_filter_send: LocalFilterSend::default(),
 		}
 	}
 
@@ -1528,6 +1557,7 @@ where
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -1563,6 +1593,9 @@ where
 			futures::select_biased! {
 				send_result = self.pending_sends.select_next_some() => {
 					self.handle_send_result(send_result);
+				},
+				send_result = self.local_filter_sends.select_next_some() => {
+					self.on_local_filter_send_result(send_result);
 				},
 				_ = self.propagate_timeout.next() => {
 					self.propagate_statements().await;
@@ -1609,9 +1642,7 @@ where
 						let topics = self.statement_store.subscription_topics();
 						self.dht.set_rpc_subscription_topics(&topics);
 						if self.dht.major_sync_settled() {
-							for filter in self.dht.take_filters_to_broadcast() {
-								self.broadcast_local_filter(filter).await;
-							}
+							self.broadcast_local_filters();
 						}
 
 						self.dht.on_pending_affinities();
@@ -1693,10 +1724,21 @@ where
 		});
 	}
 
-	/// Advertise an affinity filter to every connected peer that reads one. A peer without the DHT
-	/// path is skipped: it floods, and a filter would narrow what it sends.
-	async fn broadcast_local_filter(&mut self, filter: AffinityFilter) {
-		let encoded = StatementMessage::ExplicitTopicAffinity(filter).encode();
+	/// Advertise the affinity filters due for a broadcast to every connected peer that reads one.
+	/// A peer without the DHT path is skipped: it sends every statement, and a filter would
+	/// narrow what it sends.
+	fn broadcast_local_filters(&mut self) {
+		let held = self.dht.advertised_filter();
+		let filters = self.dht.take_filters_to_broadcast();
+		if filters.is_empty() {
+			return;
+		}
+		// A broadcast that opens with the filter that the peers hold requests a full replay.
+		let replay = filters.first() == Some(&held);
+		let encoded: Vec<_> = filters
+			.into_iter()
+			.map(|filter| Arc::new(StatementMessage::ExplicitTopicAffinity(filter).encode()))
+			.collect();
 		let peers: Vec<PeerId> = self
 			.peers
 			.iter()
@@ -1709,53 +1751,91 @@ where
 			peers.len(),
 		);
 		for peer in peers {
-			self.send_notification(&peer, encoded.clone()).await;
+			self.start_local_filter_send(peer, encoded.clone(), replay);
 		}
 	}
 
 	/// Send this node's affinity filter to a newly connected peer.
-	async fn send_local_filter(&mut self, peer: &PeerId) {
+	fn send_local_filter(&mut self, peer: &PeerId) {
 		if self.peers.get(peer).is_none_or(Peer::without_dht) {
 			return;
 		}
 		let encoded =
 			StatementMessage::ExplicitTopicAffinity(self.dht.advertised_filter()).encode();
-		if !self.send_notification(peer, encoded).await {
-			log::warn!(
-				target: LOG_TARGET,
-				"{peer}: Failed to send the local affinity filter, the peer gets no statements \
-				until the local topics change",
-			);
-		}
+		self.start_local_filter_send(*peer, vec![Arc::new(encoded)], false);
 	}
 
-	/// Send `notification` to `peer`, bounded by [`SEND_TIMEOUT`], counting the bytes sent.
-	///
-	/// Returns `true` once the network accepts the notification; `false` on a send error or
-	/// timeout, both logged at debug.
-	async fn send_notification(&mut self, peer: &PeerId, notification: Vec<u8>) -> bool {
-		let bytes_to_send = notification.len() as u64;
-		match timeout(
-			SEND_TIMEOUT,
-			self.notification_service.send_async_notification(peer, notification),
-		)
-		.await
-		{
-			Ok(Ok(())) => {
-				let route = self.peers.get(peer).map_or(peer_route::LEGACY, Peer::route);
-				self.metrics.as_ref().map(|metrics| {
-					metrics.bytes_sent_total.with_label_values(&[route]).inc_by(bytes_to_send);
-				});
-				true
-			},
-			Ok(Err(e)) => {
+	/// Send the encoded `filters` to `peer` in order. The send runs in `local_filter_sends`, so a
+	/// peer that stops reading cannot hold the event loop. A peer with a send in flight gets the
+	/// advertised filter once that send ends, after a repeat of the sent one if `replay`.
+	fn start_local_filter_send(&mut self, peer: PeerId, filters: Vec<Arc<Vec<u8>>>, replay: bool) {
+		let Some(last) = filters.last().cloned() else { return };
+		let Some(peer_data) = self.peers.get_mut(&peer) else { return };
+		let send = &mut peer_data.local_filter_send;
+		if send.in_flight.is_some() {
+			send.replay_owed |= replay;
+			return;
+		}
+		let Some(message_sink) = self.notification_service.message_sink(&peer) else {
+			// A missing sink usually means the peer is disconnecting.
+			log::debug!(
+				target: LOG_TARGET,
+				"Failed to get message sink for peer {peer}, its local affinity filter is dropped",
+			);
+			return;
+		};
+		send.in_flight = Some(last.clone());
+		self.local_filter_sends.push(Box::pin(async move {
+			let mut bytes_sent = 0;
+			let mut result = SendOutcome::Sent;
+			for filter in filters {
+				let bytes_to_send = filter.len() as u64;
+				let send = message_sink.send_async_notification(filter.as_ref().clone());
+				result = send_with_timeout(send).await;
+				if !matches!(result, SendOutcome::Sent) {
+					break;
+				}
+				bytes_sent += bytes_to_send;
+			}
+			LocalFilterSendResult { peer, filter: last, bytes_sent, result }
+		}));
+	}
+
+	/// Free the peer's filter send slot, then send what the peer missed while the slot was taken.
+	fn on_local_filter_send_result(&mut self, send_result: LocalFilterSendResult) {
+		let LocalFilterSendResult { peer, filter, bytes_sent, result } = send_result;
+		let Some(peer_data) = self.peers.get_mut(&peer) else { return };
+		let send = &mut peer_data.local_filter_send;
+		if !send.in_flight.as_ref().is_some_and(|in_flight| Arc::ptr_eq(in_flight, &filter)) {
+			return;
+		}
+		send.in_flight = None;
+		let replay_owed = std::mem::take(&mut send.replay_owed);
+		let route = peer_data.route();
+		match result {
+			SendOutcome::Sent => {},
+			SendOutcome::NetworkError(e) => {
 				log::debug!(target: LOG_TARGET, "Failed to send notification to {peer}: {e:?}");
-				false
 			},
-			Err(e) => {
-				log::debug!(target: LOG_TARGET, "Timed out sending notification to {peer}: {e:?}");
-				false
+			SendOutcome::TimedOut => {
+				log::debug!(target: LOG_TARGET, "Timed out sending notification to {peer}");
 			},
+		}
+		self.metrics.as_ref().map(|metrics| {
+			metrics.bytes_sent_total.with_label_values(&[route]).inc_by(bytes_sent);
+		});
+
+		let advertised =
+			StatementMessage::ExplicitTopicAffinity(self.dht.advertised_filter()).encode();
+		let changed = (advertised != *filter).then(|| Arc::new(advertised));
+		let missed = replay_owed.then_some(filter).into_iter().chain(changed).collect();
+		self.start_local_filter_send(peer, missed, false);
+	}
+
+	#[cfg(test)]
+	async fn flush_local_filter_sends(&mut self) {
+		while let Some(result) = self.local_filter_sends.next().await {
+			self.on_local_filter_send_result(result);
 		}
 	}
 
@@ -2049,6 +2129,7 @@ where
 						full_replay_requested: false,
 						sync_watermark: 0,
 						failed_sends: 0,
+						local_filter_send: LocalFilterSend::default(),
 					},
 				);
 				debug_assert!(_was_in.is_none());
@@ -2071,7 +2152,7 @@ where
 						// and reaches the propagation plan through its filter alone.
 						self.dht.on_light_peer(peer);
 					}
-					self.send_local_filter(&peer).await;
+					self.send_local_filter(&peer);
 				}
 
 				// Peers awaiting their affinity filter are synced by the pending-affinity tick.
@@ -4056,6 +4137,7 @@ mod tests {
 					full_replay_requested: false,
 					sync_watermark: 0,
 					failed_sends: 0,
+					local_filter_send: LocalFilterSend::default(),
 				},
 			);
 		}
@@ -4098,6 +4180,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -5323,6 +5406,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -5394,6 +5478,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -7200,6 +7285,47 @@ mod tests {
 		assert!(!filter.contains(&[0xBB; 32]));
 	}
 
+	async fn connect_v3_peer(handler: &mut StatementHandler<TestNetwork, TestSync>, peer: PeerId) {
+		handler
+			.handle_notification_event(NotificationEvent::NotificationStreamOpened {
+				peer,
+				direction: sc_network::service::traits::Direction::Inbound,
+				handshake: vec![],
+				negotiated_fallback: None,
+			})
+			.await;
+		handler.peers.get_mut(&peer).unwrap().protocol_version = PeerProtocolVersion::V3;
+	}
+
+	/// Subscribe this node to `topic` alone, broadcast the filter and return its encoding.
+	fn advertise_topic(
+		handler: &mut StatementHandler<TestNetwork, TestSync>,
+		topic: u8,
+	) -> Vec<u8> {
+		handler.dht.set_rpc_subscription_topics(&HashSet::from([[topic; 32].into()]));
+		handler.broadcast_local_filters();
+		StatementMessage::ExplicitTopicAffinity(handler.dht.advertised_filter()).encode()
+	}
+
+	/// End the blocked filter send to `peer` with `result`, then let the sends that follow through.
+	async fn end_blocked_filter_send(
+		handler: &mut StatementHandler<TestNetwork, TestSync>,
+		notification_service: &TestNotificationService,
+		peer: PeerId,
+		result: SendOutcome,
+	) {
+		notification_service.block_sends.store(false, Ordering::Relaxed);
+		handler.local_filter_sends = FuturesUnordered::new();
+		let filter = handler.peers.get(&peer).unwrap().local_filter_send.in_flight.clone().unwrap();
+		handler.on_local_filter_send_result(LocalFilterSendResult {
+			peer,
+			filter,
+			bytes_sent: 0,
+			result,
+		});
+		handler.flush_local_filter_sends().await;
+	}
+
 	#[tokio::test]
 	async fn a_filter_broadcast_skips_a_peer_without_dht() {
 		let (mut handler, _statement_store, _network, notification_service) =
@@ -7221,13 +7347,82 @@ mod tests {
 		handler.peers.get_mut(&light).unwrap().is_light = true;
 		notification_service.clear_sent_notifications();
 
-		let mut filter = AffinityFilter::new(BLOOM_SEED, 0.01, 100);
-		filter.insert(&[0xAA; 32]);
-		handler.broadcast_local_filter(filter.clone()).await;
+		let encoded = advertise_topic(&mut handler, 0xAA);
+		handler.flush_local_filter_sends().await;
 
-		let encoded = StatementMessage::ExplicitTopicAffinity(filter).encode();
 		let sent: HashSet<_> = notification_service.get_sent_notifications().into_iter().collect();
 		assert_eq!(sent, HashSet::from([(with_dht, encoded.clone()), (light, encoded)]));
+	}
+
+	#[tokio::test]
+	async fn a_peer_that_stops_reading_gets_the_newest_filter_once_its_send_ends() {
+		let (mut handler, _statement_store, _network, notification_service) =
+			build_handler_no_peers();
+		let peer = PeerId::random();
+		connect_v3_peer(&mut handler, peer).await;
+
+		// The peer accepts no notification, and each broadcast still returns at once.
+		notification_service.block_sends();
+		advertise_topic(&mut handler, 1);
+		advertise_topic(&mut handler, 2);
+		let newest = advertise_topic(&mut handler, 3);
+		assert_eq!(handler.local_filter_sends.len(), 1, "one send per peer is in flight");
+		assert!(notification_service.get_sent_notifications().is_empty());
+
+		let timed_out = SendOutcome::TimedOut;
+		end_blocked_filter_send(&mut handler, &notification_service, peer, timed_out).await;
+
+		assert_eq!(notification_service.get_sent_notifications(), vec![(peer, newest)]);
+	}
+
+	#[tokio::test]
+	async fn a_replay_request_during_a_send_goes_out_once_the_send_ends() {
+		let (mut handler, _statement_store, _network, notification_service) =
+			build_handler_no_peers();
+		let peer = PeerId::random();
+		connect_v3_peer(&mut handler, peer).await;
+
+		notification_service.block_sends();
+		let first = advertise_topic(&mut handler, 1);
+		// A major sync makes the next broadcast repeat the advertised filter.
+		handler.dht.on_major_sync();
+		handler.broadcast_local_filters();
+		let second = advertise_topic(&mut handler, 2);
+
+		// The first send ends, then a repeat of the first filter and the changed filter follow.
+		end_blocked_filter_send(&mut handler, &notification_service, peer, SendOutcome::Sent).await;
+
+		assert_eq!(
+			notification_service.get_sent_notifications(),
+			vec![(peer, first), (peer, second)]
+		);
+	}
+
+	#[tokio::test]
+	async fn a_filter_send_result_of_an_earlier_connection_is_ignored() {
+		let (mut handler, _statement_store, _network, notification_service) =
+			build_handler_no_peers();
+		let peer = PeerId::random();
+		connect_v3_peer(&mut handler, peer).await;
+
+		notification_service.block_sends();
+		advertise_topic(&mut handler, 1);
+		let filter = handler.peers.get(&peer).unwrap().local_filter_send.in_flight.clone().unwrap();
+		handler
+			.handle_notification_event(NotificationEvent::NotificationStreamClosed { peer })
+			.await;
+		connect_v3_peer(&mut handler, peer).await;
+		advertise_topic(&mut handler, 2);
+		assert_eq!(handler.local_filter_sends.len(), 2);
+
+		handler.on_local_filter_send_result(LocalFilterSendResult {
+			peer,
+			filter,
+			bytes_sent: 0,
+			result: SendOutcome::Sent,
+		});
+
+		assert_eq!(handler.local_filter_sends.len(), 2, "the slot stays taken");
 	}
 
 	#[tokio::test]
@@ -7251,8 +7446,9 @@ mod tests {
 		notification_service.clear_sent_notifications();
 
 		for peer in [v1, full_v2, light_v2, v3, PeerId::random()] {
-			handler.send_local_filter(&peer).await;
+			handler.send_local_filter(&peer);
 		}
+		handler.flush_local_filter_sends().await;
 
 		let local =
 			StatementMessage::ExplicitTopicAffinity(handler.dht.advertised_filter()).encode();
@@ -8007,6 +8203,7 @@ mod tests {
 				full_replay_requested: false,
 				sync_watermark: 0,
 				failed_sends: 0,
+				local_filter_send: LocalFilterSend::default(),
 			}
 		};
 
@@ -8194,6 +8391,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -8290,6 +8488,7 @@ mod tests {
 				full_replay_requested: false,
 				sync_watermark: 0,
 				failed_sends: 0,
+				local_filter_send: LocalFilterSend::default(),
 			},
 		);
 
@@ -8705,6 +8904,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -8867,6 +9067,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: deferred,
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -8929,6 +9130,7 @@ mod tests {
 				full_replay_requested: false,
 				sync_watermark: 0,
 				failed_sends: 0,
+				local_filter_send: LocalFilterSend::default(),
 			},
 		);
 
@@ -8970,6 +9172,7 @@ mod tests {
 			propagation_in_flight_bytes: 0,
 			parked_propagations: VecDeque::new(),
 			pending_sends: FuturesUnordered::new(),
+			local_filter_sends: FuturesUnordered::new(),
 			deferred_peers: HashSet::new(),
 			stalled_peers: HashMap::new(),
 			stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -9050,6 +9253,7 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			local_filter_send: LocalFilterSend::default(),
 		};
 
 		let make_handler =
@@ -9097,6 +9301,7 @@ mod tests {
 					propagation_in_flight_bytes: 0,
 					parked_propagations: VecDeque::new(),
 					pending_sends: FuturesUnordered::new(),
+					local_filter_sends: FuturesUnordered::new(),
 					deferred_peers: HashSet::new(),
 					stalled_peers: HashMap::new(),
 					stalled_peers_readd_timeout: Box::pin(futures::future::pending().fuse()),
@@ -9163,6 +9368,7 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			local_filter_send: LocalFilterSend::default(),
 		};
 		let who = PeerId::random();
 		let received = HashMap::new();
@@ -9229,6 +9435,7 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			local_filter_send: LocalFilterSend::default(),
 		};
 		let who = PeerId::random();
 		let received = HashMap::new();
@@ -9299,6 +9506,7 @@ mod tests {
 			full_replay_requested: false,
 			sync_watermark: 0,
 			failed_sends: 0,
+			local_filter_send: LocalFilterSend::default(),
 		};
 		let previous = filter_over(&[topic(7)]);
 		let is_dht_target = |stmt: &Statement| stmt.topics().contains(&topic(5));

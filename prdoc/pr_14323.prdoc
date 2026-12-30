@@ -1,0 +1,9 @@
+title: 'statement-store: send the local affinity filter outside the event loop'
+doc:
+- audience: Node Dev
+  description: |-
+    The statement event loop no longer waits for a peer to accept this node's affinity filter.
+    Each filter send runs in the background, one at a time per peer.
+crates:
+- name: sc-network-statement
+  bump: patch
