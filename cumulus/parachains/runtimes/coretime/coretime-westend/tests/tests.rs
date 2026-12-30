@@ -424,3 +424,23 @@ fn only_proxies_allowed_to_spend_on_coretime_can_place_on_demand_orders() {
 			}
 		});
 }
+
+#[test]
+fn message_queues_are_paused_while_migrations_are_ongoing() {
+	use cumulus_primitives_core::AggregateMessageOrigin;
+	use frame_support::traits::QueuePausedQuery;
+	use pallet_migrations::{ActiveCursor, Cursor, MigrationCursor};
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let is_paused = || {
+			<Runtime as pallet_message_queue::Config>::QueuePausedQuery::is_paused(
+				&AggregateMessageOrigin::Parent,
+			)
+		};
+		assert!(!is_paused());
+
+		let cursor = ActiveCursor { index: 0, inner_cursor: None, started_at: 0 };
+		Cursor::<Runtime>::put(MigrationCursor::Active(cursor));
+		assert!(is_paused());
+	});
+}

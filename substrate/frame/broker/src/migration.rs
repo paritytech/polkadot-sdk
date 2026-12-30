@@ -27,6 +27,9 @@ use alloc::vec::Vec;
 #[cfg(feature = "try-runtime")]
 use frame_support::ensure;
 
+/// Identifier of the multi-block migrations of this pallet.
+pub const PALLET_MIGRATIONS_ID: &[u8; 13] = b"pallet-broker";
+
 mod v1 {
 	use super::*;
 
@@ -554,6 +557,103 @@ pub mod v5 {
 	}
 }
 
+pub mod v6 {
+	use super::*;
+	use frame_support::{
+		migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
+		traits::{GetStorageVersion, StorageVersion},
+		weights::WeightMeter,
+	};
+
+	/// Pre-v6 `InstaPoolContribution` storage: the claim progress was encoded in the key's `begin`.
+	pub(crate) mod old {
+		use super::*;
+		use frame_support::{storage_alias, Blake2_128Concat};
+
+		#[storage_alias]
+		pub type InstaPoolContribution<T: Config> = StorageMap<
+			Pallet<T>,
+			Blake2_128Concat,
+			RegionId,
+			ContributionRecord<<T as frame_system::Config>::AccountId>,
+		>;
+
+		/// Pre-v6 `ContributionRecord`.
+		#[derive(Encode, Decode)]
+		pub struct ContributionRecord<AccountId> {
+			pub length: Timeslice,
+			pub payee: AccountId,
+		}
+	}
+
+	/// Stores the claim progress and end of each contribution explicitly, so the key no longer
+	/// changes when revenue is claimed.
+	///
+	/// Multi-block, as the number of contributions is not bounded.
+	pub struct MigrateV5ToV6<T>(PhantomData<T>);
+
+	impl<T: Config> SteppedMigration for MigrateV5ToV6<T> {
+		type Cursor = RegionId;
+		type Identifier = MigrationId<13>;
+
+		fn id() -> Self::Identifier {
+			MigrationId { pallet_id: *PALLET_MIGRATIONS_ID, version_from: 5, version_to: 6 }
+		}
+
+		fn step(
+			mut cursor: Option<Self::Cursor>,
+			meter: &mut WeightMeter,
+		) -> Result<Option<Self::Cursor>, SteppedMigrationError> {
+			if Pallet::<T>::on_chain_storage_version() != Self::id().version_from as u16 {
+				return Ok(None);
+			}
+
+			let required = T::WeightInfo::migration_v6_step();
+			if meter.remaining().any_lt(required) {
+				return Err(SteppedMigrationError::InsufficientWeight { required });
+			}
+
+			let mut iter = match cursor {
+				Some(last) => old::InstaPoolContribution::<T>::iter_from(
+					old::InstaPoolContribution::<T>::hashed_key_for(last),
+				),
+				None => old::InstaPoolContribution::<T>::iter(),
+			};
+			while meter.try_consume(required).is_ok() {
+				let Some((region_id, record)) = iter.next() else {
+					StorageVersion::new(Self::id().version_to as u16).put::<Pallet<T>>();
+					return Ok(None);
+				};
+				InstaPoolContribution::<T>::insert(
+					region_id,
+					ContributionRecord {
+						claimed_until: region_id.begin,
+						end: region_id.begin.saturating_add(record.length),
+						payee: record.payee,
+					},
+				);
+				cursor = Some(region_id);
+			}
+
+			Ok(cursor)
+		}
+
+		#[cfg(feature = "try-runtime")]
+		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+			Ok((old::InstaPoolContribution::<T>::iter_keys().count() as u32).encode())
+		}
+
+		#[cfg(feature = "try-runtime")]
+		fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+			let old_count = u32::decode(&mut &state[..]).expect("Known good");
+			let new_count = InstaPoolContribution::<T>::iter_values().count() as u32;
+
+			ensure!(old_count == new_count, "Contribution count should not change");
+			Ok(())
+		}
+	}
+}
+
 /// Migrate the pallet storage from `0` to `1`.
 pub type MigrateV0ToV1<T> = frame_support::migrations::VersionedMigration<
 	0,
@@ -594,3 +694,5 @@ pub type MigrateV4ToV5<T, FirstSaleRegion> = frame_support::migrations::Versione
 	Pallet<T>,
 	<T as frame_system::Config>::DbWeight,
 >;
+
+pub use v6::MigrateV5ToV6;
