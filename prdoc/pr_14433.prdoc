@@ -6,5 +6,9 @@ doc:
 crates:
 - name: cumulus-primitives-parachain-inherent
   bump: patch
+- name: cumulus-client-collator
+  bump: minor
+- name: cumulus-client-consensus-aura
+  bump: patch
 - name: cumulus-pallet-parachain-system
   bump: none
