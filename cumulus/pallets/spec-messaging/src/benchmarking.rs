@@ -1,0 +1,591 @@
+// Copyright (C) Parity Technologies (UK) Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// 	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Benchmarks for the spec-messaging pallet. Each one sets up its worst case: the widest frontiers,
+//! one stream per send, and commitment-tree paths that branch at every bit where valid keys differ.
+
+use super::*;
+use alloc::vec;
+use cumulus_primitives_spec_messaging::{
+	streams_root::gen_stream_proof_from_nodes, StreamsTree, STREAM_ID_LEN,
+};
+use frame_benchmarking::v2::*;
+use frame_support::traits::{EnsureOrigin, Hooks};
+use frame_system::RawOrigin;
+
+fn management_origin<T: Config>() -> Result<T::RuntimeOrigin, BenchmarkError> {
+	T::ChannelManagementOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)
+}
+
+/// A sibling distinct from this chain, by index.
+fn sibling<T: Config>(index: u32) -> ParaId {
+	ParaId::from(u32::from(T::SelfParaId::get()).saturating_add(1).saturating_add(index))
+}
+
+/// The most peaks a frontier can hold and still take one item's payloads; appending a leaf merges
+/// them all.
+fn wide_frontier(peak: Hash) -> MmrFrontier {
+	const LEAVES: u64 = (1 << 47) - 1;
+	MmrFrontier::from_parts(vec![peak; LEAVES.count_ones() as usize], LEAVES)
+		.expect("one peak per set bit, below the leaf cap; qed")
+}
+
+/// Distinct values keep the storage proof from sharing one frontier across streams.
+fn set_outbound_frontier<T: Config>(stream: StreamId) {
+	let peak = sp_io::hashing::blake2_256(&stream.to_bytes()).into();
+	OutboundFrontier::<T>::insert(stream, wide_frontier(peak));
+}
+
+/// Model a block whose messaging state has already rolled over.
+fn mark_rolled_over<T: Config>() {
+	let now = frame_system::Pallet::<T>::block_number().max(1u32.into());
+	frame_system::Pallet::<T>::set_block_number(now);
+	ThisBlock::<T>::put(BlockState { at: now, ..Default::default() });
+}
+
+/// Spread recipients over the high bits so the benchmarked streams share few tree nodes.
+fn deep_stream(index: u32) -> StreamId {
+	StreamId::Channel { recipient: index.reverse_bits().into(), domain: 0, num: 0 }
+}
+
+/// The valid keys one bit away from `stream`, skipping the bits in `skip`. Each splits `stream`'s
+/// path at its own bit.
+fn neighbours(stream: StreamId, skip: &[u8]) -> Vec<StreamId> {
+	(0..STREAM_ID_LEN * 8)
+		.rev()
+		.filter(|bit| !skip.contains(&(*bit as u8)))
+		.filter_map(|bit| {
+			let mut other = stream.to_bytes();
+			other[bit / 8] ^= 0x80 >> (bit % 8);
+			StreamId::from_bytes(other).ok()
+		})
+		.collect()
+}
+
+/// Give every benchmarked stream a neighbour at each bit where valid keys can differ.
+fn build_deep_tree<T: Config>(streams: &[StreamId]) {
+	// Channel and Ack share the first seven bits of the kind byte.
+	let depth = STREAM_ID_LEN as u32 * 8 - 7;
+	let shape = StreamsTree::from_entries(&streams.iter().map(|s| (*s, Hash::zero())).collect());
+	let mut touched = BTreeMap::new();
+	for stream in streams {
+		touched.insert(*stream, Hash::repeat_byte(2));
+		let (_, proof) = shape.gen_stream_proof(*stream).expect("the stream is in the shape; qed");
+		let shared: Vec<u8> = proof.steps.iter().map(|step| step.split_bit).collect();
+		for other in neighbours(*stream, &shared) {
+			touched.insert(other, Hash::repeat_byte(3));
+		}
+	}
+	if !touched.is_empty() {
+		Pallet::<T>::fold_into_tree(touched.iter().map(|(s, root)| (*s, *root)))
+			.expect("an empty cache folds; qed");
+		assert_eq!(longest_path::<T>(touched.keys()), depth);
+	}
+}
+
+/// The most proof steps among `streams` in the node cache.
+fn longest_path<'a, T: Config>(streams: impl Iterator<Item = &'a StreamId>) -> u32 {
+	let (entry, nodes) = (TreeRoot::<T>::get(), TreeNodeOverlay::<T>::default());
+	streams
+		.filter_map(|stream| gen_stream_proof_from_nodes(&entry, *stream, &nodes))
+		.map(|(_, proof)| proof.steps.len() as u32)
+		.max()
+		.unwrap_or(0)
+}
+
+/// Queue one send on `stream` directly. The stream's frontier, if set, stands for it, so a wide
+/// one stays wide.
+fn queue_send<T: Config>(stream: StreamId) {
+	let payload = vec![0u8];
+	OutboundMessages::<T>::set(stream, vec![payload]);
+	ThisBlock::<T>::mutate_extant(|state| state.sends = state.sends.saturating_add(1));
+}
+
+/// An inbound channel that is open and consuming, with a wide frontier.
+fn open_inbound<T: Config>(channel: InChannelId) {
+	let peak = sp_io::hashing::blake2_256(&channel.ack_stream().to_bytes()).into();
+	InChannels::<T>::insert(
+		channel.queue(),
+		channel.num.to_be_bytes(),
+		InChannelState {
+			frontier: wide_frontier(peak),
+			status: InboundStatus::Open,
+			max_message_size: MaxInboundLeafSize::<T>::get(),
+		},
+	);
+}
+
+impl<T: Config> polkadot_runtime_parachains::EnsureForParachain for Pallet<T> {
+	fn ensure(para: ParaId) {
+		if frame_system::Pallet::<T>::execution_phase().is_none() {
+			frame_system::Pallet::<T>::note_finished_initialize();
+		}
+		mark_rolled_over::<T>();
+		open_outbound::<T>(Pallet::<T>::outbound_xcm_lane(para));
+	}
+}
+
+fn open_outbound<T: Config>(channel: OutChannelId) {
+	LastOutboundLane::<T>::insert((channel.recipient, channel.domain), channel.num);
+	OutChannels::<T>::insert(
+		channel,
+		OutChannelState {
+			want_open: true,
+			register: Some(AppliedRegister {
+				position: MessagePosition(0),
+				register: Register {
+					up_to: MessagePosition(0),
+					status: RegisterStatus::Open { max_message_size: MAX_SPECULATIVE_MESSAGE_LEN },
+				},
+			}),
+		},
+	);
+}
+
+fn pending_registers<T: Config>(p: u32, status: InboundStatus) -> Vec<InChannelId> {
+	let channels: Vec<_> = (0..p)
+		.map(|i| InChannelId { sender: sibling::<T>(i.reverse_bits() >> 8), domain: 0, num: 0 })
+		.collect();
+	let acks: Vec<_> = channels.iter().map(InChannelId::ack_stream).collect();
+	build_deep_tree::<T>(&acks);
+	for channel in &channels {
+		open_inbound::<T>(*channel);
+		InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
+			state.as_mut().expect("lane was opened; qed").status = status;
+		});
+		set_outbound_frontier::<T>(channel.ack_stream());
+		PendingRegisterPublishes::<T>::mutate(|set| set.insert(*channel));
+	}
+	mark_rolled_over::<T>();
+	channels
+}
+
+#[benchmarks]
+mod benchmarks {
+	use super::*;
+
+	/// Worst case: the predecessor lane is still open from our side, so opening its successor
+	/// appends `Close` to the predecessor's stream.
+	#[benchmark]
+	fn open_channel() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let prior = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		let channel = OutChannelId { num: 1, ..prior };
+		open_outbound::<T>(prior);
+		set_outbound_frontier::<T>(prior.data_stream());
+		mark_rolled_over::<T>();
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
+
+		assert!(!OutChannels::<T>::get(prior).expect("prior lane remains; qed").want_open);
+		assert_eq!(OutboundMessages::<T>::get(prior.data_stream()).len(), 1);
+		assert!(OutChannels::<T>::get(channel).expect("successor opened; qed").want_open);
+		Ok(())
+	}
+
+	/// The flag is not set yet, so the call inserts an entry.
+	#[benchmark]
+	fn pause_inbound_channel() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain);
+
+		assert!(PausedInbound::<T>::contains_key(channel.queue()));
+		Ok(())
+	}
+
+	/// The flag is set, so the call removes an entry.
+	#[benchmark]
+	fn resume_inbound_channel() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		PausedInbound::<T>::insert(channel.queue(), ());
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain);
+
+		assert!(!PausedInbound::<T>::contains_key(channel.queue()));
+		Ok(())
+	}
+
+	#[benchmark]
+	fn accept_open_channel() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		LastInboundLane::<T>::insert((channel.sender, channel.domain), channel.num);
+		open_inbound::<T>(channel);
+		let channel = InChannelId { num: 1, ..channel };
+
+		#[extrinsic_call]
+		_(
+			origin as T::RuntimeOrigin,
+			channel.sender,
+			channel.domain,
+			channel.num,
+			MaxInboundLeafSize::<T>::get(),
+		);
+
+		assert!(matches!(
+			InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes()).map(|s| s.status),
+			Some(InboundStatus::Open)
+		));
+		Ok(())
+	}
+
+	/// Raising an open inbound lane's `max_message_size` queues a register publish.
+	#[benchmark]
+	fn raise_max_message_size() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		open_inbound::<T>(channel);
+		let raised = MaxInboundLeafSize::<T>::get();
+		InChannels::<T>::mutate(channel.queue(), channel.num.to_be_bytes(), |state| {
+			if let Some(state) = state {
+				state.max_message_size = raised.saturating_sub(1);
+			}
+		});
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num, raised);
+
+		assert_eq!(
+			InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.map(|s| s.max_message_size),
+			Some(raised)
+		);
+		Ok(())
+	}
+
+	/// Closing an outbound lane appends its final leaf.
+	#[benchmark]
+	fn close_channel() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		open_outbound::<T>(channel);
+		set_outbound_frontier::<T>(channel.data_stream());
+		mark_rolled_over::<T>();
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
+
+		assert_eq!(OutboundMessages::<T>::get(channel.data_stream()).len(), 1);
+		Ok(())
+	}
+
+	#[benchmark]
+	fn force_close() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		open_outbound::<T>(channel);
+		let stream = channel.data_stream();
+		set_outbound_frontier::<T>(stream);
+		mark_rolled_over::<T>();
+		queue_send::<T>(stream);
+		let sent = MessagePosition(OutboundFrontier::<T>::get(stream).leaf_count());
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.recipient, channel.domain, channel.num);
+
+		assert!(!OutChannels::<T>::contains_key(channel));
+		frame_system::Pallet::<T>::assert_last_event(
+			Event::<T>::OutboundChannelForceClosed {
+				channel,
+				last_observed_up_to: Some(MessagePosition(0)),
+				sent,
+			}
+			.into(),
+		);
+		Ok(())
+	}
+
+	#[benchmark]
+	fn close_inbound_channel() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		open_inbound::<T>(channel);
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
+
+		assert!(InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+			.is_some_and(|s| s.status == InboundStatus::Closing));
+		Ok(())
+	}
+
+	#[benchmark]
+	fn force_close_inbound() -> Result<(), BenchmarkError> {
+		let origin = management_origin::<T>()?;
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		open_inbound::<T>(channel);
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, channel.sender, channel.domain, channel.num);
+		assert!(InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+			.is_some_and(|lane| lane.status == InboundStatus::Closed));
+		Ok(())
+	}
+
+	#[benchmark]
+	fn outbound_xcm_lane() {
+		let peer = sibling::<T>(0);
+		LastOutboundLane::<T>::insert((peer, XCM_CHANNEL_DOMAIN), 1);
+		#[block]
+		{
+			assert_eq!(Pallet::<T>::outbound_xcm_lane(peer).num, 1);
+		}
+	}
+
+	/// Consume one message on each of `c` open inbound channels.
+	#[benchmark(pov_mode = Measured)]
+	fn enact_channels(c: Linear<1, { T::MaxTouchedStreams::get() }>) {
+		let mut data = MessagingInherentData::default();
+		for i in 0..c {
+			let channel = InChannelId { sender: sibling::<T>(i), domain: 0, num: 0 };
+			open_inbound::<T>(channel);
+			open_inbound::<T>(InChannelId { num: 1, ..channel });
+			data.channels.insert(channel, vec![ChannelMessage::Data(Vec::new()).encode()]);
+		}
+		mark_rolled_over::<T>();
+		Pallet::<T>::pre_inherents();
+
+		#[extrinsic_call]
+		enact_messages(RawOrigin::None, data);
+
+		assert_eq!(ConsumptionOutbox::<T>::get().len() as u32, c);
+	}
+
+	/// One channel consumed with `n` messages beyond the first.
+	#[benchmark(pov_mode = Measured)]
+	fn enact_payloads(
+		n: Linear<
+			0,
+			{
+				T::MaxInboundMessagesPerItem::get()
+					.min(T::MaxQueueFootprint::get())
+					.saturating_sub(1)
+			},
+		>,
+	) {
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		open_inbound::<T>(channel);
+		let payloads = (0..=n).map(|_| ChannelMessage::Data(Vec::new()).encode()).collect();
+		let data = MessagingInherentData {
+			channels: BTreeMap::from([(channel, payloads)]),
+			..Default::default()
+		};
+		mark_rolled_over::<T>();
+		Pallet::<T>::pre_inherents();
+
+		#[extrinsic_call]
+		enact_messages(RawOrigin::None, data);
+
+		assert_eq!(ConsumptionOutbox::<T>::get().len(), 1);
+	}
+
+	/// One channel consumed with a `b`-byte message.
+	#[benchmark(pov_mode = Measured)]
+	fn enact_bytes(b: Linear<0, { MaxInboundLeafSize::<T>::get().saturating_sub(8) }>) {
+		let channel = InChannelId { sender: sibling::<T>(0), domain: 0, num: 0 };
+		open_inbound::<T>(channel);
+		let data = MessagingInherentData {
+			channels: BTreeMap::from([(
+				channel,
+				vec![ChannelMessage::Data(vec![0u8; b as usize]).encode()],
+			)]),
+			..Default::default()
+		};
+		mark_rolled_over::<T>();
+		Pallet::<T>::pre_inherents();
+
+		#[extrinsic_call]
+		enact_messages(RawOrigin::None, data);
+
+		assert_eq!(ConsumptionOutbox::<T>::get().len(), 1);
+	}
+
+	/// Each register appends a `Close` on a new stream.
+	#[benchmark(pov_mode = Measured)]
+	fn enact_registers(r: Linear<0, { T::MaxTouchedStreams::get() }>) {
+		let mut data = MessagingInherentData::default();
+		for j in 0..r {
+			let channel = OutChannelId { recipient: sibling::<T>(j), domain: 0, num: 0 };
+			set_outbound_frontier::<T>(channel.data_stream());
+			let register = Register {
+				up_to: MessagePosition(Pallet::<T>::sent_count(channel.data_stream())),
+				status: RegisterStatus::Closing,
+			};
+			OutChannels::<T>::insert(
+				channel,
+				OutChannelState {
+					want_open: true,
+					register: Some(AppliedRegister {
+						position: MessagePosition(0),
+						register: Register {
+							up_to: MessagePosition(register.up_to.0 - 1),
+							status: RegisterStatus::Open {
+								max_message_size: MAX_SPECULATIVE_MESSAGE_LEN,
+							},
+						},
+					}),
+				},
+			);
+			let read = LossyRead {
+				frontier: wide_frontier(Hash::repeat_byte(1)),
+				payload: register.encode(),
+			};
+			data.registers.insert(channel, read);
+		}
+		mark_rolled_over::<T>();
+		Pallet::<T>::pre_inherents();
+
+		#[extrinsic_call]
+		enact_messages(RawOrigin::None, data);
+
+		assert_eq!(OutboundMessages::<T>::iter_keys().count(), r as usize);
+	}
+
+	/// Clear one payload entry per stream without reading the payloads.
+	#[benchmark(pov_mode = Measured)]
+	fn on_initialize(d: Linear<0, { T::MaxSendsPerBlock::get() }>) {
+		mark_rolled_over::<T>();
+		for i in 0..d {
+			queue_send::<T>(deep_stream(i));
+		}
+		// A block that sent committed a root, which the roll-over reads with the state.
+		ThisBlock::<T>::mutate_extant(|state| {
+			state.committed = Some(Some(StreamsRoot(Hash::repeat_byte(1))));
+		});
+
+		// The sends were the previous block's.
+		let next = frame_system::Pallet::<T>::block_number() + 1u32.into();
+		frame_system::Pallet::<T>::set_block_number(next);
+
+		#[block]
+		{
+			Pallet::<T>::on_initialize(next);
+		}
+
+		assert!(OutboundMessages::<T>::iter_keys().next().is_none());
+	}
+
+	/// The end-of-block work for `k` streams with one send each. Every frontier is wide, and every
+	/// stream has a maximum-depth path.
+	#[benchmark(pov_mode = Measured)]
+	fn commit_sends(k: Linear<0, 16>) {
+		let sends: Vec<StreamId> = (0..k).map(deep_stream).collect();
+		build_deep_tree::<T>(&sends);
+		mark_rolled_over::<T>();
+		for stream in &sends {
+			set_outbound_frontier::<T>(*stream);
+			queue_send::<T>(*stream);
+		}
+
+		#[block]
+		{
+			Pallet::<T>::commit_streams_root();
+		}
+
+		assert_eq!(Pallet::<T>::current_streams_root().is_some(), k > 0);
+	}
+
+	/// The end-of-block work for `p` register publishes, each on its own maximum-depth path.
+	#[benchmark(pov_mode = Measured)]
+	fn commit_publishes(p: Linear<0, 16>) {
+		let channels = pending_registers::<T>(p, InboundStatus::Open);
+
+		#[block]
+		{
+			Pallet::<T>::commit_streams_root();
+		}
+
+		assert_eq!(Pallet::<T>::current_streams_root().is_some(), p > 0);
+		for channel in channels {
+			let state = InChannels::<T>::get(channel.queue(), channel.num.to_be_bytes())
+				.expect("an open lane stays; qed");
+			let expected = Register {
+				up_to: MessagePosition(state.frontier.leaf_count()),
+				status: RegisterStatus::Open { max_message_size: MaxInboundLeafSize::<T>::get() },
+			};
+			let leaves = OutboundMessages::<T>::get(channel.ack_stream());
+			assert_eq!(leaves.len(), 1);
+			assert_eq!(leaves[0].as_slice(), expected.encode());
+		}
+	}
+
+	/// Publishing the terminal register also removes the receiver's lane state.
+	#[benchmark(pov_mode = Measured)]
+	fn commit_retires(p: Linear<0, 16>) {
+		let channels = pending_registers::<T>(p, InboundStatus::Closed);
+
+		#[block]
+		{
+			Pallet::<T>::commit_streams_root();
+		}
+
+		assert_eq!(Pallet::<T>::current_streams_root().is_some(), p > 0);
+		for channel in channels {
+			assert!(!InChannels::<T>::contains_key(channel.queue(), channel.num.to_be_bytes()));
+			assert_eq!(OutboundMessages::<T>::get(channel.ack_stream()).len(), 1);
+		}
+	}
+
+	/// A send onto a wide frontier, whose append merges every peak.
+	#[benchmark]
+	fn send(b: Linear<0, { MAX_SPECULATIVE_MESSAGE_LEN.saturating_sub(8) }>) {
+		let channel = OutChannelId { recipient: sibling::<T>(0), domain: 0, num: 0 };
+		open_outbound::<T>(channel);
+		set_outbound_frontier::<T>(channel.data_stream());
+		let position = MessagePosition(Pallet::<T>::sent_count(channel.data_stream()));
+		OutChannels::<T>::mutate(channel, |state| {
+			if let Some(AppliedRegister { register, .. }) =
+				state.as_mut().and_then(|s| s.register.as_mut())
+			{
+				register.up_to = position;
+			}
+		});
+		frame_system::Pallet::<T>::note_finished_initialize();
+		mark_rolled_over::<T>();
+		let data = vec![0u8; b as usize];
+		let message_id = sp_io::hashing::blake2_256(&data);
+
+		#[block]
+		{
+			xcm_transport::send_xcm_leaf::<T>(channel, data, None)
+				.expect("the channel has credit; qed");
+		}
+
+		assert_eq!(OutboundMessages::<T>::get(channel.data_stream()).len(), 1);
+		frame_system::Pallet::<T>::assert_last_event(
+			Event::<T>::XcmSent { channel, position, message_id }.into(),
+		);
+	}
+
+	/// The end-of-block work of a block with nothing sent or published.
+	#[benchmark]
+	fn idle_commit() {
+		mark_rolled_over::<T>();
+
+		#[block]
+		{
+			Pallet::<T>::commit_streams_root();
+		}
+
+		assert!(Pallet::<T>::current_streams_root().is_none());
+	}
+
+	impl_benchmark_test_suite!(Pallet, crate::mock::new_test_ext(), crate::mock::Test);
+}

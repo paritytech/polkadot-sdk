@@ -130,6 +130,10 @@ pub use cumulus_client_resubmission_store;
 #[cfg(feature = "cumulus-client-service")]
 pub use cumulus_client_service;
 
+/// Speculative Messaging node side: the sender archive, the fetch protocol and the receiver.
+#[cfg(feature = "cumulus-client-spec-msg")]
+pub use cumulus_client_spec_msg;
+
 /// AURA consensus extension pallet for parachains.
 #[cfg(feature = "cumulus-pallet-aura-ext")]
 pub use cumulus_pallet_aura_ext;
@@ -149,6 +153,10 @@ pub use cumulus_pallet_session_benchmarking;
 /// Adds functionality to migrate from a Solo to a Parachain.
 #[cfg(feature = "cumulus-pallet-solo-to-para")]
 pub use cumulus_pallet_solo_to_para;
+
+/// Pallet accumulating outbound Speculative Messaging streams and their commitment tree.
+#[cfg(feature = "cumulus-pallet-spec-messaging")]
+pub use cumulus_pallet_spec_messaging;
 
 /// pallet and transaction extensions for accurate proof size reclaim.
 #[cfg(feature = "cumulus-pallet-weight-reclaim")]

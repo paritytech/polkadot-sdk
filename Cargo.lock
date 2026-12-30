@@ -1943,7 +1943,11 @@ dependencies = [
  "assert_matches",
  "asset-test-utils",
  "cumulus-pallet-parachain-system",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-xcmp-queue",
+ "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "emulated-integration-tests-common",
  "frame-support",
  "frame-system",
@@ -1983,11 +1987,14 @@ dependencies = [
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
  "cumulus-pallet-session-benchmarking",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-weight-reclaim",
  "cumulus-pallet-xcm",
  "cumulus-pallet-xcmp-queue",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-primitives-utility",
  "ethereum-standards",
  "frame-benchmarking",
@@ -5129,6 +5136,7 @@ dependencies = [
  "parity-scale-codec",
  "prost 0.12.6",
  "prost-build 0.13.2",
+ "rand 0.8.8",
  "sc-network 0.34.0",
  "sc-service",
  "sp-consensus-babe",
@@ -5160,6 +5168,8 @@ dependencies = [
  "cumulus-client-consensus-common",
  "cumulus-client-network",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "cumulus-test-runtime",
@@ -5481,6 +5491,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "cumulus-client-spec-msg"
+version = "0.1.0"
+dependencies = [
+ "async-channel 1.9.0",
+ "async-trait",
+ "cumulus-client-collator",
+ "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
+ "cumulus-relay-chain-interface",
+ "futures",
+ "futures-timer",
+ "log",
+ "parity-scale-codec",
+ "parking_lot 0.12.5",
+ "polkadot-ckb-merkle-mountain-range",
+ "polkadot-core-primitives",
+ "polkadot-primitives",
+ "sc-client-api 28.0.0",
+ "sc-network 0.34.0",
+ "sc-utils 14.0.0",
+ "sp-api 26.0.0",
+ "sp-blockchain 28.0.0",
+ "sp-consensus 0.32.0",
+ "sp-core 28.0.0",
+ "sp-runtime 31.0.1",
+ "substrate-prometheus-endpoint 0.17.0",
+ "tokio",
+]
+
+[[package]]
 name = "cumulus-pallet-aura-ext"
 version = "0.7.0"
 dependencies = [
@@ -5519,6 +5560,7 @@ dependencies = [
  "cumulus-primitives-parachain-inherent",
  "cumulus-primitives-proof-size-hostfunction",
  "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-test-client",
  "cumulus-test-relay-sproof-builder",
  "derive-where",
@@ -5598,6 +5640,35 @@ dependencies = [
  "polkadot-primitives",
  "scale-info",
  "sp-runtime 31.0.1",
+]
+
+[[package]]
+name = "cumulus-pallet-spec-messaging"
+version = "0.1.0"
+dependencies = [
+ "cumulus-pallet-xcmp-queue",
+ "cumulus-primitives-core",
+ "cumulus-primitives-parachain-inherent",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "log",
+ "pallet-message-queue",
+ "parachains-common",
+ "parity-scale-codec",
+ "polkadot-core-primitives",
+ "polkadot-parachain-primitives",
+ "polkadot-primitives",
+ "polkadot-runtime-common",
+ "polkadot-runtime-parachains",
+ "scale-info",
+ "sp-io 30.0.0",
+ "sp-runtime 31.0.1",
+ "staging-xcm",
+ "staging-xcm-builder",
+ "staging-xcm-executor",
 ]
 
 [[package]]
@@ -6043,10 +6114,14 @@ version = "0.1.0"
 dependencies = [
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-weight-reclaim",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-primitives-storage-weight-reclaim",
+ "frame-benchmarking",
  "frame-executive",
  "frame-support",
  "frame-system",
@@ -6188,7 +6263,10 @@ dependencies = [
  "anyhow",
  "bs58",
  "cid",
+ "cumulus-pallet-spec-messaging",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-test-runtime",
  "cumulus-zombienet-sdk-helpers",
  "env_logger 0.11.3",
@@ -7043,8 +7121,11 @@ dependencies = [
  "bp-messages",
  "bp-xcm-bridge-hub",
  "cumulus-pallet-parachain-system",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-xcmp-queue",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "frame-support",
  "frame-system",
  "hex-literal",
@@ -11679,8 +11760,7 @@ dependencies = [
 [[package]]
 name = "litep2p"
 version = "0.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "398894708481cfebe3e7df02e63ec92b9b253f4fea7aba845dfb7ddc1862e383"
+source = "git+https://github.com/alistair-singh/litep2p?rev=b3a44b8ee780b5bce9ceb844e07d7e63f44a1af9#b3a44b8ee780b5bce9ceb844e07d7e63f44a1af9"
 dependencies = [
  "async-trait",
  "bs58",
@@ -16644,6 +16724,7 @@ dependencies = [
  "penpal-runtime",
  "sp-core 28.0.0",
  "sp-keyring",
+ "sp-runtime 31.0.1",
  "staging-xcm",
 ]
 
@@ -16655,10 +16736,14 @@ dependencies = [
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
  "cumulus-pallet-session-benchmarking",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-xcm",
  "cumulus-pallet-xcmp-queue",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-parachain-inherent",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-primitives-utility",
  "frame-benchmarking",
  "frame-executive",
@@ -18081,6 +18166,7 @@ version = "0.1.0"
 dependencies = [
  "array-bytes 6.2.2",
  "assert_cmd",
+ "async-channel 1.9.0",
  "async-trait",
  "clap",
  "color-print",
@@ -18093,8 +18179,11 @@ dependencies = [
  "cumulus-client-consensus-relay-chain",
  "cumulus-client-parachain-inherent",
  "cumulus-client-service",
+ "cumulus-client-spec-msg",
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
+ "cumulus-primitives-spec-messaging",
+ "cumulus-primitives-spec-messaging-protocol",
  "cumulus-relay-chain-interface",
  "cumulus-test-runtime",
  "docify",
@@ -18107,6 +18196,7 @@ dependencies = [
  "futures",
  "futures-timer",
  "jsonrpsee 0.26.2",
+ "litep2p 0.18.0",
  "log",
  "nix 0.29.0",
  "pallet-transaction-payment",
@@ -18114,6 +18204,7 @@ dependencies = [
  "pallet-transaction-payment-rpc-runtime-api",
  "parachains-common-types",
  "parity-scale-codec",
+ "parking_lot 0.12.5",
  "polkadot-cli",
  "polkadot-primitives",
  "sc-authority-discovery",
@@ -18174,6 +18265,7 @@ dependencies = [
  "substrate-state-trie-migration-rpc",
  "subxt-metadata 0.51.1",
  "tokio",
+ "tracing",
  "wait-timeout",
 ]
 
@@ -18486,11 +18578,13 @@ dependencies = [
  "cumulus-client-proof-size-recording",
  "cumulus-client-resubmission-store",
  "cumulus-client-service",
+ "cumulus-client-spec-msg",
  "cumulus-pallet-aura-ext",
  "cumulus-pallet-parachain-system",
  "cumulus-pallet-parachain-system-proc-macro",
  "cumulus-pallet-session-benchmarking",
  "cumulus-pallet-solo-to-para",
+ "cumulus-pallet-spec-messaging",
  "cumulus-pallet-weight-reclaim",
  "cumulus-pallet-xcm",
  "cumulus-pallet-xcmp-queue",

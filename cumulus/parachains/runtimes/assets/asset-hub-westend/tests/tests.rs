@@ -4644,6 +4644,66 @@ fn prestate_trace_call_is_refused_until_revive_storage_is_migrated() {
 	});
 }
 
+/// `eth_estimateGas` runs on a finished block's state, where the streams root is committed and the
+/// execution phase is unset.
+#[test]
+fn gas_estimation_works_for_xcm_sent_over_a_spec_msg_lane() {
+	use asset_hub_westend_runtime::SpecMessaging;
+	use cumulus_pallet_spec_messaging::{AppliedRegister, OutChannelState, OutChannels};
+	use cumulus_primitives_spec_messaging::MessagePosition;
+	use cumulus_primitives_spec_messaging_protocol::{Register, RegisterStatus};
+	use pallet_revive::{evm::GenericTransaction, precompiles::Precompile};
+	use pallet_xcm_precompiles::{IXcm, XcmPrecompile};
+
+	const SIBLING: u32 = 2000;
+
+	ExtBuilder::<Runtime>::default()
+		.with_safe_xcm_version(XCM_VERSION)
+		.build()
+		.execute_with(|| {
+			put_revive_storage_version();
+			OutChannels::<Runtime>::insert(
+				SpecMessaging::outbound_xcm_lane(SIBLING.into()),
+				OutChannelState {
+					want_open: true,
+					register: Some(AppliedRegister {
+						position: MessagePosition(0),
+						register: Register {
+							up_to: MessagePosition(0),
+							status: RegisterStatus::Open { max_message_size: 1024 },
+						},
+					}),
+				},
+			);
+			let from = H160::repeat_byte(0x11);
+			let account = <Runtime as pallet_revive::Config>::AddressMapper::to_account_id(&from);
+			assert_ok!(Balances::mint_into(&account, 1_000 * UNITS));
+
+			let block = System::block_number();
+			System::initialize(&(block + 1), &Default::default(), &Default::default());
+			System::note_finished_initialize();
+			SpecMessaging::on_finalize(block + 1);
+			let _ = System::finalize();
+
+			let send = IXcm::sendCall {
+				destination: xcm::VersionedLocation::from(Location::new(1, [Parachain(SIBLING)]))
+					.encode()
+					.into(),
+				message: VersionedXcm::<()>::from(Xcm(vec![ClearOrigin])).encode().into(),
+			};
+			assert_ok!(Revive::eth_estimate_gas(
+				GenericTransaction {
+					from: Some(from),
+					to: Some(H160(XcmPrecompile::<Runtime>::MATCHER.base_address())),
+					input: send.abi_encode().into(),
+					..Default::default()
+				},
+				None,
+				None,
+			));
+		});
+}
+
 #[test]
 fn relay_proof_request_includes_the_validator_collators_randomness_key() {
 	use cumulus_primitives_core::{
