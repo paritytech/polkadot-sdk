@@ -585,17 +585,18 @@ benchmarks_instance_pallet! {
 			item,
 			target_lookup.clone(),
 		)?;
-		T::Currency::make_free_balance_be(&target, DepositBalanceOf::<T, I>::max_value());
 		let value: BoundedVec<_, _> = vec![0u8; T::ValueLimit::get() as usize].try_into().unwrap();
 		for i in 0..n {
 			let key = make_filled_vec(i as u16, T::KeyLimit::get() as usize);
-			Nfts::<T, I>::set_attribute(
-				SystemOrigin::Signed(target.clone()).into(),
-				T::Helper::collection(0),
+			// Worst case: every attribute has another depositor.
+			Nfts::<T, I>::do_set_attribute(
+				target.clone(),
+				collection,
 				Some(item),
 				AttributeNamespace::Account(target.clone()),
 				key.try_into().unwrap(),
 				value.clone(),
+				funded_account::<T, I>("attribute_depositor", i),
 			)?;
 		}
 		let witness = CancelAttributesApprovalWitness { account_attributes: n };
