@@ -297,6 +297,46 @@ fn validate_block_works() {
 	assert_eq!(header, res_header);
 }
 
+/// PoV recovery decodes the block data strictly
+#[test]
+fn validate_block_rejects_trailing_block_data() {
+	sp_tracing::try_init_simple();
+
+	let (client, parent_head) = create_test_client();
+	let TestBlockData { block, validation_data } = build_block_with_witness(
+		&client,
+		Vec::new(),
+		parent_head.clone(),
+		Default::default(),
+		Default::default(),
+	);
+
+	let validate = |block_data: Vec<u8>| {
+		cumulus_test_client::validate_block(
+			ValidationParams {
+				block_data: BlockData(block_data),
+				parent_head: HeadData(parent_head.encode()),
+				relay_parent_number: 1,
+				relay_parent_storage_root: validation_data.relay_parent_storage_root,
+			},
+			WASM_BINARY.expect("You need to build the WASM binaries to run the tests!"),
+		)
+	};
+
+	let v0 = block.as_v0().expect("There is only one block and no lifts; qed");
+	for block_data in [v0.encode(), block.encode()] {
+		validate(block_data.clone()).expect("Block data without trailing data is valid");
+
+		let mut with_trailing_byte = block_data;
+		with_trailing_byte.push(0);
+
+		let logs = capture_test_logs!({
+			validate(with_trailing_byte).expect_err("Trailing data must be rejected");
+		});
+		assert!(logs.contains("Invalid parachain block data"), "{}", logs.get_logs());
+	}
+}
+
 #[test]
 fn validate_block_rejects_v3_without_spec_messaging() {
 	sp_tracing::try_init_simple();
