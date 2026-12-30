@@ -95,6 +95,11 @@ mod custom {
 			Ok(())
 		}
 
+		pub fn carry_bytes(origin: OriginFor<T>, _bytes: Vec<u8>) -> DispatchResult {
+			frame_system::ensure_signed(origin)?;
+			Ok(())
+		}
+
 		pub fn some_unsigned_message(origin: OriginFor<T>) -> DispatchResult {
 			frame_system::ensure_none(origin)?;
 			Ok(())
@@ -1263,6 +1268,66 @@ fn inherents_fail_validate_block() {
 			InvalidTransaction::MandatoryValidation.into()
 		);
 	})
+}
+
+fn carry_bytes_xt(len: usize) -> UncheckedXt {
+	UncheckedXt::new_signed(
+		RuntimeCall::Custom(custom::Call::carry_bytes { bytes: vec![0u8; len] }).into(),
+		1,
+		1.into(),
+		tx_ext(0, 0),
+	)
+}
+
+/// Validates a `carry_bytes` transaction with a payload of `len` bytes.
+fn validate_carry_bytes(len: usize) -> TransactionValidity {
+	new_test_ext(1).execute_with(|| {
+		Executive::validate_transaction(
+			TransactionSource::External,
+			carry_bytes_xt(len),
+			H256::repeat_byte(1),
+		)
+	})
+}
+
+/// The largest payload of a `carry_bytes` transaction that `validate_transaction` accepts.
+fn largest_valid_carry_bytes_payload() -> usize {
+	let valid = |len| validate_carry_bytes(len).is_ok();
+	let (mut lo, mut hi) = (0, 5 * 1024 * 1024);
+	assert!(valid(lo) && !valid(hi));
+	while hi - lo > 1 {
+		let mid = (lo + hi) / 2;
+		if valid(mid) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	lo
+}
+
+/// A valid transaction also fits in a block after its header digest and inherents.
+#[test]
+fn valid_transaction_fits_after_digest_and_inherents() {
+	let largest = largest_valid_carry_bytes_payload();
+	assert!(validate_carry_bytes(largest - 1).is_ok());
+	assert!(validate_carry_bytes(largest).is_ok());
+	assert_eq!(
+		validate_carry_bytes(largest + 1),
+		Err(InvalidTransaction::ExhaustsResources.into())
+	);
+
+	let xt = carry_bytes_xt(largest);
+	let inherent = UncheckedXt::new_bare(RuntimeCall::Custom(custom::Call::inherent {}).into());
+
+	new_test_ext(1).execute_with(|| {
+		let mut header = Header::new_from_number(1);
+		header.digest.push(DigestItem::PreRuntime(*b"test", vec![0u8; 1024]));
+		Executive::initialize_block(&header);
+		Executive::apply_extrinsic(inherent).unwrap().unwrap();
+
+		assert_eq!(Executive::apply_extrinsic(xt), Ok(Ok(())));
+	});
 }
 
 /// Inherents still work while `initialize_block` forbids transactions.

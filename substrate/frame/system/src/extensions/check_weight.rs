@@ -80,14 +80,31 @@ where
 
 	/// Checks if the current extrinsic can fit into the block with respect to block length limits.
 	///
+	/// The extrinsic must also leave the block's [`BlockLength::pre_extrinsic_reserve`] free, so
+	/// that one that is valid on an empty block still fits after the header digest and the
+	/// inherents.
+	///
 	/// Upon successes, it returns the new block length as a `Result`.
+	///
+	/// [`BlockLength::pre_extrinsic_reserve`]: crate::limits::BlockLength::pre_extrinsic_reserve
 	fn check_block_length(
 		info: &DispatchInfoOf<T::RuntimeCall>,
 		len: usize,
 	) -> Result<u32, TransactionValidityError> {
 		let length_limit = T::BlockLength::get();
 		let current_len = Pallet::<T>::block_size();
-		let added_len = len as u32;
+		let added_len = u32::try_from(len).unwrap_or(u32::MAX);
+		let max_extrinsic = length_limit.max_extrinsic(info.class);
+		if added_len > max_extrinsic {
+			log::debug!(
+				target: LOG_TARGET,
+				"Extrinsic length {} is greater than the max extrinsic length {}",
+				added_len,
+				max_extrinsic,
+			);
+
+			return Err(InvalidTransaction::ExhaustsResources.into());
+		}
 		let next_len = current_len.saturating_add(added_len);
 		if next_len > *length_limit.max.get(info.class) {
 			log::debug!(
@@ -690,9 +707,13 @@ mod tests {
 				}
 			};
 
-			reset_check_weight(&normal, normal_len_limit - 1, false);
-			reset_check_weight(&normal, normal_len_limit, false);
-			reset_check_weight(&normal, normal_len_limit + 1, true);
+			let block_length = <Test as Config>::BlockLength::get();
+			let normal_max = block_length.max_extrinsic(DispatchClass::Normal) as usize;
+			assert!(normal_max < normal_len_limit);
+			reset_check_weight(&normal, normal_max - 1, false);
+			reset_check_weight(&normal, normal_max, false);
+			reset_check_weight(&normal, normal_max + 1, true);
+			reset_check_weight(&normal, normal_len_limit, true);
 
 			// Operational ones don't have this limit.
 			let op = DispatchInfo {
@@ -701,12 +722,60 @@ mod tests {
 				class: DispatchClass::Operational,
 				pays_fee: Pays::Yes,
 			};
-			let operational_limit =
-				*<Test as Config>::BlockLength::get().max.get(DispatchClass::Operational) as usize;
+			let operational_max = block_length.max_extrinsic(DispatchClass::Operational) as usize;
 			reset_check_weight(&op, normal_len_limit, false);
 			reset_check_weight(&op, normal_len_limit + 100, false);
-			reset_check_weight(&op, operational_limit, false);
-			reset_check_weight(&op, operational_limit + 1, true);
+			reset_check_weight(&op, operational_max, false);
+			reset_check_weight(&op, operational_max + 1, true);
+		})
+	}
+
+	#[test]
+	fn extrinsic_length_leaves_the_pre_extrinsic_reserve() {
+		new_test_ext().execute_with(|| {
+			let block_length = <Test as Config>::BlockLength::get();
+			let normal_len_limit = normal_length_limit();
+			let reserve = block_length.pre_extrinsic_reserve();
+			let normal_max = block_length.max_extrinsic(DispatchClass::Normal);
+			assert!(reserve > 0);
+			assert_eq!(normal_max, normal_len_limit - reserve);
+
+			let normal = DispatchInfo::default();
+			let check = |block_size: u32, len: u32| {
+				BlockSize::<Test>::put(block_size);
+				CheckWeight::<Test>(PhantomData)
+					.validate_and_prepare(Some(1).into(), CALL, &normal, len as usize, 0)
+					.map(|_| ())
+			};
+			let exhausted = Err(InvalidTransaction::ExhaustsResources.into());
+
+			// The largest valid extrinsic still fits once a header digest and inherents fill the
+			// reserve.
+			assert_ok!(check(0, normal_max));
+			assert_ok!(check(reserve, normal_max));
+			assert_eq!(check(reserve + 1, normal_max), exhausted);
+
+			// A longer one is rejected, even in an empty block.
+			assert_eq!(check(0, normal_max + 1), exhausted);
+			assert_eq!(check(0, normal_len_limit), exhausted);
+		})
+	}
+
+	#[test]
+	fn mandatory_extrinsic_length_is_not_reduced_by_the_pre_extrinsic_reserve() {
+		new_test_ext().execute_with(|| {
+			let block_length = <Test as Config>::BlockLength::get();
+			let mandatory_limit = *block_length.max.get(DispatchClass::Mandatory);
+			assert_eq!(block_length.max_extrinsic(DispatchClass::Mandatory), mandatory_limit);
+
+			let mandatory = DispatchInfo { class: DispatchClass::Mandatory, ..Default::default() };
+			BlockSize::<Test>::put(0);
+			assert_ok!(CheckWeight::<Test>::do_validate(&mandatory, mandatory_limit as usize));
+			assert_eq!(
+				CheckWeight::<Test>::do_validate(&mandatory, mandatory_limit as usize + 1)
+					.unwrap_err(),
+				InvalidTransaction::ExhaustsResources.into()
+			);
 		})
 	}
 
