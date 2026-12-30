@@ -602,6 +602,10 @@ pub mod pallet {
 					// do this since it's the only way a non-endowed account can contain a session
 					// key.
 					frame_system::Pallet::<T>::inc_providers(&account);
+					// The keys take their consumer like any other keys, so that purging them
+					// releases this one and not the consumer of another pallet.
+					frame_system::Pallet::<T>::inc_consumers_without_limit(&account)
+						.expect("the account has a provider; qed");
 				}
 			}
 

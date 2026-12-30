@@ -627,6 +627,27 @@ fn existing_validators_without_hold_are_except() {
 	});
 }
 
+#[test]
+fn genesis_keys_of_non_endowed_account_take_a_consumer() {
+	// GIVEN genesis keys for 5, which has no balance at genesis
+	set_next_validators(vec![1, 2, 3, 5]);
+	new_test_ext().execute_with(|| {
+		// THEN 5 has its keys, a provider to exist and a consumer for the keys
+		assert_eq!(Session::load_keys(&5), Some(UintAuthorityId(5).into()));
+		assert_eq!(System::providers(&5), 1);
+		assert_eq!(System::consumers(&5), 1);
+
+		// GIVEN another pallet takes a consumer on 5
+		assert_ok!(System::inc_consumers(&5));
+		// WHEN 5 purges its keys
+		assert_ok!(Session::purge_keys(RuntimeOrigin::signed(5)));
+		// THEN only the consumer of the keys is released, and the provider stays
+		assert_eq!(Session::load_keys(&5), None);
+		assert_eq!(System::consumers(&5), 1);
+		assert_eq!(System::providers(&5), 1);
+	});
+}
+
 #[cfg(feature = "historical")]
 mod externally_set_keys_tracking {
 	use super::*;
