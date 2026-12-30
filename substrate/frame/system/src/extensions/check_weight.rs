@@ -722,8 +722,7 @@ mod tests {
 				class: DispatchClass::Operational,
 				pays_fee: Pays::Yes,
 			};
-			let operational_max =
-				block_length.max_extrinsic(DispatchClass::Operational) as usize;
+			let operational_max = block_length.max_extrinsic(DispatchClass::Operational) as usize;
 			reset_check_weight(&op, normal_len_limit, false);
 			reset_check_weight(&op, normal_len_limit + 100, false);
 			reset_check_weight(&op, operational_max, false);
