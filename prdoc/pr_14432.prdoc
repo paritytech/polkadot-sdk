@@ -1,0 +1,12 @@
+title: 'parachain-system: reject trailing data in validate_block'
+
+doc:
+  - audience: Runtime Dev
+    description: |-
+      `validate_block` now ensures that the entire `ParachainBlockData` is consumed when decoding it
+      and rejects PoVs with trailing data. PoVs built by the collator implementation in this
+      repository never contain trailing data, so no changes are needed downstream.
+
+crates:
+  - name: cumulus-pallet-parachain-system
+    bump: patch
