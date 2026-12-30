@@ -28,7 +28,6 @@ use cumulus_primitives_core::{
 	CumulusDigestItem, ParachainBlockData, PersistedValidationData, SignedSchedulingInfo,
 	VerifySchedulingSignature,
 };
-use cumulus_primitives_spec_messaging::ProvideConsumptionRecord;
 use frame_support::{
 	traits::{ExecuteBlock, Get, IsSubType},
 	BoundedVec,
@@ -170,10 +169,7 @@ where
 		codec::decode_from_bytes::<B::Header>(parachain_head.clone()).expect("Invalid parent head");
 
 	let (blocks, proof, lifts) = block_data.into_inner();
-	assert!(
-		lifts.is_none() || PSC::ConsumptionRecordSource::ENABLED,
-		"ParachainBlockData::V3 requires speculative messaging to be enabled"
-	);
+	assert!(lifts.is_none(), "ParachainBlockData::V3 is not supported");
 
 	verify_blocks_form_chain::<B>(&blocks, &parent_header);
 
@@ -184,7 +180,6 @@ where
 	let mut processed_downward_messages = 0;
 	let mut upward_messages = BoundedVec::default();
 	let mut upward_message_signals = Vec::<Vec<_>>::new();
-	let mut consumption_records = Vec::new();
 	let mut horizontal_messages = BoundedVec::default();
 	let mut hrmp_watermark = Default::default();
 	let mut head_data = None;
@@ -333,9 +328,6 @@ where
 					);
 				hrmp_watermark = crate::HrmpWatermark::<PSC>::get();
 
-				consumption_records
-					.push(<PSC as crate::Config>::ConsumptionRecordSource::consumption_record());
-
 				if block_index + 1 == num_blocks {
 					head_data = Some(
 						crate::CustomValidationHeadData::<PSC>::get()
@@ -369,8 +361,8 @@ where
 		&upward_message_signals,
 		scheduling_override_inputs.as_ref().map(|(signed, _)| signed),
 		provides,
-		&consumption_records,
-		lifts.as_ref(),
+		&[],
+		None,
 	)
 	.unwrap_or_else(|error| panic!("{error}"));
 
