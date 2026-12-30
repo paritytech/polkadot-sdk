@@ -1,0 +1,19 @@
+title: "collator-selection: make `set_invulnerables` respect `MinEligibleCollators`"
+doc:
+  - audience: Runtime Dev
+    description: |
+      `set_invulnerables` only enforced `MinEligibleCollators` for an empty list, and then only
+      by looking at the candidates. A non-empty list that left fewer than `MinEligibleCollators`
+      eligible collators (invulnerables plus candidates) was accepted, even though
+      `remove_invulnerable` and `leave_intent` refuse to go below the minimum.
+
+      The call now fails with `TooFewEligibleCollators` unless the invulnerables that remain after
+      accounts without registered session keys are skipped, plus the current candidates, are at
+      least `MinEligibleCollators`.
+
+      The `set_invulnerables` benchmark now registers enough candidates to meet the minimum, so
+      it keeps working on runtimes with `MinEligibleCollators` above the lowest invulnerable
+      count it benchmarks.
+crates:
+  - name: pallet-collator-selection
+    bump: patch

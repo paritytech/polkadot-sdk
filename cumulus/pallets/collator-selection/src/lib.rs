@@ -370,6 +370,10 @@ pub mod pallet {
 		/// it is non-atomic; the caller accepts all `AccountId`s passed in `new` _individually_ as
 		/// acceptable Invulnerables, and is not proposing a _set_ of new Invulnerables.
 		///
+		/// The call fails with `TooFewEligibleCollators` if, after removing those accounts, the
+		/// remaining invulnerables plus the current candidates are fewer than
+		/// `MinEligibleCollators`.
+		///
 		/// This call does not maintain mutual exclusivity of `Invulnerables` and `Candidates`. It
 		/// is recommended to use a batch of `add_invulnerable` and `remove_invulnerable` instead. A
 		/// `batch_all` can also be used to enforce atomicity. If any candidates are included in
@@ -417,16 +421,17 @@ pub mod pallet {
 				new_with_keys.push(account_id.clone());
 			}
 
-			// Don't wipe out the collator set. This must be checked after filtering, since
-			// accounts without registered keys are skipped above.
-			if new_with_keys.is_empty() {
-				// Casting `u32` to `usize` should be safe on all machines running this.
-				ensure!(
-					CandidateList::<T>::decode_len().unwrap_or_default() >=
-						T::MinEligibleCollators::get() as usize,
-					Error::<T>::TooFewEligibleCollators
-				);
-			}
+			// Don't leave the chain with too few collators. This must be checked after filtering,
+			// since accounts without registered keys are skipped above, and it must count the
+			// candidates too, like `remove_invulnerable` and `leave_intent` do.
+			// Casting `u32` to `usize` should be safe on all machines running this.
+			ensure!(
+				new_with_keys
+					.len()
+					.saturating_add(CandidateList::<T>::decode_len().unwrap_or_default()) >=
+					T::MinEligibleCollators::get() as usize,
+				Error::<T>::TooFewEligibleCollators
+			);
 
 			// should never fail since `new_with_keys` must be equal to or shorter than `new`
 			let mut bounded_invulnerables =
