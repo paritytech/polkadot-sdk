@@ -21,7 +21,8 @@ use crate::{
 	BalanceWithDust, Code, Config, EthBlock, EthBlockBuilderFirstValues, EthBlockBuilderIR,
 	EthereumBlock, H160, H256, Pallet, ReceiptGasInfo, ReceiptInfoData, U256,
 	evm::{
-		Block, HashesOrTransactionInfos, TransactionSigned, block_hash::EthereumBlockBuilder,
+		Block, HashesOrTransactionInfos, TransactionSigned,
+		block_hash::{BuilderPhase, EthereumBlockBuilder},
 		fees::InfoT,
 	},
 	test_utils::{ALICE, builder::Contract, deposit_limit},
@@ -118,6 +119,7 @@ fn transactions_are_captured() {
 		// Double check the trie root hash.
 		let mut builder = EthereumBlockBuilder::<Test>::from_ir(block_builder);
 
+		assert!(builder.transaction_root_builder.needs_first_value(BuilderPhase::Build));
 		let first_values = EthBlockBuilderFirstValues::<Test>::get().unwrap();
 		builder.transaction_root_builder.set_first_value(first_values.0);
 
@@ -286,10 +288,12 @@ fn events_are_captured() {
 		assert_eq!(block_builder.gas_info.len(), 1);
 
 		let mut builder = EthereumBlockBuilder::<Test>::from_ir(block_builder);
+		assert!(builder.transaction_root_builder.needs_first_value(BuilderPhase::Build));
 		builder.transaction_root_builder.set_first_value(expected_payloads[0].clone());
 		let tx_root = builder.transaction_root_builder.finish();
 		assert_eq!(tx_root, expected_tx_root.0.into());
 
+		assert!(builder.receipts_root_builder.needs_first_value(BuilderPhase::Build));
 		builder.receipts_root_builder.set_first_value(encoded_receipt.clone());
 		let receipt_root = builder.receipts_root_builder.finish();
 		assert_eq!(receipt_root, expected_receipt_root.0.into());

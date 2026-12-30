@@ -378,13 +378,17 @@ mod test {
 				let ir_builder = builder.to_ir();
 				builder = IncrementalHashBuilder::from_ir(ir_builder);
 			}
-			if let Some(value) = first_value.take() {
+			// Hand over the first value only when the builder asks for it,
+			// the same way the block builder loads it from the pallet storage.
+			if builder.needs_first_value(BuilderPhase::Build) {
+				let value = first_value.take().expect("First value must be present; qed");
 				builder.set_first_value(value);
 			}
 			let incremental_hash = builder.finish();
 
-			assert_eq!(block_hash, manual_hash);
-			assert_eq!(block_hash, incremental_hash);
+			let count = rlp_values.len();
+			assert_eq!(block_hash, manual_hash, "manual hash of {count} values");
+			assert_eq!(block_hash, incremental_hash, "incremental hash of {count} values");
 		}
 	}
 
