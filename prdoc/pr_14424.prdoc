@@ -1,0 +1,14 @@
+title: 'pallet-broker: don''t pool cores taken by force reservations'
+doc:
+- audience: Runtime Dev
+  description: |-
+    At sale rotation all unsold cores are put into the pool and counted as system contributions.
+    Force reservations were placed afterwards onto those same cores, but the contribution was
+    never taken back. The system pool size was too high for that region, so private contributors
+    got a smaller share of the revenue.
+
+    Force reservations are now placed first and only the cores that are still unused are pooled.
+
+crates:
+- name: pallet-broker
+  bump: patch

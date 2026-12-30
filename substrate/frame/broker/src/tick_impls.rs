@@ -204,12 +204,23 @@ impl<T: Config> Pallet<T> {
 			ScheduleItem { assignment: CoreAssignment::Pool, mask: CoreMask::complete() };
 		let just_pool = Schedule::truncate_from(vec![pool_item]);
 
+		// Insert ForceReservations at the first free core from the old sale.
+		let mut first_free_core = old_sale.first_core + old_sale.cores_sold;
+		for schedule in ForceReservations::<T>::take() {
+			if first_free_core >= status.core_count {
+				Self::deposit_event(Event::<T>::ForceReservationFailed { schedule });
+				continue;
+			}
+			Workplan::<T>::insert((old_sale.region_begin, first_free_core), &schedule);
+			first_free_core.saturating_inc();
+		}
+
 		// Clean up the old sale - we need to use up any unused cores by putting them into the
-		// InstaPool.
+		// InstaPool. Cores taken by a force reservation are not unused.
 		let mut old_pooled: SignedCoreMaskBitCount = 0;
-		for i in old_sale.cores_sold..old_sale.cores_offered {
+		for core in first_free_core..old_sale.first_core + old_sale.cores_offered {
 			old_pooled.saturating_accrue(80);
-			Workplan::<T>::insert((old_sale.region_begin, old_sale.first_core + i), &just_pool);
+			Workplan::<T>::insert((old_sale.region_begin, core), &just_pool);
 		}
 		InstaPoolIo::<T>::mutate(old_sale.region_begin, |r| r.system.saturating_accrue(old_pooled));
 		InstaPoolIo::<T>::mutate(old_sale.region_end, |r| r.system.saturating_reduce(old_pooled));
@@ -239,17 +250,6 @@ impl<T: Config> Pallet<T> {
 
 			Workplan::<T>::insert((region_begin, first_core), &schedule);
 			first_core.saturating_inc();
-		}
-
-		// Insert ForceReservations at the first free core from the old sale.
-		let mut force_core = old_sale.first_core + old_sale.cores_sold;
-		for schedule in ForceReservations::<T>::take() {
-			if force_core >= status.core_count {
-				Self::deposit_event(Event::<T>::ForceReservationFailed { schedule });
-				continue;
-			}
-			Workplan::<T>::insert((old_sale.region_begin, force_core), &schedule);
-			force_core.saturating_inc();
 		}
 
 		InstaPoolIo::<T>::mutate(region_begin, |r| r.system.saturating_accrue(total_pooled));
