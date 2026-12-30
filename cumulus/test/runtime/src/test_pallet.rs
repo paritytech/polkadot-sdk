@@ -80,6 +80,7 @@ pub mod pallet {
 		fn take_outbound_messages(
 			maximum_channels: usize,
 			excluded_recipients: &[ParaId],
+			_pov_size: u64,
 		) -> alloc::vec::Vec<(ParaId, alloc::vec::Vec<u8>)> {
 			PendingOutboundHrmpMessages::<T>::mutate(|messages| {
 				let mut taken_recipients = alloc::vec::Vec::new();

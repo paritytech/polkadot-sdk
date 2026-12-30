@@ -157,6 +157,7 @@ impl XcmpMessageSource for FromThreadLocal {
 	fn take_outbound_messages(
 		maximum_channels: usize,
 		excluded_recipients: &[ParaId],
+		_pov_size: u64,
 	) -> Vec<(ParaId, Vec<u8>)> {
 		let mut ids =
 			std::collections::BTreeSet::<ParaId>::from_iter(excluded_recipients.iter().copied());
