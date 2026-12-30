@@ -272,18 +272,21 @@ impl IncrementalHashBuilder {
 	}
 
 	/// Check if we should load the first value from storage.
+	///
+	/// While processing, the first value is needed for the value with index 0x7f, which it
+	/// follows in the trie. At build time it is needed when no value with that index was added.
 	pub fn needs_first_value(&self, phase: BuilderPhase) -> bool {
 		match phase {
 			BuilderPhase::ProcessingValue => self.index == 0x7f,
-			BuilderPhase::Build => self.index < 0x7f,
+			BuilderPhase::Build => self.index <= 0x7f,
 		}
 	}
 
 	/// Build the trie root hash.
 	pub fn finish(&mut self) -> H256 {
-		// We have less than 0x7f items to the trie. Therefore, the
-		// first value index is the last one in the sorted vector
-		// by rlp encoding of the index.
+		// The first value is still set when no value with index 0x7f was
+		// added. All other indices are then smaller than 0x7f, which makes
+		// index 0 the last one in the order of the rlp encoded indices.
 		if let Some(encoded_value) = self.first_value.take() {
 			log::trace!(target: LOG_TARGET, "Adding first value at index 0 while building the trie");
 
@@ -468,9 +471,10 @@ mod tests {
 		let test_data2 = vec![20; 700]; // 700 bytes
 		let test_data3 = vec![30; 300]; // 300 bytes
 
-		builder.set_first_value(test_data1.clone());
 		builder.add_value(test_data2.clone());
 		builder.add_value(test_data3.clone());
+		assert!(builder.needs_first_value(BuilderPhase::Build));
+		builder.set_first_value(test_data1.clone());
 		let _root = builder.finish();
 
 		let stats = builder.get_stats().expect("Stats should be enabled");
@@ -521,8 +525,10 @@ mod tests {
 				item_size as f64 / 1024.0
 			);
 
-			builder.set_first_value(test_data.clone());
 			for _ in 0..(item_count - 1) {
+				if builder.needs_first_value(BuilderPhase::ProcessingValue) {
+					builder.set_first_value(test_data.clone());
+				}
 				builder.add_value(test_data.clone());
 			}
 			let final_stats = builder.get_stats().unwrap().clone();
