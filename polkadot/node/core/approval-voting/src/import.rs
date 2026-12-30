@@ -64,9 +64,9 @@ use crate::{
 	persisted_entries::CandidateEntry,
 };
 
-use polkadot_node_primitives::approval::time::{slot_number_to_tick, Tick};
+use polkadot_node_primitives::approval::time::slot_number_to_tick;
 
-use super::{State, LOG_TARGET};
+use super::{BlockTiming, State, LOG_TARGET};
 
 #[derive(Debug)]
 struct ImportedBlockInfo {
@@ -311,7 +311,7 @@ async fn imported_block_info<Sender: SubsystemSender<RuntimeApiMessage>>(
 pub struct BlockImportedCandidates {
 	pub block_hash: Hash,
 	pub block_number: BlockNumber,
-	pub block_tick: Tick,
+	pub timing: BlockTiming,
 	pub imported_candidates: Vec<(CandidateHash, CandidateEntry)>,
 }
 
@@ -340,6 +340,10 @@ pub(crate) async fn handle_new_head<
 	finalized_number: &Option<BlockNumber>,
 ) -> SubsystemResult<Vec<BlockImportedCandidates>> {
 	const MAX_HEADS_LOOK_BACK: BlockNumber = MAX_FINALITY_LAG;
+
+	// Every block in the batch shares this tick, so ancestors imported with the head may count as
+	// late: a catching-up node counts their tranches from now and waits out their floor.
+	let import_tick = state.clock.tick_now();
 
 	let header = {
 		let (h_tx, h_rx) = oneshot::channel();
@@ -452,10 +456,26 @@ pub(crate) async fn handle_new_head<
 				.await
 			{
 				Some(session_info) => session_info,
-				None => return Ok(Vec::new()),
+				None => {
+					gum::warn!(
+						target: LOG_TARGET,
+						?block_hash,
+						"Session info unavailable, skipping remaining blocks",
+					);
+					break;
+				},
 			};
 
-		let block_tick = slot_number_to_tick(state.slot_duration_millis, slot);
+		let slot_tick = slot_number_to_tick(state.slot_duration_millis, slot);
+		let timing = BlockTiming::new(slot_tick, import_tick);
+		if matches!(timing, BlockTiming::Late(_)) {
+			gum::debug!(
+				target: LOG_TARGET,
+				?block_hash,
+				?timing,
+				"Late block import, delaying approval",
+			);
+		}
 
 		let needed_approvals = session_info.needed_approvals;
 		let validator_group_lens: Vec<usize> =
@@ -573,7 +593,7 @@ pub(crate) async fn handle_new_head<
 		imported_candidates.push(BlockImportedCandidates {
 			block_hash,
 			block_number: block_header.number,
-			block_tick,
+			timing,
 			imported_candidates: candidate_entries
 				.into_iter()
 				.map(|(h, e)| (h, e.into()))
@@ -600,7 +620,7 @@ pub(crate) mod tests {
 		approval_db::common::{load_block_entry, DbBackend},
 		RuntimeInfo, RuntimeInfoConfig, MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 	};
-	use approval_types::time::Clock;
+	use approval_types::time::{Clock, Tick};
 	use assert_matches::assert_matches;
 	use polkadot_node_primitives::{
 		approval::v1::{VrfSignature, VrfTranscript},
@@ -657,6 +677,7 @@ pub(crate) mod tests {
 				MAX_BLOCKS_WITH_ASSIGNMENT_TIMESTAMPS,
 			)),
 			no_show_stats: Default::default(),
+			block_timings: Default::default(),
 		}
 	}
 
