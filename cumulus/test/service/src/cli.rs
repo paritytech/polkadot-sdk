@@ -51,6 +51,12 @@ pub struct TestCollatorCli {
 	#[arg(long)]
 	pub fail_pov_recovery: bool,
 
+	/// Fail to build the first V2 collation carrying a runtime upgrade, so the upgrade block is
+	/// imported and announced but never backed. A collator that already built on an upgrade block
+	/// does not drop, so normally only one collation is dropped. Slot-based authoring only.
+	#[arg(long)]
+	pub drop_first_runtime_upgrade_collation: bool,
+
 	/// Authoring style to use.
 	#[arg(long, default_value_t = AuthoringPolicy::Lookahead)]
 	pub authoring: AuthoringPolicy,
@@ -379,6 +385,13 @@ impl SubstrateCli for TestCollatorCli {
 				tracing::info!("Using elastic scaling V3 chain spec.");
 				cumulus_test_service::get_chain_spec(
 					cumulus_test_runtime::elastic_scaling_v3::WASM_BINARY,
+					Some(ParaId::from(2800)),
+				)
+			},
+			"elastic-scaling-v3-rpo-1" => {
+				tracing::info!("Using elastic scaling V3 with relay parent offset 1 chain spec.");
+				cumulus_test_service::get_chain_spec(
+					cumulus_test_runtime::elastic_scaling_v3_rpo_1::WASM_BINARY,
 					Some(ParaId::from(2800)),
 				)
 			},

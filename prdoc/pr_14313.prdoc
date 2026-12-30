@@ -1,0 +1,12 @@
+title: 'cumulus: do not crash the slot-based collator when the PoV parent is pruned'
+doc:
+- audience: Node Operator
+  description: |-
+    The slot-based collator no longer exits when the state of its PoV parent is pruned in the middle
+    of a slot. After a restart with a lagging relay chain, a collator could build blocks on a fork
+    that finality pruned a moment later. The next core then failed to fetch the validation code hash
+    of that pruned block, and the essential block-builder task brought the node down. That core is
+    now skipped, and the next slot builds from the canonical chain.
+crates:
+- name: cumulus-client-consensus-aura
+  bump: patch

@@ -14,10 +14,11 @@
 // limitations under the License.
 
 use crate::{
-	mock::*, relay_proof::relay_state_proof, weights::WeightInfo, AuthoredBlocks, Call, Config,
-	DrawnCollators, EpochRandomness, EraCollators, EraValidatorSet, Error, Event,
-	ExpectedEraDuration, ExternalSetReceivedAt, ExternalValidatorSet, MaxCollators,
-	PendingRotation, ReportMargin, ReportPeriod, RotationState, UnexpectedKind,
+	migrations::v1::MigrateV0ToV1, mock::*, relay_proof::relay_state_proof, weights::WeightInfo,
+	AuthoredBlocks, Call, CollatorDraw, Config, DrawnCollators, EpochRandomness, EraCollators,
+	EraValidatorSet, Error, Event, ExpectedEraDuration, ExternalSetReceivedAt,
+	ExternalValidatorSet, MaxCollators, PendingRotation, ReportMargin, ReportPeriod, RotationState,
+	UnexpectedKind,
 };
 use codec::{Decode, Encode};
 use cumulus_pallet_parachain_system::{
@@ -27,7 +28,10 @@ use cumulus_pallet_parachain_system::{
 use cumulus_primitives_core::relay_chain::well_known_keys::ONE_EPOCH_AGO_RANDOMNESS;
 use frame_support::{
 	assert_noop, assert_ok,
-	traits::{Hooks, UnfilteredDispatchable, ValidatorRegistration},
+	storage::unhashed,
+	traits::{
+		Hooks, OnRuntimeUpgrade, StorageVersion, UnfilteredDispatchable, ValidatorRegistration,
+	},
 	weights::{Weight, WeightMeter},
 	BoundedBTreeSet,
 };
@@ -67,7 +71,7 @@ fn register_candidate(who: u64) {
 	assert_ok!(CollatorSelection::register_as_candidate(RuntimeOrigin::signed(who)));
 }
 
-fn set_cap(cap: Option<u32>) {
+fn set_cap(cap: CollatorDraw) {
 	assert_ok!(ValidatorCollators::set_max_collators(
 		RuntimeOrigin::signed(RootAccount::get()),
 		cap
@@ -123,7 +127,7 @@ fn calls_reject_wrong_origin() {
 		assert_noop!(
 			ValidatorCollators::set_max_collators(
 				RuntimeOrigin::signed(not_update_origin),
-				Some(1)
+				CollatorDraw::UpTo(1)
 			),
 			BadOrigin
 		);
@@ -211,7 +215,7 @@ fn call_listing_an_account_twice_stores_it_once() {
 #[test]
 fn received_set_is_enacted_after_two_forced_rotations() {
 	// A cap draws the validators but must not add or delay rotations.
-	for cap in [None, Some(3)] {
+	for cap in [CollatorDraw::All, CollatorDraw::UpTo(3)] {
 		build_and_execute(|| {
 			// GIVEN invulnerables 1 and 2 in force, candidate 4, and validators 10 and 11 with keys
 			initialize_to_block(1);
@@ -256,8 +260,7 @@ fn received_set_is_enacted_after_two_forced_rotations() {
 
 			// WHEN the second forced rotation happens at block 5
 			initialize_to_block(5);
-			// THEN the session holds the deduplicated union, with the validators in account order
-			// without a cap
+			// THEN the session holds the deduplicated union, with the validators in drawn order
 			assert_eq!(Session::current_index(), 2, "cap {cap:?}");
 			assert_eq!(PendingRotation::<Test>::get(), RotationState::Idle);
 			assert_eq!(
@@ -271,10 +274,8 @@ fn received_set_is_enacted_after_two_forced_rotations() {
 				"cap {cap:?}"
 			);
 			let drawn = drawn().unwrap();
-			let expected_drawn = match cap {
-				None => vec![2, 10, 11],
-				Some(cap) => reference_draw(expected_seed(1, [7; 32]), &[2, 10, 11], cap as usize),
-			};
+			let expected_drawn =
+				reference_draw(expected_seed(1, [7; 32]), &[2, 10, 11], cap.limit() as usize);
 			assert_eq!(drawn, expected_drawn, "cap {cap:?}");
 			let expected = [1, 2, 4]
 				.into_iter()
@@ -306,7 +307,7 @@ fn received_validator_without_keys_is_not_a_collator() {
 }
 
 #[test]
-fn set_and_key_changes_reach_the_session_validators_at_the_next_rotations() {
+fn set_changes_and_key_removals_reach_the_session_validators_at_the_next_rotations() {
 	build_and_execute(|| {
 		// GIVEN the era 1 set of 10, 11 and 12 is enacted while only 10 and 11 have keys
 		initialize_to_block(1);
@@ -314,8 +315,9 @@ fn set_and_key_changes_reach_the_session_validators_at_the_next_rotations() {
 		set_keys(11);
 		assert_ok!(receive(1, vec![10, 11, 12]));
 		initialize_to_block(3);
-		assert_eq!(drawn(), Some(vec![10, 11]));
-		assert_eq!(Session::validators(), vec![1, 2, 10, 11]);
+		let both = reference_draw(expected_seed(1, [7; 32]), &[10, 11, 12], 3);
+		assert_eq!(drawn(), Some(both.clone()));
+		assert_eq!(Session::validators(), [1, 2].into_iter().chain(both).collect::<Vec<_>>());
 		assert_eq!(
 			events_since_last_call(),
 			vec![
@@ -353,29 +355,29 @@ fn set_and_key_changes_reach_the_session_validators_at_the_next_rotations() {
 		// WHEN 12 registers keys and 11 purges its keys after the forced rotations
 		set_keys(12);
 		assert_ok!(Session::purge_keys(RuntimeOrigin::signed(11)));
-		// THEN the next periodic rotation draws and queues 12 without 11, and the one after
-		// enacts it
+		// THEN the next periodic rotation queues the draw without 11, where 12 waits for the next
+		// draw, and the one after enacts it
 		initialize_to_block(10);
-		assert_eq!(drawn(), Some(vec![12]));
+		assert_eq!(drawn(), Some(vec![]));
 		assert_eq!(
 			events_since_last_call(),
 			vec![Event::CollatorsDrawn {
 				era: 2,
 				external_len: 2,
-				drawn_len: 1,
+				drawn_len: 0,
 				new_external: false
 			}]
 		);
-		assert_eq!(queued(), vec![1, 2, 12]);
+		assert_eq!(queued(), vec![1, 2]);
 		assert_eq!(Session::validators(), vec![1, 2, 11]);
 		initialize_to_block(20);
-		assert_eq!(Session::validators(), vec![1, 2, 12]);
+		assert_eq!(Session::validators(), vec![1, 2]);
 	});
 }
 
 #[test]
 fn drawn_validator_that_removes_its_keys_is_dropped_at_the_next_rotation() {
-	for cap in [None, Some(2)] {
+	for cap in [CollatorDraw::All, CollatorDraw::UpTo(2)] {
 		build_and_execute(|| {
 			// GIVEN 10, 11 and 12 with keys, and a set of them drawn and in force
 			initialize_to_block(1);
@@ -384,7 +386,7 @@ fn drawn_validator_that_removes_its_keys_is_dropped_at_the_next_rotation() {
 			assert_ok!(receive(1, vec![10, 11, 12]));
 			initialize_to_block(3);
 			let before = drawn().unwrap();
-			assert_eq!(before.len(), cap.map_or(3, |cap| cap as usize), "cap {cap:?}");
+			assert_eq!(before.len(), cap.limit().min(3) as usize, "cap {cap:?}");
 
 			// WHEN a drawn validator removes its keys at block 3
 			let leaver = before[0];
@@ -393,7 +395,9 @@ fn drawn_validator_that_removes_its_keys_is_dropped_at_the_next_rotation() {
 			initialize_to_block(9);
 			assert_eq!(drawn(), Some(before.clone()), "cap {cap:?}");
 
-			// WHEN the periodic rotation of block 10 happens
+			// WHEN the leaver authors block 10
+			// AND the periodic rotation at block 10 draws again
+			note_blocks(leaver, 1);
 			initialize_to_block(10);
 			// THEN it is dropped from the drawn collators and not queued, and under a cap the
 			// validator that was not drawn does not take its place
@@ -409,6 +413,14 @@ fn drawn_validator_that_removes_its_keys_is_dropped_at_the_next_rotation() {
 				}
 				.into(),
 			);
+			// AND its block is counted and reported, since it was authored before the rotation
+			assert_eq!(reported_entries(), vec![(leaver, 1)]);
+
+			// WHEN the leaver authors a block while it is still a session validator
+			assert!(Session::validators().contains(&leaver));
+			note_blocks(leaver, 1);
+			// THEN the block is not counted
+			assert_eq!(counts(), vec![]);
 		});
 	}
 }
@@ -455,8 +467,13 @@ fn periodic_rotation_continues_after_forced_rotations() {
 fn cap_counts_only_validators_with_keys_and_not_the_other_collators() {
 	let set = vec![10, 11, 12, 13];
 	// (cap, number of validators drawn)
-	let cases: [(Option<u32>, usize); 5] =
-		[(Some(0), 0), (Some(1), 1), (Some(2), 2), (Some(10), 3), (None, 3)];
+	let cases = [
+		(CollatorDraw::None, 0),
+		(CollatorDraw::UpTo(1), 1),
+		(CollatorDraw::UpTo(2), 2),
+		(CollatorDraw::UpTo(10), 3),
+		(CollatorDraw::All, 3),
+	];
 	for (cap, count) in cases {
 		build_and_execute(|| {
 			// GIVEN invulnerables 1 and 2, candidate 4 and a set whose first validator has no keys
@@ -470,11 +487,8 @@ fn cap_counts_only_validators_with_keys_and_not_the_other_collators() {
 			initialize_to_block(3);
 
 			// THEN the drawn validators are the reference draw with the seed of era 1 and the
-			// cached randomness under a cap, and every validator with keys without one
-			let expected = match cap {
-				Some(cap) => reference_draw(expected_seed(1, [7; 32]), &set, cap as usize),
-				None => vec![11, 12, 13],
-			};
+			// cached randomness
+			let expected = reference_draw(expected_seed(1, [7; 32]), &set, cap.limit() as usize);
 			assert_eq!(expected.len(), count, "cap {cap:?}");
 			assert_eq!(drawn(), Some(expected.clone()), "cap {cap:?}");
 			assert_eq!(
@@ -510,7 +524,7 @@ fn cap_counts_only_validators_with_keys_and_not_the_other_collators() {
 		initialize_to_block(1);
 		register_candidate(4);
 		// WHEN a cap of 1 is set and the set is received and enacted
-		set_cap(Some(1));
+		set_cap(CollatorDraw::UpTo(1));
 		assert_ok!(receive(1, vec![4, 11, 12]));
 		initialize_to_block(3);
 		// THEN candidate 4 takes the only place under the cap and adds no collator
@@ -525,7 +539,7 @@ fn each_new_set_is_drawn_with_the_seed_of_its_era() {
 		// GIVEN validators 11, 12 and 13 with keys, 10 without, and a cap of 1
 		initialize_to_block(1);
 		[11, 12, 13].into_iter().for_each(set_keys);
-		set_cap(Some(1));
+		set_cap(CollatorDraw::UpTo(1));
 		let set = vec![10, 11, 12, 13];
 		for era in 1..=10 {
 			// WHEN the set of `era` arrives
@@ -550,7 +564,7 @@ fn cap_change_redraws_with_the_current_randomness_and_forces_two_rotations() {
 		initialize_to_block(1);
 		let set = vec![10, 11, 12, 13, 14, 15];
 		set.iter().copied().for_each(set_keys);
-		set_cap(Some(3));
+		set_cap(CollatorDraw::UpTo(3));
 		initialize_to_block(3);
 		assert_ok!(receive(1, set.clone()));
 		// WHEN the first forced rotation happens at block 4
@@ -565,7 +579,7 @@ fn cap_change_redraws_with_the_current_randomness_and_forces_two_rotations() {
 		// WHEN the relay randomness changes and the cap is raised to 5 at block 6
 		RelayEpochRandomness::set(Some([8; 32]));
 		initialize_to_block(6);
-		set_cap(Some(5));
+		set_cap(CollatorDraw::UpTo(5));
 		// THEN nothing is drawn before the next rotation, and two rotations follow at blocks 7
 		// and 8
 		assert_eq!(drawn(), Some(three));
@@ -585,14 +599,14 @@ fn cap_change_redraws_with_the_current_randomness_and_forces_two_rotations() {
 		// WHEN the relay randomness changes again and the cap is lowered to 2 at block 9
 		RelayEpochRandomness::set(Some([9; 32]));
 		initialize_to_block(9);
-		set_cap(Some(2));
+		set_cap(CollatorDraw::UpTo(2));
 		initialize_to_block(10);
 		// THEN the redraw at block 10 uses the randomness cached then
 		let two = reference_draw(expected_seed(1, [9; 32]), &set, 2);
 		assert_eq!(drawn(), Some(two.clone()));
 
 		// WHEN the cap is removed at block 10
-		set_cap(None);
+		set_cap(CollatorDraw::All);
 		// THEN nothing is drawn yet, and two rotations follow
 		assert_eq!(drawn(), Some(two));
 		assert_eq!(PendingRotation::<Test>::get(), RotationState::AwaitingQueue);
@@ -600,8 +614,9 @@ fn cap_change_redraws_with_the_current_randomness_and_forces_two_rotations() {
 		initialize_to_block(12);
 		assert_eq!(Session::current_index(), session + 2);
 		// AND every validator of the set, all of which have keys, is drawn and collates
-		assert_eq!(drawn(), Some(set.clone()));
-		assert_eq!(Session::validators(), [1, 2].into_iter().chain(set).collect::<Vec<_>>());
+		let six = reference_draw(expected_seed(1, [9; 32]), &set, 6);
+		assert_eq!(drawn(), Some(six.clone()));
+		assert_eq!(Session::validators(), [1, 2].into_iter().chain(six).collect::<Vec<_>>());
 	});
 }
 
@@ -612,7 +627,7 @@ fn validator_registering_keys_after_the_draw_waits_for_the_next_draw() {
 		initialize_to_block(1);
 		set_keys(10);
 		set_keys(11);
-		set_cap(Some(3));
+		set_cap(CollatorDraw::UpTo(3));
 		assert_ok!(receive(1, vec![10, 11, 12]));
 		initialize_to_block(3);
 		let drawn_without_12 = drawn().unwrap();
@@ -625,7 +640,7 @@ fn validator_registering_keys_after_the_draw_waits_for_the_next_draw() {
 		assert_eq!(drawn(), Some(drawn_without_12));
 		assert!(!Session::validators().contains(&12));
 		// WHEN the cap is set again, which forces two rotations and a redraw
-		set_cap(Some(3));
+		set_cap(CollatorDraw::UpTo(3));
 		initialize_to_block(22);
 		// THEN 12 is drawn and collates
 		assert!(drawn().unwrap().contains(&12));
@@ -639,9 +654,9 @@ fn cap_without_a_stored_set_draws_nothing_and_forces_no_rotation() {
 		// GIVEN no stored set
 		initialize_to_block(1);
 		// WHEN a cap is set and then removed
-		set_cap(Some(1));
+		set_cap(CollatorDraw::UpTo(1));
 		assert_eq!(drawn(), None);
-		set_cap(None);
+		set_cap(CollatorDraw::All);
 		// THEN nothing is drawn and no rotation is pending
 		assert_eq!(drawn(), None);
 		assert_eq!(PendingRotation::<Test>::get(), RotationState::Idle);
@@ -657,7 +672,7 @@ fn drawn_collators_track_the_last_returned_set() {
 		[10, 11, 12].into_iter().for_each(set_keys);
 		let recorded = || DrawnCollators::<Test>::get().map(|d| (d.era, d.collators.into_inner()));
 
-		let with_keys = vec![10, 11, 12];
+		let with_keys = reference_draw(expected_seed(1, [7; 32]), &set, 4);
 		let drawn_event = |era, drawn_len, new_external| Event::CollatorsDrawn {
 			era,
 			external_len: 4,
@@ -683,7 +698,7 @@ fn drawn_collators_track_the_last_returned_set() {
 		);
 
 		// WHEN a cap of 2 is set at block 3
-		set_cap(Some(2));
+		set_cap(CollatorDraw::UpTo(2));
 		// THEN the record is unchanged until the first forced rotation draws at block 4
 		assert_eq!(recorded(), Some((1, with_keys.clone())));
 		initialize_to_block(5);
@@ -692,7 +707,7 @@ fn drawn_collators_track_the_last_returned_set() {
 		assert_eq!(
 			events_since_last_call(),
 			vec![
-				Event::MaxCollatorsSet { max: Some(2) },
+				Event::MaxCollatorsSet { max: CollatorDraw::UpTo(2) },
 				drawn_event(1, 2, true),
 				drawn_event(1, 2, false),
 			]
@@ -717,16 +732,17 @@ fn drawn_collators_track_the_last_returned_set() {
 		);
 
 		// WHEN the cap is removed at block 21
-		set_cap(None);
+		set_cap(CollatorDraw::All);
 		// THEN the draw is kept until the next rotation, which records the validators with keys
 		// again
 		assert_eq!(recorded(), Some((2, two)));
 		initialize_to_block(23);
+		let with_keys = reference_draw(expected_seed(2, [8; 32]), &set, 4);
 		assert_eq!(recorded(), Some((2, with_keys)));
 		assert_eq!(
 			events_since_last_call(),
 			vec![
-				Event::MaxCollatorsSet { max: None },
+				Event::MaxCollatorsSet { max: CollatorDraw::All },
 				drawn_event(2, 3, true),
 				drawn_event(2, 3, false),
 			]
@@ -742,7 +758,7 @@ fn capped_rotation_without_drawn_collators_returns_nothing() {
 		initialize_to_block(1);
 		set_keys(10);
 		set_keys(11);
-		set_cap(Some(1));
+		set_cap(CollatorDraw::UpTo(1));
 		assert_ok!(receive(1, vec![10, 11]));
 		initialize_to_block(3);
 		assert_eq!(PendingRotation::<Test>::get(), RotationState::Idle);
@@ -766,9 +782,12 @@ fn new_pallet_with_a_cap_returns_nothing_until_a_set_arrives() {
 		initialize_to_block(1);
 		set_keys(10);
 		set_keys(11);
-		set_cap(Some(1));
+		set_cap(CollatorDraw::UpTo(1));
 		assert_eq!(PendingRotation::<Test>::get(), RotationState::Idle);
-		assert_eq!(events_since_last_call(), vec![Event::MaxCollatorsSet { max: Some(1) }]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![Event::MaxCollatorsSet { max: CollatorDraw::UpTo(1) }]
+		);
 
 		for block in [10, 20, 30] {
 			// WHEN the periodic rotations of several sessions happen
@@ -793,6 +812,133 @@ fn new_pallet_with_a_cap_returns_nothing_until_a_set_arrives() {
 }
 
 #[test]
+fn default_cap_applies_until_governance_sets_the_cap() {
+	build_and_execute(|| {
+		// GIVEN a default cap of zero and a set of validators with keys
+		DefaultMaxCollators::set(CollatorDraw::None);
+		initialize_to_block(1);
+		set_keys(10);
+		set_keys(11);
+		assert_eq!(MaxCollators::<Test>::get(), CollatorDraw::None);
+
+		// WHEN the set arrives and is brought into force
+		assert_ok!(receive(1, vec![10, 11]));
+		initialize_to_block(3);
+
+		// THEN no validator collates
+		assert_eq!(drawn(), Some(vec![]));
+		assert_eq!(Session::validators(), vec![1, 2]);
+
+		// WHEN governance removes the cap
+		set_cap(CollatorDraw::All);
+		initialize_to_block(5);
+
+		// THEN the stored value replaces the default and every validator with keys collates
+		assert_eq!(MaxCollators::<Test>::get(), CollatorDraw::All);
+		let both = reference_draw(expected_seed(1, [7; 32]), &[10, 11], 2);
+		assert_eq!(drawn(), Some(both.clone()));
+		assert_eq!(Session::validators(), [1, 2].into_iter().chain(both).collect::<Vec<_>>());
+	});
+}
+
+/// Run [`MigrateV0ToV1`] from storage version 0, with its try-runtime checks when enabled.
+fn migrate_to_v1() {
+	StorageVersion::new(0).put::<ValidatorCollators>();
+	#[cfg(feature = "try-runtime")]
+	MigrateV0ToV1::<Test>::try_on_runtime_upgrade(true).unwrap();
+	#[cfg(not(feature = "try-runtime"))]
+	MigrateV0ToV1::<Test>::on_runtime_upgrade();
+	assert_eq!(StorageVersion::get::<ValidatorCollators>(), 1);
+}
+
+#[test]
+fn migration_to_v1_keeps_a_cap_stored_as_u32() {
+	for cap in [0, 1] {
+		build_and_execute(|| {
+			// GIVEN validators with keys drawn under a cap, stored as a plain `u32` the way
+			// version 0 stores it
+			initialize_to_block(1);
+			set_keys(10);
+			set_keys(11);
+			assert_ok!(receive(1, vec![10, 11]));
+			set_cap(CollatorDraw::UpTo(cap));
+			initialize_to_block(3);
+			let expected = reference_draw(expected_seed(1, [7; 32]), &[10, 11], cap as usize);
+			assert_eq!(drawn(), Some(expected.clone()));
+			unhashed::put_raw(&MaxCollators::<Test>::hashed_key(), &cap.encode());
+			// AND read as `CollatorDraw`, the stored cap is lost
+			assert_eq!(MaxCollators::<Test>::get(), CollatorDraw::All);
+
+			// WHEN the migration runs
+			migrate_to_v1();
+
+			// THEN the cap is kept and the next rotations draw under it
+			assert_eq!(MaxCollators::<Test>::get(), CollatorDraw::UpTo(cap));
+			assert_eq!(PendingRotation::<Test>::get(), RotationState::Idle);
+			initialize_to_block(10);
+			assert_eq!(drawn(), Some(expected.clone()), "cap {cap}");
+			assert_eq!(
+				Session::validators(),
+				[1, 2].into_iter().chain(expected).collect::<Vec<_>>()
+			);
+		});
+	}
+}
+
+#[test]
+fn migration_to_v1_leaves_a_cap_stored_as_option_u32() {
+	// (stored `Option<u32>`, what it reads as)
+	let cases = [
+		(None::<u32>, CollatorDraw::All),
+		(Some(0), CollatorDraw::UpTo(0)),
+		(Some(3), CollatorDraw::UpTo(3)),
+	];
+	for (cap, expected) in cases {
+		build_and_execute(|| {
+			// GIVEN a default of no validator, a stored set, and a cap stored as `Option<u32>`
+			DefaultMaxCollators::set(CollatorDraw::None);
+			initialize_to_block(1);
+			assert_ok!(receive(1, vec![10, 11]));
+			initialize_to_block(3);
+			let raw = cap.encode();
+			unhashed::put_raw(&MaxCollators::<Test>::hashed_key(), &raw);
+
+			// WHEN the migration runs
+			migrate_to_v1();
+
+			// THEN the stored bytes are kept, read as the same cap, and no rotation is forced
+			assert_eq!(unhashed::get_raw(&MaxCollators::<Test>::hashed_key()), Some(raw));
+			assert_eq!(MaxCollators::<Test>::get(), expected, "cap {cap:?}");
+			assert_eq!(PendingRotation::<Test>::get(), RotationState::Idle);
+		});
+	}
+}
+
+#[test]
+fn migration_to_v1_draws_again_under_a_new_default_cap() {
+	build_and_execute(|| {
+		// GIVEN validators with keys drawn without a cap, and no cap stored
+		initialize_to_block(1);
+		set_keys(10);
+		set_keys(11);
+		assert_ok!(receive(1, vec![10, 11]));
+		initialize_to_block(3);
+		assert_eq!(drawn(), Some(reference_draw(expected_seed(1, [7; 32]), &[10, 11], 2)));
+		assert!(!MaxCollators::<Test>::exists());
+
+		// WHEN the upgrade brings a default cap of zero and the migration runs
+		DefaultMaxCollators::set(CollatorDraw::None);
+		migrate_to_v1();
+
+		// THEN the set is drawn again under the default cap at the next rotations
+		assert_eq!(PendingRotation::<Test>::get(), RotationState::AwaitingQueue);
+		initialize_to_block(5);
+		assert_eq!(drawn(), Some(vec![]));
+		assert_eq!(Session::validators(), vec![1, 2]);
+	});
+}
+
+#[test]
 fn capped_set_draws_with_a_zero_value_without_cache_or_with_the_key_absent() {
 	build_and_execute(|| {
 		// GIVEN a runtime without the `OnSystemEvent` wiring, so no randomness is cached
@@ -802,7 +948,7 @@ fn capped_set_draws_with_a_zero_value_without_cache_or_with_the_key_absent() {
 		set_keys(11);
 		assert_eq!(EpochRandomness::<Test>::get(), None);
 		// WHEN a capped set arrives and the next rotation draws
-		set_cap(Some(1));
+		set_cap(CollatorDraw::UpTo(1));
 		assert_ok!(receive(1, vec![10, 11]));
 		initialize_to_block(2);
 		// THEN it is drawn with a zero randomness value instead of being skipped
@@ -908,7 +1054,7 @@ fn undecodable_relay_randomness_makes_the_block_invalid() {
 #[test]
 fn set_received_while_planned_rearms_the_rotations() {
 	// A cap draws the validators but must not add or delay rotations.
-	for cap in [None, Some(1)] {
+	for cap in [CollatorDraw::All, CollatorDraw::UpTo(1)] {
 		build_and_execute(|| {
 			// GIVEN a set for era 1 received at block 3 and queued at block 4
 			initialize_to_block(1);
@@ -1016,56 +1162,55 @@ fn try_state_detects_drawn_collators_that_break_the_invariants() {
 	// (cap, drawn collators, randomness cached, the error), checked after the forced rotations
 	let cases = [
 		// a validator of the set that lost its keys at the last rotation
-		(None, Some(collators_of(1, vec![10])), true, None),
+		(CollatorDraw::All, Some(collators_of(1, vec![10])), true, None),
 		// a draw in drawn order under a cap
-		(Some(2), Some(collators_of(1, vec![11, 10])), true, None),
+		(CollatorDraw::UpTo(2), Some(collators_of(1, vec![11, 10])), true, None),
 		// no drawn collators for a set brought into force
-		(None, None, true, Some("no collators are drawn for the set")),
-		(Some(2), None, true, Some("no collators are drawn for the set")),
+		(CollatorDraw::All, None, true, Some("no collators are drawn for the set")),
+		(CollatorDraw::UpTo(2), None, true, Some("no collators are drawn for the set")),
 		// drawn collators of another era
 		(
-			Some(2),
+			CollatorDraw::UpTo(2),
 			Some(collators_of(0, vec![10])),
 			true,
 			Some("the drawn collators belong to another era"),
 		),
 		// a duplicate
 		(
-			Some(2),
+			CollatorDraw::UpTo(2),
 			Some(collators_of(1, vec![10, 10])),
 			true,
 			Some("the drawn collators contain duplicates"),
 		),
 		// a drawn collator outside the set
 		(
-			None,
+			CollatorDraw::All,
 			Some(collators_of(1, vec![12])),
 			true,
 			Some("a drawn collator is not in the stored validator set"),
 		),
 		(
-			Some(2),
+			CollatorDraw::UpTo(2),
 			Some(collators_of(1, vec![12])),
 			true,
 			Some("a drawn collator is not in the stored validator set"),
-		),
-		// without a cap, collators out of account order
-		(
-			None,
-			Some(collators_of(1, vec![11, 10])),
-			true,
-			Some("without a cap the drawn collators are not in account order"),
 		),
 		// more than the cap
 		(
-			Some(1),
+			CollatorDraw::UpTo(1),
 			Some(collators_of(1, vec![10, 11])),
+			true,
+			Some("more collators are drawn than the cap allows"),
+		),
+		(
+			CollatorDraw::None,
+			Some(collators_of(1, vec![10])),
 			true,
 			Some("more collators are drawn than the cap allows"),
 		),
 		// drawn collators without a cached randomness
 		(
-			Some(2),
+			CollatorDraw::UpTo(2),
 			Some(collators_of(1, vec![10])),
 			false,
 			Some("collators are drawn without a cached relay chain epoch randomness"),
@@ -1078,7 +1223,7 @@ fn try_state_detects_drawn_collators_that_break_the_invariants() {
 			set_keys(11);
 			assert_ok!(receive(1, vec![10, 11]));
 			initialize_to_block(2);
-			assert_eq!(drawn(), Some(vec![10, 11]));
+			assert_eq!(drawn().map(|drawn| drawn.len()), Some(2));
 			assert_ok!(ValidatorCollators::do_try_state());
 			// WHEN the cap, the drawn collators and the cache change
 			MaxCollators::<Test>::set(cap);
@@ -1134,6 +1279,15 @@ fn try_state_detects_drawn_collators_that_break_the_invariants() {
 			);
 		});
 
+		// WHEN an author is counted with zero blocks THEN try_state fails
+		frame_support::hypothetically!({
+			AuthoredBlocks::<Test>::insert(10, 0);
+			assert_eq!(
+				ValidatorCollators::do_try_state(),
+				Err("an author is counted with zero blocks".into())
+			);
+		});
+
 		// WHEN a rotation is pending with drawn collators of an older era THEN try_state holds
 		PendingRotation::<Test>::put(RotationState::AwaitingQueue);
 		DrawnCollators::<Test>::put(collators_of(0, vec![10]));
@@ -1166,60 +1320,254 @@ fn reported_entries() -> Vec<(u64, u32)> {
 	entries
 }
 
+/// Give `validators` keys, receive them as the set of `era` and run the two forced rotations
+/// that draw and enact it.
+fn draw_with_keys(era: EraIndex, validators: Vec<u64>) {
+	validators.iter().copied().for_each(set_keys);
+	assert_ok!(receive(era, validators));
+	initialize_to_block(System::block_number() + 2);
+}
+
 #[test]
-fn report_sends_counts_of_stored_validators_only() {
+fn blocks_are_counted_if_the_author_is_drawn_when_authored() {
 	build_and_execute(|| {
-		// GIVEN the set of 10 and 11 is stored, and 10, 11 and invulnerable 1 authored blocks
+		// GIVEN reports every 10 blocks and a cap of one
+		// AND the set of era 1 of 10, 11 and 12, where only 10 has keys
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10, 11]));
-		note_blocks(10, 3);
-		note_blocks(11, 1);
-		note_blocks(1, 2);
-		assert_eq!(AuthoredBlocks::<Test>::count(), 3);
-		assert_ok!(ValidatorCollators::do_try_state());
-		// AND the invariants reject an author counted with zero blocks
-		frame_support::hypothetically!({
-			AuthoredBlocks::<Test>::insert(12, 0);
-			assert_eq!(
-				ValidatorCollators::do_try_state(),
-				Err("an author is counted with zero blocks".into())
-			);
-		});
+		assert_ok!(ValidatorCollators::set_report_period(root(), 10));
+		set_cap(CollatorDraw::UpTo(1));
+		set_keys(10);
+		assert_ok!(receive(1, vec![10, 11, 12]));
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::ReportPeriodSet { period: 10 },
+				Event::MaxCollatorsSet { max: CollatorDraw::UpTo(1) },
+				Event::ValidatorSetReceived { era: 1, count: 3 },
+			]
+		);
 
-		// WHEN the report block comes without a stored set
-		// THEN nothing reaches the reporter and every count is dropped
-		frame_support::hypothetically!({
-			ExternalValidatorSet::<Test>::kill();
-			PendingRotation::<Test>::kill();
-			DrawnCollators::<Test>::kill();
-			initialize_to_block(5);
-			assert_eq!(reported(), Vec::<Vec<(u64, u32)>>::new());
-			assert_eq!(counts(), vec![]);
-			System::assert_has_event(Event::BlocksReported { authors: 3, reported: 0 }.into());
-		});
-
-		// WHEN the report block comes with the stored set
-		initialize_to_block(4);
-		assert!(reported().is_empty());
-		initialize_to_block(5);
-
-		// THEN the reporter got the counts of the validators only, and the map is empty, so
-		// a non-validator never reaches the chain that credits the counts
-		assert_eq!(reported_entries(), vec![(10, 3), (11, 1)]);
+		// WHEN 10 authors block 2, before the first draw
+		note_blocks(10, 1);
+		// THEN the block is not counted
 		assert_eq!(counts(), vec![]);
-		assert_eq!(AuthoredBlocks::<Test>::count(), 0);
-		System::assert_has_event(Event::BlocksReported { authors: 3, reported: 2 }.into());
+
+		// WHEN the set is drawn and enacted
+		// AND 12 registers keys and becomes a candidate
+		// AND 10, 11, 12 and invulnerable 1 author blocks
+		initialize_to_block(3);
+		assert_eq!(drawn(), Some(vec![10]));
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::CollatorsDrawn { era: 1, external_len: 3, drawn_len: 1, new_external: true },
+				Event::CollatorsDrawn {
+					era: 1,
+					external_len: 3,
+					drawn_len: 1,
+					new_external: false
+				},
+			]
+		);
+		set_keys(12);
+		register_candidate(12);
+		note_blocks(10, 2);
+		note_blocks(11, 1);
+		note_blocks(12, 1);
+		note_blocks(1, 1);
+		// THEN only the blocks of the drawn 10 are counted
+		assert_eq!(counts(), vec![(10, 2)]);
+
+		// WHEN 10 removes its keys
+		// AND the set of era 2 of 10, 11 and 12 arrives
+		// AND 10 authors block 4
+		// AND the rotation at block 4 draws again
+		assert_ok!(Session::purge_keys(RuntimeOrigin::signed(10)));
+		assert_ok!(receive(2, vec![10, 11, 12]));
+		note_blocks(10, 1);
+		initialize_to_block(4);
+		// THEN the block of 10 is counted under the draw of era 1
+		// AND only 12 is drawn, since it is the only one with keys
+		assert_eq!(counts(), vec![(10, 3)]);
+		assert_eq!(drawn(), Some(vec![12]));
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::ValidatorSetReceived { era: 2, count: 3 },
+				Event::CollatorsDrawn { era: 2, external_len: 3, drawn_len: 1, new_external: true },
+			]
+		);
+
+		// WHEN 10 authors block 5 while it is still a session validator
+		// AND the rotation at block 5 enacts the new draw
+		assert!(Session::validators().contains(&10));
+		note_blocks(10, 1);
+		initialize_to_block(5);
+		// THEN the block is not counted, since it is checked against the draw of era 2
+		// The draw is written one rotation before it is enacted.
+		assert_eq!(counts(), vec![(10, 3)]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![Event::CollatorsDrawn {
+				era: 2,
+				external_len: 3,
+				drawn_len: 1,
+				new_external: false
+			}]
+		);
+
+		// WHEN 10 and 12 author blocks after the enactment
+		note_blocks(10, 1);
+		note_blocks(12, 2);
+		// THEN only the blocks of the drawn 12 are counted
+		assert_eq!(counts(), vec![(10, 3), (12, 2)]);
+
+		// WHEN the report block comes
+		initialize_to_block(10);
+		// THEN it carries 10's blocks under the draw of era 1 and 12's under the draw of era 2
+		// AND none of the blocks 12 authored as a candidate
+		assert_eq!(reported_entries(), vec![(10, 3), (12, 2)]);
+		assert_eq!(counts(), vec![]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::CollatorsDrawn {
+					era: 2,
+					external_len: 3,
+					drawn_len: 1,
+					new_external: false
+				},
+				Event::BlocksReported { authors: 2, reported: 2 },
+			]
+		);
+
+		// WHEN governance stops the draw
+		// AND 12 authors block 11
+		// AND the rotation at block 11 draws again
+		// AND 12 authors block 12
+		set_cap(CollatorDraw::None);
+		note_blocks(12, 1);
+		initialize_to_block(11);
+		note_blocks(12, 1);
+		// THEN only the block authored before the redraw is counted
+		assert_eq!(drawn(), Some(vec![]));
+		assert_eq!(counts(), vec![(12, 1)]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::MaxCollatorsSet { max: CollatorDraw::None },
+				Event::CollatorsDrawn { era: 2, external_len: 3, drawn_len: 0, new_external: true },
+			]
+		);
+
+		// WHEN the next report block comes
+		initialize_to_block(20);
+		// THEN it carries that block, listed with the earlier reports
+		assert_eq!(reported_entries(), vec![(10, 3), (12, 1), (12, 2)]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::CollatorsDrawn {
+					era: 2,
+					external_len: 3,
+					drawn_len: 0,
+					new_external: false
+				},
+				Event::CollatorsDrawn {
+					era: 2,
+					external_len: 3,
+					drawn_len: 0,
+					new_external: false
+				},
+				Event::BlocksReported { authors: 1, reported: 1 },
+			]
+		);
+	});
+}
+
+#[test]
+fn counts_survive_redraws_until_a_report_is_accepted() {
+	build_and_execute(|| {
+		// GIVEN a cap of one and the set of era 1 of 10 and 11, with only 10 drawn
+		// AND a reporter that rejects its first call
+		FailingReportCall::set(Some(1));
+		initialize_to_block(1);
+		set_cap(CollatorDraw::UpTo(1));
+		set_keys(10);
+		assert_ok!(receive(1, vec![10, 11]));
+		initialize_to_block(3);
+		assert_eq!(drawn(), Some(vec![10]));
+		events_since_last_call();
+
+		// WHEN 10 authors 2 blocks and the report of block 5 is rejected
+		note_blocks(10, 2);
+		initialize_to_block(5);
+		// THEN the counts of 10 are kept
+		assert_eq!(counts(), vec![(10, 2)]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![Event::BlocksReportFailed { kept: 1, dropped: 0 }]
+		);
+
+		// WHEN 10 removes its keys
+		// AND 11 registers its keys
+		// AND the set of era 2 of 10 and 11 is received
+		assert_ok!(Session::purge_keys(RuntimeOrigin::signed(10)));
+		set_keys(11);
+		assert_ok!(receive(2, vec![10, 11]));
+		initialize_to_block(7);
+		// THEN 11 is drawn and the counts of 10 are kept
+		assert_eq!(drawn(), Some(vec![11]));
+		assert_eq!(counts(), vec![(10, 2)]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::ValidatorSetReceived { era: 2, count: 2 },
+				Event::CollatorsDrawn { era: 2, external_len: 2, drawn_len: 1, new_external: true },
+				Event::CollatorsDrawn {
+					era: 2,
+					external_len: 2,
+					drawn_len: 1,
+					new_external: false
+				},
+			]
+		);
+
+		// WHEN 11 authors a block and the report of block 10 is accepted
+		note_blocks(11, 1);
+		initialize_to_block(10);
+		// THEN it carries 10's blocks under the draw of era 1 and 11's under the draw of era 2
+		assert_eq!(reported_entries(), vec![(10, 2), (11, 1)]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::CollatorsDrawn {
+					era: 2,
+					external_len: 2,
+					drawn_len: 1,
+					new_external: false
+				},
+				Event::BlocksReported { authors: 2, reported: 2 },
+			]
+		);
 	});
 }
 
 #[test]
 fn report_of_the_whole_set_is_one_call() {
 	build_and_execute(|| {
-		// GIVEN a set of `MaxValidators` validators, each of which authored a block
+		// GIVEN a set of `MaxValidators` validators, all drawn
+		// AND each of them authored a block
 		let max = <<Test as Config>::MaxValidators as frame_support::traits::Get<u32>>::get();
 		let validators = (100..100 + max as u64).collect::<Vec<_>>();
 		initialize_to_block(1);
 		assert_ok!(receive(1, validators.clone()));
+		initialize_to_block(3);
+		// The validators have no keys, so the test writes the draw once the set is enacted.
+		DrawnCollators::<Test>::put(EraCollators {
+			era: 1,
+			collators: validators.clone().try_into().unwrap(),
+		});
 		validators.iter().for_each(|&v| note_blocks(v, 1));
 
 		// WHEN the report block comes
@@ -1237,36 +1585,41 @@ fn report_of_the_whole_set_is_one_call() {
 #[test]
 fn failed_report_keeps_the_counts_of_the_stored_set_only() {
 	build_and_execute(|| {
-		// GIVEN counts of three validators and of invulnerable 1, and a reporter that rejects its
-		// first call after recording it
+		// GIVEN counts of the drawn 10, 11, 12 and 13
+		// AND a reporter that records its first call and rejects it
 		FailingReportCall::set(Some(1));
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10, 11, 12]));
+		draw_with_keys(1, vec![10, 11, 12, 13]);
 		note_blocks(10, 1);
 		note_blocks(11, 2);
 		note_blocks(12, 3);
-		// non-validator who authored a block.
-		note_blocks(1, 1);
+		note_blocks(13, 1);
+		// AND the set of era 2 without 13 arrives before the report block
+		assert_ok!(receive(2, vec![10, 11, 12]));
+		events_since_last_call();
 
 		// WHEN the report block comes
 		initialize_to_block(5);
 
-		// THEN the rejected report is rolled back, the counts of the validators are kept and the
-		// count of invulnerable 1 is dropped
+		// THEN the rejected report is rolled back
+		// AND the counts of the validators in the set are kept
+		// AND the count of 13 is dropped
 		assert_eq!(ReportCalls::get(), 1);
 		assert!(reported().is_empty());
 		assert_eq!(counts(), vec![(10, 1), (11, 2), (12, 3)]);
-		System::assert_has_event(Event::BlocksReportFailed { kept: 3, dropped: 1 }.into());
-
-		// WHEN more blocks are authored and the reporter accepts the next report
-		note_blocks(10, 4);
-		note_blocks(1, 2);
-		initialize_to_block(10);
-
-		// THEN it carries the sum of both periods, so nothing is lost or reported twice
-		assert_eq!(reported_entries(), vec![(10, 5), (11, 2), (12, 3)]);
-		assert_eq!(counts(), vec![]);
-		System::assert_has_event(Event::BlocksReported { authors: 4, reported: 3 }.into());
+		assert_eq!(
+			events_since_last_call(),
+			vec![
+				Event::CollatorsDrawn { era: 2, external_len: 3, drawn_len: 3, new_external: true },
+				Event::CollatorsDrawn {
+					era: 2,
+					external_len: 3,
+					drawn_len: 3,
+					new_external: false
+				},
+				Event::BlocksReportFailed { kept: 3, dropped: 1 },
+			]
+		);
 	});
 }
 
@@ -1275,7 +1628,7 @@ fn report_handles_at_most_max_entries_per_report_entries() {
 	build_and_execute(|| {
 		// GIVEN four counted validators, and a `MaxEntriesPerReport` of two
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10, 11, 12, 13]));
+		draw_with_keys(1, vec![10, 11, 12, 13]);
 		[10, 11, 12, 13].into_iter().for_each(|v| note_blocks(v, 1));
 		MaxEntriesPerReport::set(2);
 
@@ -1296,10 +1649,10 @@ fn report_handles_at_most_max_entries_per_report_entries() {
 #[test]
 fn counts_of_a_validator_that_left_the_set_are_dropped_at_the_next_report() {
 	build_and_execute(|| {
-		// GIVEN the set of era 1 with 10 and 11, both of which authored blocks since the last
-		// report
+		// GIVEN the set of era 1 with 10 and 11, both drawn
+		// AND both authored blocks since the last report
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10, 11]));
+		draw_with_keys(1, vec![10, 11]);
 		note_blocks(10, 2);
 		note_blocks(11, 3);
 
@@ -1319,14 +1672,15 @@ fn counts_of_a_validator_that_left_the_set_are_dropped_at_the_next_report() {
 fn report_with_an_undecodable_stored_set_drops_every_count() {
 	// The stored set breaks the invariants, so the test does not check them at its end.
 	new_test_ext().execute_with(|| {
-		// GIVEN 10 authored blocks and the stored set no longer decodes
+		// GIVEN the drawn 10 authored blocks and the stored set no longer decodes
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		note_blocks(10, 2);
 		frame_support::storage::unhashed::put_raw(
 			&ExternalValidatorSet::<Test>::hashed_key(),
 			&(1u32, (0..51u64).collect::<Vec<_>>()).encode(),
 		);
+		events_since_last_call();
 
 		// WHEN the counts are reported
 		ValidatorCollators::report_blocks(AuthoredBlocks::<Test>::count());
@@ -1334,7 +1688,25 @@ fn report_with_an_undecodable_stored_set_drops_every_count() {
 		// THEN nothing reaches the reporter and every count is dropped, as without a stored set
 		assert!(reported().is_empty());
 		assert_eq!(counts(), vec![]);
-		System::assert_last_event(Event::BlocksReported { authors: 1, reported: 0 }.into());
+		assert_eq!(
+			events_since_last_call(),
+			vec![Event::BlocksReported { authors: 1, reported: 0 }]
+		);
+
+		// GIVEN 10 authored blocks again and no set is stored
+		note_blocks(10, 2);
+		ExternalValidatorSet::<Test>::kill();
+
+		// WHEN the counts are reported
+		ValidatorCollators::report_blocks(AuthoredBlocks::<Test>::count());
+
+		// THEN nothing reaches the reporter and every count is dropped
+		assert!(reported().is_empty());
+		assert_eq!(counts(), vec![]);
+		assert_eq!(
+			events_since_last_call(),
+			vec![Event::BlocksReported { authors: 1, reported: 0 }]
+		);
 	});
 }
 
@@ -1363,11 +1735,11 @@ fn block_at(time: u64) {
 fn reports_once_before_the_expected_era_end() {
 	build_and_execute(|| {
 		// GIVEN an expected era of 1000 ms, a margin of 100 ms, no report period in the test
-		// blocks, and the set of 10 received at time 0
+		// blocks, and the set of 10 received and drawn at time 0
 		initialize_to_block(1);
 		assert_ok!(ValidatorCollators::set_report_period(root(), 1000));
 		assert_eq!((ExpectedEraDuration::<Test>::get(), ReportMargin::<Test>::get()), (1000, 100));
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		assert_eq!(ExternalSetReceivedAt::<Test>::get(), Some(0));
 
 		// WHEN blocks run up to time 899
@@ -1408,11 +1780,9 @@ fn reports_once_before_the_expected_era_end() {
 fn report_timing_edge_cases() {
 	// The early report and a `ReportPeriod` block in the same block report once.
 	build_and_execute(|| {
-		// GIVEN the default period of 5 blocks and a set received at time 0
+		// GIVEN the default period of 5 blocks and a set received and drawn at time 0
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10]));
-		block_at(0);
-		block_at(0);
+		draw_with_keys(1, vec![10]);
 		block_at(0);
 		assert_eq!(reports(), 0);
 		Now::set(900);
@@ -1439,39 +1809,43 @@ fn report_timing_edge_cases() {
 
 	// A rejected early report is not retried, and the next `ReportPeriod` block carries its counts.
 	build_and_execute(|| {
-		// GIVEN the default period of 5 blocks, a set received at time 0 and a reporter that
-		// rejects its first call
+		// GIVEN the default period of 5 blocks and a set received and drawn at time 0
+		// AND no counts up to block 5
+		// AND a reporter that rejects its first call
 		FailingReportCall::set(Some(1));
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10]));
-		// WHEN block 2 runs at the due time
+		draw_with_keys(1, vec![10]);
+		initialize_to_block(5);
+		// WHEN block 6 runs at the due time
 		block_at(900);
 		// THEN the report fails, the arrival is removed and the counts are kept
 		System::assert_has_event(Event::BlocksReportFailed { kept: 1, dropped: 0 }.into());
 		assert_eq!(ExternalSetReceivedAt::<Test>::get(), None);
 		assert_eq!(counts(), vec![(10, 1)]);
-		// WHEN blocks 3 and 4 run
+		// WHEN blocks 7 to 9 run
 		block_at(1000);
 		block_at(1100);
+		block_at(1150);
 		// THEN the reporter is not called again
 		assert_eq!(ReportCalls::get(), 1);
-		// WHEN block 5, a multiple of the period, runs
+		// WHEN block 10, a multiple of the period, runs
 		block_at(1200);
 		// THEN the reporter accepts the counts of every block since the failed report
 		assert_eq!(ReportCalls::get(), 2);
-		assert_eq!(reported_entries(), vec![(10, 4)]);
+		assert_eq!(reported_entries(), vec![(10, 5)]);
 		assert_eq!(counts(), vec![]);
 		System::assert_has_event(Event::BlocksReported { authors: 1, reported: 1 }.into());
 	});
 
 	// A margin above half of the expected era reports in the middle of the expected era.
 	build_and_execute(|| {
-		// GIVEN an expected era of 100 ms, a margin of 200 ms and a set received at time 0
+		// GIVEN an expected era of 100 ms, a margin of 200 ms and a set received and drawn at
+		// time 0
 		initialize_to_block(1);
 		assert_ok!(ValidatorCollators::set_report_period(root(), 1000));
 		assert_ok!(ValidatorCollators::set_expected_era_duration(root(), 100));
 		assert_ok!(ValidatorCollators::set_report_margin(root(), 200));
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		// WHEN blocks run at 49 and 50 ms
 		// THEN the report is made at 50 ms, after the arrival
 		block_at(49);
@@ -1482,10 +1856,10 @@ fn report_timing_edge_cases() {
 
 	// A set that arrives before the due time of the previous one replaces its arrival.
 	build_and_execute(|| {
-		// GIVEN a set received at time 0, due at 900
+		// GIVEN a set received and drawn at time 0, due at 900
 		initialize_to_block(1);
 		assert_ok!(ValidatorCollators::set_report_period(root(), 1000));
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		// WHEN the next set arrives at 500
 		Now::set(500);
 		assert_ok!(receive(2, vec![10]));
@@ -1500,25 +1874,23 @@ fn report_timing_edge_cases() {
 	build_and_execute(|| {
 		// GIVEN a stored set without an arrival, as after the upgrade that adds the timing
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		ExternalSetReceivedAt::<Test>::kill();
-		// WHEN blocks 2 to 4 run long past any due time
-		block_at(10_000);
-		block_at(10_000);
+		// WHEN block 4 runs long past any due time
 		block_at(10_000);
 		// THEN nothing is reported until block 5, a multiple of the period
 		assert_eq!(reports(), 0);
 		block_at(10_000);
 		assert_eq!(reports(), 1);
-		assert_eq!(reported_entries(), vec![(10, 4)]);
+		assert_eq!(reported_entries(), vec![(10, 2)]);
 	});
 
 	// A change of `ReportMargin` after the arrival moves the due time.
 	build_and_execute(|| {
-		// GIVEN a set received at time 0, due at 900 with the default margin
+		// GIVEN a set received and drawn at time 0, due at 900 with the default margin
 		initialize_to_block(1);
 		assert_ok!(ValidatorCollators::set_report_period(root(), 1000));
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		// WHEN the margin is raised to 300
 		assert_ok!(ValidatorCollators::set_report_margin(root(), 300));
 		// THEN the report is made at 700
@@ -1532,12 +1904,12 @@ fn report_timing_edge_cases() {
 	// used up to `MaxReportMargin`.
 	build_and_execute(|| {
 		// GIVEN an expected era of 2000 ms, a stored margin of 600 ms above the maximum of
-		// 500 ms, and a set received at time 0
+		// 500 ms, and a set received and drawn at time 0
 		initialize_to_block(1);
 		assert_ok!(ValidatorCollators::set_report_period(root(), 1000));
 		assert_ok!(ValidatorCollators::set_expected_era_duration(root(), 2000));
 		ReportMargin::<Test>::put(600);
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		// WHEN blocks run at 1499 and 1500 ms
 		// THEN the report is made at 1500 ms, with the margin capped
 		block_at(1499);
@@ -1551,29 +1923,29 @@ fn report_timing_edge_cases() {
 #[test]
 fn report_that_does_not_fit_the_meter_is_postponed() {
 	build_and_execute(|| {
-		// GIVEN 10 authored a block, and the early report of its set, received at time 0, is due
-		// at time 900
+		// GIVEN the drawn 10 authored a block
+		// AND its set was received at time 0, so the early report is due at time 900
 		initialize_to_block(1);
 		assert_ok!(ValidatorCollators::set_report_period(root(), 1000));
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		note_blocks(10, 1);
 		Now::set(900);
 		let checks = <Test as Config>::WeightInfo::on_poll();
 		let full = checks.saturating_add(ValidatorCollators::report_weight(1));
 
-		// WHEN block 2 has no room for the checks
-		System::set_block_number(2);
+		// WHEN block 4 has no room for the checks
+		System::set_block_number(4);
 		let mut meter = WeightMeter::with_limit(Weight::zero());
-		ValidatorCollators::on_poll(2, &mut meter);
+		ValidatorCollators::on_poll(4, &mut meter);
 		// THEN the reporter is not called, nothing is charged and the early report stays due
 		assert_eq!(ReportCalls::get(), 0);
 		assert_eq!(meter.consumed(), Weight::zero());
 		assert_eq!(ExternalSetReceivedAt::<Test>::get(), Some(0));
 
-		// WHEN block 3 has room for the checks only
-		System::set_block_number(3);
+		// WHEN block 5 has room for the checks only
+		System::set_block_number(5);
 		let mut meter = WeightMeter::with_limit(checks);
-		ValidatorCollators::on_poll(3, &mut meter);
+		ValidatorCollators::on_poll(5, &mut meter);
 		// THEN the reporter is not called, only the checks are charged, and the counts are kept
 		// for the early report, which stays due
 		assert_eq!(ReportCalls::get(), 0);
@@ -1581,10 +1953,10 @@ fn report_that_does_not_fit_the_meter_is_postponed() {
 		assert_eq!(counts(), vec![(10, 1)]);
 		assert_eq!(ExternalSetReceivedAt::<Test>::get(), Some(0));
 
-		// WHEN block 4 has room for the report
-		System::set_block_number(4);
+		// WHEN block 6 has room for the report
+		System::set_block_number(6);
 		let mut meter = WeightMeter::with_limit(full);
-		ValidatorCollators::on_poll(4, &mut meter);
+		ValidatorCollators::on_poll(6, &mut meter);
 		// THEN the reporter gets the counts once, the report is charged, and the arrival is
 		// removed
 		assert_eq!(ReportCalls::get(), 1);
@@ -1599,9 +1971,9 @@ fn setters_are_bounded_and_announced() {
 	build_and_execute(|| {
 		let max_margin =
 			<<Test as Config>::MaxReportMargin as frame_support::traits::Get<u64>>::get();
-		// GIVEN validator 10 authored a block
+		// GIVEN the drawn validator 10 authored a block
 		initialize_to_block(1);
-		assert_ok!(receive(1, vec![10]));
+		draw_with_keys(1, vec![10]);
 		note_blocks(10, 1);
 
 		// WHEN the update origin sets a zero period, a zero margin, a margin above the maximum
@@ -1628,10 +2000,10 @@ fn setters_are_bounded_and_announced() {
 		assert_ok!(ValidatorCollators::set_report_period(root(), 3));
 		System::assert_last_event(Event::ReportPeriodSet { period: 3 }.into());
 		assert_eq!(ReportPeriod::<Test>::get(), 3);
-		// THEN the next report is made at block 3
-		initialize_to_block(2);
+		// THEN the next report is made at block 6
+		initialize_to_block(5);
 		assert!(reported().is_empty());
-		initialize_to_block(3);
+		initialize_to_block(6);
 		assert_eq!(reported_entries(), vec![(10, 1)]);
 
 		// WHEN it sets the smallest and the largest margin, and the smallest duration

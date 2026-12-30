@@ -97,28 +97,29 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		let old_deposit =
 			attribute.map_or(AttributeDeposit { account: None, amount: Zero::zero() }, |m| m.1);
 
+		let is_collection_owner_namespace = namespace == AttributeNamespace::CollectionOwner;
 		let mut deposit = Zero::zero();
 		// disabled DepositRequired setting only affects the CollectionOwner namespace
 		if collection_config.is_setting_enabled(CollectionSetting::DepositRequired) ||
-			namespace != AttributeNamespace::CollectionOwner
+			!is_collection_owner_namespace
 		{
 			deposit = T::DepositPerByte::get()
 				.saturating_mul(((key.len() + value.len()) as u32).into())
 				.saturating_add(T::AttributeDepositBase::get());
 		}
 
-		let is_collection_owner_namespace = namespace == AttributeNamespace::CollectionOwner;
 		let is_depositor_collection_owner =
 			is_collection_owner_namespace && collection_details.owner == depositor;
 
 		// NOTE: in the CollectionOwner namespace if the depositor is `None` that means the deposit
-		// was paid by the collection's owner.
-		let old_depositor =
-			if is_collection_owner_namespace && old_deposit.account.is_none() && attribute_exists {
-				Some(collection_details.owner.clone())
-			} else {
-				old_deposit.account
-			};
+		// was paid by the collection's owner and is part of `owner_deposit`.
+		let is_old_deposit_in_owner_deposit =
+			is_collection_owner_namespace && old_deposit.account.is_none() && attribute_exists;
+		let old_depositor = if is_old_deposit_in_owner_deposit {
+			Some(collection_details.owner.clone())
+		} else {
+			old_deposit.account
+		};
 		let depositor_has_changed = old_depositor != Some(depositor.clone());
 
 		// NOTE: when we transfer an item, we don't move attributes in the ItemOwner namespace.
@@ -135,10 +136,10 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			T::Currency::unreserve(&depositor, old_deposit.amount - deposit);
 		}
 
+		if is_old_deposit_in_owner_deposit {
+			collection_details.owner_deposit.saturating_reduce(old_deposit.amount);
+		}
 		if is_depositor_collection_owner {
-			if !depositor_has_changed {
-				collection_details.owner_deposit.saturating_reduce(old_deposit.amount);
-			}
 			collection_details.owner_deposit.saturating_accrue(deposit);
 		}
 
@@ -201,6 +202,53 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 		);
 		Collection::<T, I>::insert(collection, &collection_details);
 		Self::deposit_event(Event::AttributeSet { collection, maybe_item, key, value, namespace });
+		Ok(())
+	}
+
+	/// Sets the [`PalletAttributes::UsedToClaim`] attribute of an item.
+	///
+	/// The `depositor` pays the deposit. Fails if the attribute is already set.
+	///
+	/// - `collection`: The collection of the item.
+	/// - `item`: The item that gets the attribute.
+	/// - `claimed_in`: The collection where the new item is minted.
+	/// - `depositor`: The account that pays the deposit.
+	pub(crate) fn do_set_attribute_used_to_claim(
+		collection: T::CollectionId,
+		item: T::ItemId,
+		claimed_in: T::CollectionId,
+		depositor: T::AccountId,
+	) -> DispatchResult {
+		let attribute = PalletAttributes::<T::CollectionId>::UsedToClaim(claimed_in);
+		let namespace = AttributeNamespace::Pallet;
+		let key = Self::construct_attribute_key(attribute.encode())?;
+		let value = Self::construct_attribute_value(vec![])?;
+
+		let mut collection_details =
+			Collection::<T, I>::get(&collection).ok_or(Error::<T, I>::UnknownCollection)?;
+		ensure!(
+			!Attribute::<T, I>::contains_key((&collection, Some(item), &namespace, &key)),
+			Error::<T, I>::AlreadyClaimed
+		);
+		collection_details.attributes.saturating_inc();
+
+		let deposit = T::DepositPerByte::get()
+			.saturating_mul(((key.len() + value.len()) as u32).into())
+			.saturating_add(T::AttributeDepositBase::get());
+		T::Currency::reserve(&depositor, deposit)?;
+
+		Attribute::<T, I>::insert(
+			(&collection, Some(item), &namespace, &key),
+			(&value, AttributeDeposit { account: Some(depositor), amount: deposit }),
+		);
+		Collection::<T, I>::insert(collection, &collection_details);
+
+		Self::deposit_event(Event::PalletAttributeSet {
+			collection,
+			item: Some(item),
+			attribute,
+			value,
+		});
 		Ok(())
 	}
 
@@ -302,6 +350,20 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 				);
 			}
 
+			// can't clear `Pallet` type attributes, except for `UsedToClaim` when the item or the
+			// collection it was used to claim in no longer exists
+			if namespace == AttributeNamespace::Pallet {
+				let pallet_attribute = PalletAttributes::<T::CollectionId>::decode(&mut &key[..]);
+				let is_in_use = match (maybe_item, pallet_attribute) {
+					(Some(item), Ok(PalletAttributes::UsedToClaim(claimed_in))) => {
+						Item::<T, I>::contains_key(&collection, &item) &&
+							Collection::<T, I>::contains_key(&claimed_in)
+					},
+					_ => true,
+				};
+				ensure!(!is_in_use, Error::<T, I>::NoPermission);
+			}
+
 			// can't clear `CollectionOwner` type attributes if the collection/item is locked
 			match namespace {
 				AttributeNamespace::CollectionOwner => match maybe_item {
@@ -397,10 +459,13 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	///
 	/// This function allows the owner of an item to cancel the approval of a delegate to set
 	/// attributes in the `Account(delegate)` namespace. The delegate's approval is removed, in
-	/// addition to attributes the `delegate` previously created, and any unreserved deposit
-	/// is returned. The number of attributes that the delegate has set for the item must
-	/// not exceed the `account_attributes` provided in the `witness`.
+	/// addition to attributes the `delegate` previously created, and every deposit is returned to
+	/// the account that paid it. The number of attributes that the delegate has set for the item
+	/// must not exceed the `account_attributes` provided in the `witness`.
 	/// This function is used to prevent unintended or malicious cancellations.
+	///
+	/// On error the storage may be left changed: attributes are removed before the witness check
+	/// fails. Use storage transaction.
 	///
 	/// - `check_origin`: The account of the item's owner attempting to cancel the delegate's
 	///   approval.
@@ -428,20 +493,23 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 			approvals.remove(&delegate);
 
 			let mut attributes: u32 = 0;
-			let mut deposited: DepositBalanceOf<T, I> = Zero::zero();
 			for (_, (_, deposit)) in Attribute::<T, I>::drain_prefix((
 				&collection,
 				Some(item),
 				AttributeNamespace::Account(delegate.clone()),
 			)) {
 				attributes.saturating_inc();
-				deposited = deposited.saturating_add(deposit.amount);
+				ensure!(attributes <= witness.account_attributes, Error::<T, I>::BadWitness);
+				if let Some(depositor) = deposit.account {
+					T::Currency::unreserve(&depositor, deposit.amount);
+				}
 			}
-			ensure!(attributes <= witness.account_attributes, Error::<T, I>::BadWitness);
 
-			if !deposited.is_zero() {
-				T::Currency::unreserve(&delegate, deposited);
-			}
+			Collection::<T, I>::mutate(collection, |maybe_details| {
+				if let Some(details) = maybe_details {
+					details.attributes.saturating_reduce(attributes);
+				}
+			});
 
 			Self::deposit_event(Event::ItemAttributesApprovalRemoved {
 				collection,
