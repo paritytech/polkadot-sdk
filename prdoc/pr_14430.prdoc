@@ -1,0 +1,7 @@
+title: 'pallet-revive: let block builder tests ask for the first value'
+doc:
+- audience: Runtime Dev
+  description: The incremental hash builder tests set the first value by hand. They
+    now ask `needs_first_value` the way the block builder does, and the build time
+    bound is aligned with it.
+crates: []
