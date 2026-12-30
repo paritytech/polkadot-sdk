@@ -73,6 +73,8 @@ pub struct Metrics {
 	pub resubmitted_retracted_txs: Counter<U64>,
 	/// Total number of transactions submitted from mempool to views.
 	pub submitted_from_mempool_txs: Counter<U64>,
+	/// Total number of mempool transactions not taken into a new view because the batch was full.
+	pub skipped_from_mempool_txs: Counter<U64>,
 	/// Total number of transactions found as invalid during mempool revalidation.
 	pub mempool_revalidation_invalid_txs: MempoolInvalidTxReasonCounter,
 	/// Total number of transactions found as invalid during view revalidation.
@@ -412,6 +414,13 @@ impl MetricsRegistrant for Metrics {
 				Counter::new(
 					"substrate_sub_txpool_submitted_from_mempool_txs_total",
 					"Total number of transactions submitted from mempool to views.",
+				)?,
+				registry,
+			)?,
+			skipped_from_mempool_txs: register(
+				Counter::new(
+					"substrate_sub_txpool_skipped_from_mempool_txs_total",
+					"Total number of mempool transactions not taken into a new view because the batch was full.",
 				)?,
 				registry,
 			)?,

@@ -1,0 +1,8 @@
+title: 'fatxpool: measure mempool transactions left out of the view batch'
+doc:
+- audience: Node Dev
+  description: |-
+    Adds the `substrate_sub_txpool_skipped_from_mempool_txs_total` counter, which shows how many mempool transactions are not taken into a new view because the batch was full.
+crates:
+- name: sc-transaction-pool
+  bump: patch
