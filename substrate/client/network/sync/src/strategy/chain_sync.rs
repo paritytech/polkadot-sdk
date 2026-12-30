@@ -30,7 +30,7 @@
 
 use crate::{
 	block_relay_protocol::{BlockDownloader, BlockResponseError},
-	blocks::{BlockCollection, Metrics as BlockCollectionMetrics},
+	blocks::{BlockCollection, BlockData as DownloadedBlock, Metrics as BlockCollectionMetrics},
 	justification_requests::ExtraRequests,
 	schema::v1::{StateRequest, StateResponse},
 	service::network::NetworkServiceHandle,
@@ -89,6 +89,9 @@ const MAX_DOWNLOAD_AHEAD: u32 = 2048;
 /// Maximum blocks to look backwards. The gap is the difference between the highest block and the
 /// common block of a node.
 const MAX_BLOCKS_TO_LOOK_BACKWARDS: u32 = MAX_DOWNLOAD_AHEAD / 2;
+
+/// Maximum blocks retained while following a stale fork back to a known parent.
+const MAX_UNANCHORED_BLOCKS: usize = 1024;
 
 /// Pick the state to sync as the latest finalized number minus this.
 const STATE_SYNC_FINALITY_THRESHOLD: u32 = 8;
@@ -388,6 +391,51 @@ struct ForkTarget<B: BlockT> {
 	number: NumberFor<B>,
 	parent_hash: Option<B::Hash>,
 	peers: HashSet<PeerId>,
+	unanchored_blocks: Vec<DownloadedBlock<B>>,
+}
+
+impl<B: BlockT> ForkTarget<B> {
+	fn missing_parent(&self) -> Option<(B::Hash, NumberFor<B>)> {
+		let block = self.unanchored_blocks.first()?;
+		let header = block.block.header.as_ref()?;
+		Some((*header.parent_hash(), header.number().saturating_sub(One::one())))
+	}
+
+	fn prepend_older_blocks(&mut self, blocks: Vec<BlockData<B>>, origin: PeerId) {
+		let mut older_blocks = blocks
+			.into_iter()
+			.map(|block| DownloadedBlock { block, origin: Some(origin) })
+			.collect::<Vec<_>>();
+		older_blocks.append(&mut self.unanchored_blocks);
+		self.unanchored_blocks = older_blocks;
+	}
+
+	fn take_blocks_for_import(
+		&mut self,
+		import_existing: bool,
+		skip_execution: bool,
+	) -> Vec<IncomingBlock<B>> {
+		self.unanchored_blocks
+			.drain(..)
+			.map(|downloaded| {
+				let block = downloaded.block;
+				let justifications = block
+					.justifications
+					.or_else(|| legacy_justification_mapping(block.justification));
+				IncomingBlock {
+					hash: block.hash,
+					header: block.header,
+					body: block.body,
+					justifications,
+					origin: downloaded.origin,
+					allow_missing_state: true,
+					import_existing,
+					skip_execution,
+					state_synced: false,
+				}
+			})
+			.collect()
+	}
 }
 
 /// The state of syncing between a Peer and ourselves.
@@ -560,7 +608,11 @@ where
 		let ancient_parent = parent_status == BlockStatus::InChainPruned;
 
 		let known = self.is_known(&hash);
+		let already_downloading = self.is_already_downloading(&hash);
 		let is_major_syncing = self.is_major_syncing();
+		let download_announced_fork = is_major_syncing &&
+			number.saturating_sub(self.best_queued_number).saturated_into::<u32>() <
+				self.max_blocks_per_request;
 		let peer = if let Some(peer) = self.peers.get_mut(&peer_id) {
 			peer
 		} else {
@@ -585,6 +637,7 @@ where
 
 			(hash, number)
 		});
+		let mut fork_download = None;
 
 		// If the announced block is the best they have and is not ahead of us, our common number
 		// is either one further ahead or it's the one they just announced, if we know about it.
@@ -599,33 +652,40 @@ where
 				peer.update_common_number(number.saturating_sub(One::one()));
 			}
 
-			// If this announced block isn't following any known fork, we have to start an
-			// ancestor search to find out our real common block. However, we skip this during
-			// major sync to avoid pulling peers out of the download pool.
-			if !continues_known_fork && !is_major_syncing {
-				let current = number.min(best_queued_number);
-				peer.common_number = peer.common_number.min(self.client.info().finalized_number);
-				let old_state = std::mem::replace(
-					&mut peer.state,
-					PeerSyncState::AncestorSearch {
-						current,
-						start: best_queued_number,
-						state: AncestorSearchState::ExponentialBackoff(One::one()),
-					},
-				);
-				self.cancel_peer_request(peer_id, old_state);
+			if !continues_known_fork {
+				if download_announced_fork && !already_downloading {
+					fork_download =
+						Some(std::mem::replace(&mut peer.state, PeerSyncState::Available));
+				} else if !is_major_syncing {
+					let current = number.min(best_queued_number);
+					peer.common_number =
+						peer.common_number.min(self.client.info().finalized_number);
+					let old_state = std::mem::replace(
+						&mut peer.state,
+						PeerSyncState::AncestorSearch {
+							current,
+							start: best_queued_number,
+							state: AncestorSearchState::ExponentialBackoff(One::one()),
+						},
+					);
+					self.cancel_peer_request(peer_id, old_state);
 
-				let request = ancestry_request::<B>(current);
-				let action = self.create_block_request_action(peer_id, request);
-				self.actions.push(action);
-
-				return peer_info;
+					let request = ancestry_request::<B>(current);
+					let action = self.create_block_request_action(peer_id, request);
+					self.actions.push(action);
+					return peer_info;
+				}
 			}
+		}
+
+		let follow_announced_fork = fork_download.is_some();
+		if let Some(old_state) = fork_download {
+			self.cancel_peer_request(peer_id, old_state);
 		}
 		self.allowed_requests.add(&peer_id);
 
 		// known block case
-		if known || self.is_already_downloading(&hash) {
+		if known || already_downloading {
 			trace!(target: LOG_TARGET, "Known block announce from {}: {}", peer_id, hash);
 			if let Some(target) = self.fork_targets.get_mut(&hash) {
 				target.peers.insert(peer_id);
@@ -644,7 +704,7 @@ where
 			return peer_info;
 		}
 
-		if self.status().state == SyncState::Idle {
+		if follow_announced_fork || self.status().state == SyncState::Idle {
 			trace!(
 				target: LOG_TARGET,
 				"Added sync target for block announced from {}: {} {:?}",
@@ -663,6 +723,7 @@ where
 						number,
 						parent_hash: Some(*announce.header.parent_hash()),
 						peers: Default::default(),
+						unanchored_blocks: Vec::new(),
 					}
 				})
 				.peers
@@ -727,7 +788,12 @@ where
 					metrics.fork_targets.inc();
 				}
 
-				ForkTarget { number, peers: Default::default(), parent_hash: None }
+				ForkTarget {
+					number,
+					parent_hash: None,
+					peers: Default::default(),
+					unanchored_blocks: Vec::new(),
+				}
 			})
 			.peers
 			.extend(peers);
@@ -1578,32 +1644,67 @@ where
 							return Err(BadPeer(*peer_id, rep::NO_BLOCK));
 						}
 					},
-					PeerSyncState::DownloadingStale(_) => {
+					PeerSyncState::DownloadingStale(target_hash) => {
+						let target_hash = *target_hash;
 						peer.state = PeerSyncState::Available;
 						if blocks.is_empty() {
 							debug!(target: LOG_TARGET, "Empty block response from {peer_id}");
 							return Err(BadPeer(*peer_id, rep::NO_BLOCK));
 						}
+						let requested_from = request.from.clone();
 						validate_blocks::<B>(&blocks, peer_id, Some(request))?;
-						blocks
-							.into_iter()
-							.map(|b| {
-								let justifications = b
-									.justifications
-									.or_else(|| legacy_justification_mapping(b.justification));
-								IncomingBlock {
-									hash: b.hash,
-									header: b.header,
-									body: b.body,
-									justifications,
-									origin: Some(*peer_id),
-									allow_missing_state: true,
-									import_existing: self.import_existing,
-									skip_execution: self.skip_execution(),
-									state_synced: false,
-								}
-							})
-							.collect()
+
+						let Some(target) = self.fork_targets.get(&target_hash) else {
+							trace!(target: LOG_TARGET, "Ignoring response for completed fork {target_hash:?}");
+							return Ok(());
+						};
+						let expected_hash =
+							target.missing_parent().map(|(hash, _)| hash).unwrap_or(target_hash);
+						if requested_from != FromBlock::Hash(expected_hash) {
+							trace!(
+								target: LOG_TARGET,
+								"Ignoring superseded fork response for {target_hash:?}",
+							);
+							return Ok(());
+						}
+						if target.unanchored_blocks.len().saturating_add(blocks.len()) >
+							MAX_UNANCHORED_BLOCKS
+						{
+							debug!(
+								target: LOG_TARGET,
+								"Abandoning fork {target_hash:?} after retaining {MAX_UNANCHORED_BLOCKS} unanchored blocks",
+							);
+							self.fork_targets.remove(&target_hash);
+							self.metrics.as_ref().map(|metrics| metrics.fork_targets.dec());
+							let current = peer.best_number.min(self.best_queued_number);
+							peer.common_number = Zero::zero();
+							peer.state = PeerSyncState::AncestorSearch {
+								current,
+								start: self.best_queued_number,
+								state: AncestorSearchState::ExponentialBackoff(One::one()),
+							};
+							let request = ancestry_request::<B>(current);
+							let action = self.create_block_request_action(*peer_id, request);
+							self.actions.push(action);
+							return Ok(());
+						}
+
+						let parent_hash = blocks
+							.first()
+							.and_then(|block| block.header.as_ref())
+							.map(|header| *header.parent_hash())
+							.ok_or(BadPeer(*peer_id, rep::BAD_RESPONSE))?;
+						let parent_known = self.is_known(&parent_hash);
+						let import_existing = self.import_existing;
+						let skip_execution = self.skip_execution();
+						let Some(target) = self.fork_targets.get_mut(&target_hash) else {
+							return Ok(());
+						};
+						target.prepend_older_blocks(blocks, *peer_id);
+						if !parent_known {
+							return Ok(());
+						}
+						target.take_blocks_for_import(import_existing, skip_execution)
 					},
 					PeerSyncState::AncestorSearch { current, start, state } => {
 						let matching_hash = match (blocks.get(0), self.client.hash(*current)) {
@@ -1710,6 +1811,7 @@ where
 											number: peer.best_number,
 											parent_hash: None,
 											peers: Default::default(),
+											unanchored_blocks: Vec::new(),
 										}
 									})
 									.peers
@@ -2129,6 +2231,30 @@ where
 			.collect()
 	}
 
+	fn queue_importable_forks(&mut self) {
+		let pending_parents = self
+			.fork_targets
+			.iter()
+			.filter_map(|(target_hash, target)| {
+				target.missing_parent().map(|(parent_hash, _)| (*target_hash, parent_hash))
+			})
+			.collect::<Vec<_>>();
+
+		let import_existing = self.import_existing;
+		let skip_execution = self.skip_execution();
+		for (target_hash, parent_hash) in pending_parents {
+			if !self.is_known(&parent_hash) {
+				continue;
+			}
+			let Some(target) = self.fork_targets.get_mut(&target_hash) else { continue };
+			let blocks = target.take_blocks_for_import(import_existing, skip_execution);
+			if !blocks.is_empty() {
+				trace!(target: LOG_TARGET, "Fork {target_hash:?} reached a known parent");
+				self.validate_and_queue_blocks(blocks, false);
+			}
+		}
+	}
+
 	/// Get justification requests scheduled by sync to be sent out.
 	fn justification_requests(&mut self) -> Vec<(PeerId, BlockRequest<B>)> {
 		let peers = &mut self.peers;
@@ -2184,6 +2310,8 @@ where
 		if self.allowed_requests.is_empty() || self.state_sync.is_some() {
 			return Vec::new();
 		}
+		// Queue buffered fork histories that no longer need another parent request.
+		self.queue_importable_forks();
 
 		if self.queue_blocks.len() > MAX_IMPORTING_BLOCKS {
 			trace!(target: LOG_TARGET, "Too many blocks in the queue.");
@@ -2226,7 +2354,6 @@ where
 				{
 					return None;
 				}
-
 				// If our best queued is more than `MAX_BLOCKS_TO_LOOK_BACKWARDS` blocks away from
 				// the common number, the peer best number is higher than our best queued and the
 				// common number is smaller than the last finalized block number, we should do an
@@ -2251,8 +2378,50 @@ where
 						start: best_queued,
 						state: AncestorSearchState::ExponentialBackoff(One::one()),
 					};
-					Some((id, ancestry_request::<B>(current)))
-				} else if let Some((range, req)) = peer_block_request(
+					return Some((id, ancestry_request::<B>(current)));
+				}
+
+				let block_status = |hash: &B::Hash| {
+					if queue_blocks.contains(hash) {
+						BlockStatus::Queued
+					} else {
+						client.block_status(*hash).unwrap_or(BlockStatus::Unknown)
+					}
+				};
+
+				// Prefer an exact fork hash over a numeric range, which may resolve to another
+				// fork.
+				let pending_fork_hash = fork_targets
+					.iter()
+					.find(|(_, target)| {
+						target.peers.contains(&id) && target.missing_parent().is_some()
+					})
+					.map(|(hash, _)| *hash);
+				let announced_fork_hash = fork_targets
+					.get(&peer.best_hash)
+					.is_some_and(|target| target.peers.contains(&id))
+					.then_some(peer.best_hash);
+				let exact_fork_hash = pending_fork_hash.or(announced_fork_hash);
+
+				if let Some((hash, request)) = exact_fork_hash.and_then(|exact_fork_hash| {
+					fork_sync_request(
+						&id,
+						fork_targets,
+						Some(exact_fork_hash),
+						best_queued,
+						last_finalized,
+						required_block_attributes(),
+						&block_status,
+						max_blocks_per_request,
+						metrics,
+					)
+				}) {
+					trace!(target: LOG_TARGET, "Downloading fork {hash:?} from {id}");
+					peer.state = PeerSyncState::DownloadingStale(hash);
+					return Some((id, request));
+				}
+
+				if let Some((range, req)) = peer_block_request(
 					&id,
 					peer,
 					blocks,
@@ -2271,27 +2440,26 @@ where
 						peer.common_number,
 						req,
 					);
-					Some((id, req))
-				} else if let Some((hash, req)) = fork_sync_request(
+					return Some((id, req));
+				}
+
+				if let Some((hash, req)) = fork_sync_request(
 					&id,
 					fork_targets,
+					None,
 					best_queued,
 					last_finalized,
 					required_block_attributes(),
-					|hash| {
-						if queue_blocks.contains(hash) {
-							BlockStatus::Queued
-						} else {
-							client.block_status(*hash).unwrap_or(BlockStatus::Unknown)
-						}
-					},
+					&block_status,
 					max_blocks_per_request,
 					metrics,
 				) {
 					trace!(target: LOG_TARGET, "Downloading fork {hash:?} from {id}");
 					peer.state = PeerSyncState::DownloadingStale(hash);
-					Some((id, req))
-				} else if let Some((range, req)) = gap_sync.as_mut().and_then(|sync| {
+					return Some((id, req));
+				}
+
+				if let Some((range, req)) = gap_sync.as_mut().and_then(|sync| {
 					peer_gap_block_request(
 						&id,
 						peer,
@@ -2314,10 +2482,10 @@ where
 						peer.common_number,
 						req,
 					);
-					Some((id, req))
-				} else {
-					None
+					return Some((id, req));
 				}
+
+				None
 			})
 			.collect::<Vec<_>>();
 
@@ -2755,6 +2923,7 @@ fn peer_gap_block_request<B: BlockT>(
 fn fork_sync_request<B: BlockT>(
 	id: &PeerId,
 	fork_targets: &mut HashMap<B::Hash, ForkTarget<B>>,
+	exact_fork_hash: Option<B::Hash>,
 	best_num: NumberFor<B>,
 	finalized: NumberFor<B>,
 	attributes: BlockAttributes,
@@ -2772,6 +2941,19 @@ fn fork_sync_request<B: BlockT>(
 			);
 			return false;
 		}
+		let missing_parent = r.missing_parent();
+		if let Some((parent_hash, parent_number)) = missing_parent {
+			if parent_number <= finalized && check_block(&parent_hash) == BlockStatus::Unknown {
+				trace!(
+					target: LOG_TARGET,
+					"Removed fork sync request {:?} with unknown parent {:?} below finality (#{})",
+					hash,
+					parent_hash,
+					parent_number,
+				);
+				return false;
+			}
+		}
 		if check_block(hash) != BlockStatus::Unknown {
 			trace!(
 				target: LOG_TARGET,
@@ -2787,6 +2969,9 @@ fn fork_sync_request<B: BlockT>(
 		metrics.fork_targets.set(fork_targets.len().try_into().unwrap_or(u64::MAX));
 	}
 	for (hash, r) in fork_targets {
+		if exact_fork_hash.as_ref().is_some_and(|exact_hash| exact_hash != hash) {
+			continue;
+		}
 		if !r.peers.contains(&id) {
 			continue;
 		}
@@ -2795,23 +2980,33 @@ fn fork_sync_request<B: BlockT>(
 		if r.number <= best_num ||
 			(r.number - best_num).saturated_into::<u32>() < max_blocks_per_request as u32
 		{
-			let parent_status = r.parent_hash.as_ref().map_or(BlockStatus::Unknown, check_block);
-			let count = if parent_status == BlockStatus::Unknown {
-				(r.number - finalized).saturated_into::<u32>() // up to the last finalized block
+			let missing_parent = r.missing_parent();
+			let (request_hash, request_number) = missing_parent.unwrap_or((*hash, r.number));
+			let parent_status =
+				r.parent_hash.as_ref().map_or(BlockStatus::Unknown, |hash| check_block(hash));
+			let count = if missing_parent.is_some() {
+				(request_number - finalized).saturated_into::<u32>()
+			} else if exact_fork_hash.is_some() {
+				request_number.saturating_sub(best_num).saturated_into::<u32>().max(1)
+			} else if parent_status == BlockStatus::Unknown {
+				(request_number - finalized).saturated_into::<u32>()
 			} else {
 				// request only single block
 				1
 			};
+			// A partial response updates `missing_parent`, so deep forks are followed in bounded
+			// rounds.
+			let count = count.min(max_blocks_per_request);
 			trace!(
 				target: LOG_TARGET,
-				"Downloading requested fork {hash:?} from {id}, {count} blocks",
+				"Downloading requested fork {request_hash:?} from {id}, {count} blocks",
 			);
 			return Some((
 				*hash,
 				BlockRequest::<B> {
 					id: 0,
 					fields: attributes,
-					from: FromBlock::Hash(*hash),
+					from: FromBlock::Hash(request_hash),
 					direction: Direction::Descending,
 					max: Some(count),
 				},
@@ -2919,6 +3114,15 @@ pub fn validate_blocks<Block: BlockT>(
 				);
 				return Err(BadPeer(*peer_id, rep::BAD_BLOCK));
 			}
+		}
+	}
+
+	for (index, block) in blocks.iter().enumerate().skip(1) {
+		let Some(header) = &block.header else { continue };
+
+		if header.parent_hash() != &blocks[index - 1].hash {
+			debug!(target: LOG_TARGET, "Received disconnected blocks from {peer_id}");
+			return Err(BadPeer(*peer_id, rep::BAD_BLOCK));
 		}
 	}
 
