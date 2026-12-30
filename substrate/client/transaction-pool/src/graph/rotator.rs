@@ -39,7 +39,10 @@ const DEFAULT_BAN_TIME_SECS: u64 = 30 * 60;
 /// Reason why a transaction was banned by the pool rotator.
 ///
 /// The ban reason determines whether a ban can be automatically lifted by mempool revalidation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Reasons are ordered from the weakest to the strongest: when the ban list has to be trimmed, bans
+/// with a weaker reason are dropped first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BanReason {
 	/// Transaction was banned because it failed runtime validation (e.g., `InvalidTransaction`).
 	///
@@ -103,6 +106,10 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 	}
 
 	/// Bans given set of hashes with the specified reason.
+	///
+	/// If this makes the ban list grow past twice its expected size, the list is trimmed back to the
+	/// expected size. Expired bans are dropped first, then the ones with the weakest
+	/// [`BanReason`], and within the same reason the ones closest to their expiry.
 	pub fn ban(&self, now: &Instant, hashes: impl IntoIterator<Item = Hash>, reason: BanReason) {
 		let mut banned = self.banned_until.write();
 
@@ -111,9 +118,20 @@ impl<Hash: hash::Hash + Eq + Clone> PoolRotator<Hash> {
 		}
 
 		if banned.len() > 2 * self.expected_size {
-			while banned.len() > self.expected_size {
-				if let Some(key) = banned.keys().next().cloned() {
-					banned.remove(&key);
+			banned.retain(|_, (expiry, _)| *expiry >= *now);
+
+			let excess = banned.len().saturating_sub(self.expected_size);
+			if excess > 0 {
+				let mut bans = banned
+					.iter()
+					.map(|(hash, (expiry, reason))| (*reason, *expiry, hash.clone()))
+					.collect::<Vec<_>>();
+				// Moves the `excess` bans to drop to the front.
+				bans.select_nth_unstable_by_key(excess - 1, |(reason, expiry, _)| {
+					(*reason, *expiry)
+				});
+				for (_, _, hash) in bans.into_iter().take(excess) {
+					banned.remove(&hash);
 				}
 			}
 		}
@@ -270,6 +288,53 @@ mod tests {
 		// trigger a garbage collection
 		assert!(rotator.ban_if_stale(&now, past_block, &tx));
 		assert_eq!(rotator.banned_until.read().len(), DEFAULT_EXPECTED_SIZE);
+	}
+
+	#[test]
+	fn trim_drops_expired_bans_first() {
+		let rotator = PoolRotator::new_with_expected_size(Duration::from_secs(10), 10);
+		let start = Instant::now();
+		let later = start + Duration::from_secs(20);
+
+		// Expired by the time of the trim, even though their reason is the strongest one.
+		rotator.ban(&start, 0..11u64, BanReason::LimitsEnforced);
+		rotator.ban(&later, 11..21, BanReason::Validation);
+
+		assert_eq!(rotator.banned_until.read().len(), 10);
+		assert!((0..11).all(|hash| !rotator.is_banned(&hash)));
+		assert!((11..21).all(|hash| rotator.is_banned(&hash)));
+	}
+
+	#[test]
+	fn trim_drops_weakest_reason_first() {
+		let rotator = PoolRotator::new_with_expected_size(Duration::from_secs(1000), 10);
+		let start = Instant::now();
+
+		rotator.ban(&start, 0..5u64, BanReason::LimitsEnforced);
+		// Blocks keep being imported, each banning its extrinsics.
+		for block in 1..100u64 {
+			let now = start + Duration::from_secs(block);
+			rotator.ban(&now, (0..5).map(|i| 1000 * block + i), BanReason::Validation);
+
+			assert!(rotator.banned_until.read().len() <= 20);
+			assert!((0..5).all(|hash| rotator.is_banned(&hash)));
+		}
+	}
+
+	#[test]
+	fn trim_drops_oldest_bans_first_within_a_reason() {
+		for reason in [BanReason::Validation, BanReason::LimitsEnforced] {
+			let rotator = PoolRotator::new_with_expected_size(Duration::from_secs(1000), 10);
+			let start = Instant::now();
+
+			for i in 0..21u64 {
+				rotator.ban(&(start + Duration::from_secs(i)), iter::once(i), reason);
+			}
+
+			assert_eq!(rotator.banned_until.read().len(), 10);
+			assert!((0..11).all(|hash| !rotator.is_banned(&hash)));
+			assert!((11..21).all(|hash| rotator.is_banned(&hash)));
+		}
 	}
 
 	#[test]

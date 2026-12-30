@@ -1,0 +1,11 @@
+title: 'txpool: drop expired and weakest bans first when trimming the ban list'
+doc:
+- audience: Node Dev
+  description: |-
+    When the list of banned transactions grew too large, the pool trimmed it by dropping arbitrary
+    entries, so a ban could end long before its time. It now drops the expired bans first, then
+    those with the weakest reason (failed validation before evicted due to pool limits), and within
+    the same reason the oldest ones.
+crates:
+- name: sc-transaction-pool
+  bump: patch
