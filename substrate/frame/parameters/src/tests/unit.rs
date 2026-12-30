@@ -20,12 +20,15 @@
 #![cfg(test)]
 
 use crate::tests::mock::{
-	assert_last_event, dynamic_params::*, new_test_ext, PalletParameters, Runtime,
+	assert_last_event, dynamic_params::*, new_test_ext, MultiAccountId, PalletParameters, Runtime,
 	RuntimeOrigin as Origin, RuntimeParameters, RuntimeParameters::*, RuntimeParametersKey,
 	RuntimeParametersValue,
 };
 use codec::Encode;
-use frame_support::{assert_noop, assert_ok, traits::dynamic_params::AggregatedKeyValue};
+use frame_support::{
+	assert_noop, assert_ok,
+	traits::dynamic_params::{AggregatedKeyValue, Key},
+};
 use sp_core::Get;
 use sp_runtime::DispatchError;
 
@@ -225,6 +228,36 @@ fn test_define_parameters_key_convert() {
 
 	assert_eq!(key2, key2_2);
 	assert_eq!(parameter_key, pallet1::ParametersKey::Key2(key2));
+}
+
+#[test]
+fn account_id_parameters_work() {
+	new_test_ext().execute_with(|| {
+		let account = MultiAccountId::new([1; 32]);
+		assert_eq!(accounts::Account::get(), MultiAccountId::new([0; 32]));
+		assert_eq!(accounts::MaybeAccount::get(), None);
+
+		assert_ok!(PalletParameters::set_parameter(
+			Origin::root(),
+			Accounts(accounts::Parameters::Account(accounts::Account, Some(account.clone()))),
+		));
+		assert_ok!(PalletParameters::set_parameter(
+			Origin::root(),
+			Accounts(accounts::Parameters::MaybeAccount(
+				accounts::MaybeAccount,
+				Some(Some(account.clone())),
+			)),
+		));
+
+		assert_eq!(accounts::Account::get(), account);
+		assert_eq!(accounts::MaybeAccount::get(), Some(account.clone()));
+		assert_eq!(
+			accounts::MaybeAccount::unwrap_value(accounts::MaybeAccountValue(Some(
+				account.clone()
+			))),
+			Some(account),
+		);
+	});
 }
 
 #[test]

@@ -25,6 +25,10 @@ use frame_support::{
 	dynamic_params::{dynamic_pallet_params, dynamic_params},
 	traits::EnsureOriginWithArg,
 };
+use sp_runtime::{
+	traits::{IdentifyAccount, Verify},
+	MultiSignature,
+};
 
 use crate as pallet_parameters;
 use crate::*;
@@ -39,6 +43,9 @@ impl frame_system::Config for Runtime {
 impl pallet_balances::Config for Runtime {
 	type AccountStore = System;
 }
+
+/// The usual `AccountId` alias of a runtime, which is a projection and not a plain type.
+pub type MultiAccountId = <<MultiSignature as Verify>::Signer as IdentifyAccount>::AccountId;
 
 #[docify::export]
 #[dynamic_params(RuntimeParameters, pallet_parameters::Parameters::<Runtime>)]
@@ -80,6 +87,15 @@ pub mod dynamic_params {
 		#[codec(index = 0)]
 		pub static V: u64 = 0;
 	}
+
+	#[dynamic_pallet_params]
+	#[codec(index = 5)]
+	pub mod accounts {
+		#[codec(index = 0)]
+		pub static Account: MultiAccountId = MultiAccountId::new([0; 32]);
+		#[codec(index = 1)]
+		pub static MaybeAccount: Option<MultiAccountId> = None;
+	}
 }
 
 #[docify::export(benchmarking_default)]
@@ -114,6 +130,7 @@ mod custom_origin {
 			match key {
 				RuntimeParametersKey::SomEWeirdSPElLInGS(_) |
 				RuntimeParametersKey::Nis(_) |
+				RuntimeParametersKey::Accounts(_) |
 				RuntimeParametersKey::Pallet1(_) => ensure_root(origin.clone()),
 				RuntimeParametersKey::Pallet2(_) => ensure_signed(origin.clone()).map(|_| ()),
 			}
