@@ -372,6 +372,10 @@ mod benches {
 		let region = Broker::<T>::do_purchase(caller.clone(), sale_data.start_price)
 			.expect("Offer not high enough for configuration.");
 
+		// Worst case has an existing provisional pool assignment.
+		Broker::<T>::do_pool(region, None, caller.clone(), Finality::Provisional)
+			.map_err(|_| BenchmarkError::Weightless)?;
+
 		let recipient: T::AccountId = account("recipient", 0, SEED);
 
 		#[extrinsic_call]
@@ -1366,6 +1370,10 @@ mod benches {
 
 		let region = Broker::<T>::do_purchase(caller.clone(), sale_data.start_price)
 			.expect("Offer not high enough for configuration.");
+
+		// Worst case has an existing provisional pool assignment.
+		Broker::<T>::do_pool(region, None, caller.clone(), Finality::Provisional)
+			.map_err(|_| BenchmarkError::Weightless)?;
 
 		let recipient: T::AccountId = account("recipient", 0, SEED);
 

@@ -1,0 +1,14 @@
+title: 'pallet-broker: unpool provisionally pooled regions on transfer'
+doc:
+- audience: [Runtime Dev, Runtime User]
+  description: |-
+    A provisionally pooled region stays in `Regions` and can be transferred. `do_transfer` only
+    changed the owner, so the region stayed in the pool and the old payee kept earning revenue
+    for a region they no longer own.
+
+    Transferring now removes the region from the pool, the same way partitioning and interlacing
+    do. This applies to `transfer`, `force_transfer` and the nonfungible `transfer`.
+
+crates:
+- name: pallet-broker
+  bump: patch
