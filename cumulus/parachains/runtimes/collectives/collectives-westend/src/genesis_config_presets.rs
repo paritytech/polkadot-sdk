@@ -22,7 +22,9 @@ use frame_support::build_struct_json_patch;
 use parachains_common::{AccountId, AuraId};
 use sp_genesis_builder::PresetId;
 use sp_keyring::Sr25519Keyring;
-use testnet_parachains_constants::westend::xcm_version::SAFE_XCM_VERSION;
+use testnet_parachains_constants::westend::{
+	currency::UNITS as WND, xcm_version::SAFE_XCM_VERSION,
+};
 
 const COLLECTIVES_WESTEND_ED: Balance = ExistentialDeposit::get();
 
@@ -36,7 +38,9 @@ fn collectives_westend_genesis(
 			balances: endowed_accounts
 				.iter()
 				.cloned()
-				.map(|k| (k, COLLECTIVES_WESTEND_ED * 4096))
+				// Transactions pay fees, so the endowment must cover a benchmark's worth of
+				// them, as on the other Westend system chains.
+				.map(|k| (k, WND * 1_000_000))
 				.chain(core::iter::once((
 					AccumulateForward::accumulation_account(),
 					COLLECTIVES_WESTEND_ED

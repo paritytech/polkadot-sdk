@@ -3043,9 +3043,13 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 				let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
 				let origin = RuntimeOrigin::signed(account.clone());
 
+				// Before `add_liquidity` takes the native side of the pool, `create_pool` charges
+				// the pool setup fee and reserves the deposit for the pool's LP token account.
 				assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
 					&account,
-					ExistentialDeposit::get() + (1_000 * UNITS)
+					ExistentialDeposit::get() +
+						PoolSetupFee::get() + AssetAccountDeposit::get() +
+						(1_000 * UNITS)
 				));
 				assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
 					&StakingPot::get(),
