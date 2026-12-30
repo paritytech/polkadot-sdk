@@ -1,0 +1,34 @@
+title: "collator-selection: count the assembled collators for `MinEligibleCollators` and promote candidates in `set_invulnerables`"
+doc:
+  - audience: Runtime Dev
+    description: |
+      `MinEligibleCollators` was checked against the number of invulnerables plus the number of
+      candidates. That is not the set that a session gets: only `DesiredCandidates` candidates
+      are assembled, and an account that is in both lists is assembled once. `leave_intent`,
+      `remove_invulnerable`, `set_desired_candidates` and the removal of lazy candidates could
+      therefore leave the next session with fewer collators than the minimum.
+
+      These calls now count the collators that `assemble_collators` returns (the invulnerables
+      and the best `DesiredCandidates` candidates, each account once), and fail with
+      `TooFewEligibleCollators` when a change takes that number below the minimum. A change that
+      does not reduce the number of collators is still allowed, so a chain that is already below
+      the minimum is not locked out of changes that do not make it worse.
+
+      `set_invulnerables` now enforces the minimum for every list (until now it only checked an
+      empty list, and only against the candidates), after the accounts without registered
+      session keys are skipped. It also:
+      - ignores repeated accounts, which could be used to reach the minimum;
+      - promotes the candidates in the new list: they are removed from the candidate list and
+        their deposit is unreserved, like in `add_invulnerable`, so `Invulnerables` and
+        `CandidateList` are mutually exclusive.
+
+      `assemble_collators` does not return an account twice anymore, and `try_state` checks the
+      collators that are assembled instead of `MaxInvulnerables`.
+
+      The `set_invulnerables` benchmark now promotes all the accounts of the new list, and keeps
+      the minimum met with selected candidates. Until the weights are generated again, the
+      extrinsic weight of `set_invulnerables` adds the weight of one `leave_intent` for each
+      account in the new list, as an upper bound of the promotion.
+crates:
+  - name: pallet-collator-selection
+    bump: patch
