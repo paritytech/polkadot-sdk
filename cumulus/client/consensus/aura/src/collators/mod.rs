@@ -284,11 +284,12 @@ mod tests {
 	use super::*;
 	use crate::collators::BackingGroupConnectionHelper;
 	use codec::Encode;
+	use cumulus_client_collator::service::{CollatorService, ServiceInterface};
 	use cumulus_primitives_aura::Slot;
-	use cumulus_primitives_core::BlockT;
+	use cumulus_primitives_core::{BlockT, RelayParentOffsetApi};
 	use cumulus_relay_chain_interface::PHash;
 	use cumulus_test_client::{
-		runtime::{Block, Hash},
+		runtime::{Block, Hash, VERSION, WASM_BINARY_BLOATY},
 		BuildBlockBuilder, Client, DefaultTestClientBuilderExt, TestClientBuilder,
 		TestClientBuilderExt,
 	};
@@ -297,8 +298,10 @@ mod tests {
 	use polkadot_overseer::{Event, Handle};
 	use polkadot_primitives::HeadData;
 	use sc_consensus::{BlockImport, BlockImportParams, ForkChoiceStrategy};
+	use sp_api::RuntimeApiInfo;
 	use sp_consensus::BlockOrigin;
 	use sp_keystore::{Keystore, KeystorePtr};
+	use sp_version::embed::embed_runtime_version;
 	use std::sync::{Arc, Mutex};
 
 	async fn import_block<I: BlockImport<Block>>(
@@ -392,6 +395,26 @@ mod tests {
 		)
 		.await;
 		assert!(result);
+	}
+
+	#[test]
+	fn relay_parent_offset_api_versions() {
+		let id = <dyn RelayParentOffsetApi<Block>>::ID;
+		for version in [None, Some(1)] {
+			let mut runtime_version = VERSION;
+			let apis = runtime_version.apis.to_mut();
+			apis.retain(|api| api.0 != id);
+			apis.extend(version.map(|version| (id, version)));
+			let wasm = embed_runtime_version(WASM_BINARY_BLOATY.unwrap(), runtime_version).unwrap();
+
+			let mut builder = TestClientBuilder::new();
+			builder.genesis_init_mut().wasm = Some(wasm);
+			let client = Arc::new(builder.build());
+			let genesis_hash = client.chain_info().genesis_hash;
+
+			let service = CollatorService::new(client.clone(), Arc::new(|_, _| ()), client);
+			assert_eq!(service.has_relay_parent_offset_api(genesis_hash), version.is_some());
+		}
 	}
 
 	/// Helper to create a mock overseer handle and message recorder
