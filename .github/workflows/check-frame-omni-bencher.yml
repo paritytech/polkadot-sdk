@@ -97,7 +97,13 @@ jobs:
           RUNTIME_BLOB_NAME=$(echo $PACKAGE_NAME | sed 's/-/_/g').compact.compressed.wasm
           RUNTIME_BLOB_PATH=./target/release/wbuild/$PACKAGE_NAME/$RUNTIME_BLOB_NAME
           BENCH_CMD=${{ matrix.bench_cmd }}
-          forklift cargo build --release --locked -p $PACKAGE_NAME -p frame-omni-bencher --features=${{ matrix.runtime.bench_features }} --quiet
+          FEATURES=${{ matrix.runtime.bench_features }}
+          # Fail on a Coinage alias proof missing from its cache, and show the panic that says how to regenerate it.
+          if [[ "$PACKAGE_NAME" == "kitchensink-runtime" ]]; then
+            FEATURES="$FEATURES,coinage-benchmark-proof-cache-check"
+            export RUST_LOG="$RUST_LOG,runtime=error"
+          fi
+          forklift cargo build --release --locked -p $PACKAGE_NAME -p frame-omni-bencher --features=$FEATURES --quiet
           echo "Running short $BENCH_CMD benchmarking for PACKAGE_NAME=$PACKAGE_NAME and RUNTIME_BLOB_PATH=$RUNTIME_BLOB_PATH"
           ls -lrt $RUNTIME_BLOB_PATH
 

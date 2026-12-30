@@ -15,7 +15,7 @@ doc:
     - SDK `master` compatibility, from #14374: `under_alias` in `indiv-pallet-people` and `dispatch_as_signer` in `indiv-pallet-people-lite` take the nested call as `Box<CachedCall<RuntimeCall>>`. Its encoding and type metadata stay the same. Rust code that builds these calls has to wrap the nested call, for example with `Box::new(call.into())`. The other changes are in mocks and tests.
     - `kitchensink-runtime`, from #14372: adds 24 of the 25 pallets, so CI builds them for WASM and runs their benchmarks. `indiv-pallet-relay-randomness` is left out on purpose because it needs a parachain system. A Westend parachain can add it later. The pallets' transaction extensions stay out of `TxExtension`; their benchmarks call them directly. `pallet_assets` now uses `AssetsHolder`, because Coinage, Airdrop and Score put assets on hold.
     - Coinage proof cache, from #14372: `regen_proof_cache.py` now generates it with kitchensink. Two entries depend on Coinage's pallet index (106) and were regenerated.
-    - CI, from #14376: `tests-individuality.yml` runs the `indiv-*` tests with all features and tests that Coinage panics on a proof missing from the cache in strict mode. `check-frame-omni-bencher.yml` turns strict mode on for kitchensink, so a missing proof fails the benchmark check.
+    - CI, from #14376: `tests-individuality.yml` runs the `indiv-*` tests with the `ec-crypto-hostcalls` crypto backend, which no other job covers, and tests that Coinage panics on a proof missing from the cache in strict mode. `check-frame-omni-bencher.yml` turns strict mode on for kitchensink, so a missing proof fails the benchmark check.
 
     ## Review
 
