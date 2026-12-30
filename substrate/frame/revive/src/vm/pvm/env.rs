@@ -83,10 +83,9 @@ impl<T: Config> ContractBlob<T> {
 		module_config.set_gas_metering(Some(polkavm::GasMeteringKind::Sync));
 		module_config.set_interpreter_compilation_cost(Some(compilation_cost));
 		let CodeBytes::Pvm(code) = self.code else { return Err(Error::<T>::CodeRejected.into()) };
-		let blob = polkavm::ProgramBlob::parse(code).map_err(|err| {
-			log::debug!(target: LOG_TARGET, "failed to parse polkavm blob: {err:?}");
-			Error::<T>::CodeRejected
-		})?;
+		// The limits on the sections and the exports of a blob hold for stored code as well: code
+		// that was stored before they existed is rejected here.
+		let blob = limits::code::parse_pvm_code(code).map_err(|_| Error::<T>::CodeRejected)?;
 		let charges_code_map = engine.backend() == polkavm::BackendKind::Interpreter;
 		let code_map_credit: polkavm::Gas = if charges_code_map {
 			let code_section_bytes: u64 = blob.code().len().saturated_into();

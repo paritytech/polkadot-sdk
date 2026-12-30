@@ -1,0 +1,39 @@
+title: 'pallet-revive: limit PVM blob sections and exports'
+doc:
+- audience:
+  - Runtime Dev
+  - Runtime User
+  description: |-
+    PVM code may have at most 10 sections and declare at most 16 exports (`BLOB_SECTIONS` and `BLOB_EXPORTS` in the pallet's limits). Code over a limit is rejected with `CodeRejected`.
+
+    The pallet only uses the ten kinds of sections the blob format defines and the `deploy` and `call` exports of a contract. Limiting code to that shape keeps loading it simple and predictable.
+
+    ## What changes
+
+    - `parse_pvm_code` in the pallet's limits is now the one place that parses PVM code. It checks the two limits from the section headers and then hands the blob to PolkaVM.
+    - The upload check (`check_pvm_code`) and the places that load stored code use it, so the limits apply on upload and whenever code is run.
+    - `CodeRejection` has two new variants, `TooManySections { limit }` and `TooManyExports { size, limit }`. Both map to the existing `Error::CodeRejected`. The enum is `#[non_exhaustive]`, so existing code keeps compiling.
+    - The two limits can be raised in a later release. They will not be lowered.
+
+    ## Who is affected
+
+    Code built by resolc or by `polkavm-linker` is within the limits, unless a contract exports more than 16 functions. resolc emits two exports and at most six sections. `polkavm-linker` emits at most the ten sections of the format and one export per exported function. A blob is affected only if it carries further sections, for example sections added by other tools, or more than 16 exports.
+
+    For such a blob:
+
+    - An upload fails with `CodeRejected`. This holds for `upload_code`, `instantiate_with_code`, `eth_instantiate_with_code` and their dry runs. `check_pvm_code` reports `CodeRejection::TooManySections` or `CodeRejection::TooManyExports`.
+    - If it is already stored, a transaction that calls or instantiates it fails with `CodeRejected`, and a contract that calls it sees a failed call. The storage and the balance of its contracts are not touched.
+
+    All PVM code stored on Polkadot, Kusama, Westend and Paseo Asset Hub is within the limits. The largest numbers found are nine sections and twelve exports.
+
+    ## What to do
+
+    - Contract authors: nothing for code within the limits. Otherwise remove the exports the pallet does not call and the sections the linker does not emit, and upload the code again.
+    - Runtime developers: before the upgrade, run `pallet_revive::check_pvm_code` over the PVM code your chain stores in `PristineCode`. No migration is needed and no weights change.
+
+    ## Tests
+
+    New tests in `src/tests/pvm_code_limits.rs` cover code at the limits and one above each, on upload and for stored code, with a Solidity caller on both backends. The test contracts are PolkaVM programs assembled in the test, because a toolchain decides which sections and exports a blob has.
+crates:
+- name: pallet-revive
+  bump: minor
