@@ -35,7 +35,7 @@ use std::{
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use subxt::transactions::Signer;
-use verifiable::{ring_vrf_impl::BandersnatchVrfVerifiable as Crypto, GenerateVerifiable};
+use verifiable_legacy::{ring_vrf_impl::BandersnatchVrfVerifiable as Crypto, GenerateVerifiable};
 use zombienet_sdk::{LocalFileSystem, Network, NetworkConfigBuilder};
 
 async fn expect_unstable_event(
