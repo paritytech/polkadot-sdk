@@ -1,52 +1,8 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798572925884,
+  "lastUpdate": 1798626353820,
   "repoUrl": "https://github.com/paritytech/polkadot-sdk",
   "entries": {
     "statement-distribution-regression-bench": [
-      {
-        "commit": {
-          "author": {
-            "email": "85409988+t55844@users.noreply.github.com",
-            "name": "Thiago Soares",
-            "username": "t55844"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": false,
-          "id": "0eb814106aad27a803c426ccca6c71f45a8a0336",
-          "message": "Remove unused dependencies found by cargo-udeps (#12514)\n\nDescription\nRemoves unused dependencies flagged by cargo +nightly udeps: bitvec from\npallet-broker, rlp from snowbridge-beacon-primitives, and\nstatic_assertions from sp-runtime-interface. Each was confirmed unused\nby grepping the crate source for any use of the dependency. Partial fix\nfor #6906.\nNote: serde_json in sp-genesis-builder was initially removed as well,\nbut restored — although udeps flags it as unused, it exists to enable\nthe arbitrary_precision feature required for genesis config\nserialization of u128 values (removing it broke genesis building in CI).\nIntegration\nNo integration steps required. Only [dependencies] entries with no\ncorresponding usage were removed; no code, APIs, or features changed.\nDownstream crates are unaffected.\nReview Notes\nChanges are limited to three Cargo.toml files, one dependency line\nremoved from each. No logic changes. CI compile checks across\nstd/no_std/WASM configurations verify the dependencies were genuinely\nunused.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
-          "timestamp": "2026-07-06T10:10:10Z",
-          "tree_id": "d5b06c2c0f703f1350255faeda4fc035c4347b9e",
-          "url": "https://github.com/paritytech/polkadot-sdk/commit/0eb814106aad27a803c426ccca6c71f45a8a0336"
-        },
-        "date": 1783342989338,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "Received from peers",
-            "value": 106.39999999999996,
-            "unit": "KiB"
-          },
-          {
-            "name": "Sent to peers",
-            "value": 128.14000000000004,
-            "unit": "KiB"
-          },
-          {
-            "name": "test-environment",
-            "value": 0.08691462232599995,
-            "unit": "seconds"
-          },
-          {
-            "name": "statement-distribution",
-            "value": 0.03826661721999999,
-            "unit": "seconds"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -21999,6 +21955,50 @@ window.BENCHMARK_DATA = {
           {
             "name": "test-environment",
             "value": 0.08510466907399994,
+            "unit": "seconds"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olahfemi@gmail.com",
+            "name": "Femi Olah",
+            "username": "olahfemi"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e730adf64685337b75ccd19c49704138e0f80de",
+          "message": "FRAME: remove broken manual pallet task resolution (#14416)\n\n# Description\n\nRemoves the undocumented, untested, and non-compiling attribute-less\nmanual task resolution fallback (`resolve_manual_tasks_impl` and\n`resolve_manual_task_enum`) from `#[frame_support::pallet]`, following\nthe confirmation to drop it in\nhttps://github.com/paritytech/polkadot-sdk/issues/6208#issuecomment-2437052307.\n\nExplicit macro-based tasks (`#[pallet::tasks_experimental]` and\n`#[pallet::task_enum]`) remain unchanged.\n\nCloses #6208\n\n## Integration\n\nNo breaking changes, migrations, or protocol/metadata changes. The\nremoved code path already failed to compile.\n\n## Review Notes\n\n- `substrate/frame/support/procedural/src/pallet/parse/mod.rs`:\n- Removed `Def::resolve_manual_tasks_impl`,\n`Def::resolve_manual_task_enum`, and `Def::resolve_tasks`, inlining the\n`task_enum.is_some() && tasks.is_none()` check in `Def::try_from`\nalongside the `genesis_config`/`genesis_build` check.\n- Kept `PalletAttr::Tasks` and `PalletAttr::RuntimeTask`\n(`#[pallet::task_enum]`) intact so explicit macro-based tasks and\n`task_invalid_gen*.rs` UI tests remain unchanged.\n- `substrate/frame/support/procedural/src/pallet/parse/tasks.rs`:\n- Changed `TasksDef::tasks_attr` from `Option<PalletTasksAttr>` to\n`PalletTasksAttr`, requiring `#[pallet::tasks_experimental]` in\n`TasksDef::parse` and parsing `tasks` unconditionally.\n  - Added `test_parse_tasks_def_missing_tasks_attr`.\n- `substrate/frame/support/procedural/src/pallet/expand/tasks.rs`:\n- Simplified `TaskEnumDef::generate` to use `tasks.tasks_attr.span()`\nand removed the dead `tasks_attr.is_some()` branch.\n- `substrate/frame/support/procedural/src/pallet/parse/tests/tasks.rs`:\n- Replaced the 5 manual-task tests with tests verifying that\nattribute-less `impl Task` and `enum` items are not intercepted into\n`def.tasks` or `def.task_enum`, and that `#[pallet::task_enum]` paired\nonly with an attribute-less `impl Task` returns `Missing\n#[pallet::tasks_experimental] impl`.\n\n---------\n\nCo-authored-by: Branislav Kontur <bkontur@gmail.com>",
+          "timestamp": "2026-12-30T08:45:54Z",
+          "tree_id": "3e6d653ce12e31dbaf409b4f1c0772d0974603af",
+          "url": "https://github.com/paritytech/polkadot-sdk/commit/4e730adf64685337b75ccd19c49704138e0f80de"
+        },
+        "date": 1798626309211,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Sent to peers",
+            "value": 128.12599999999998,
+            "unit": "KiB"
+          },
+          {
+            "name": "Received from peers",
+            "value": 106.39999999999996,
+            "unit": "KiB"
+          },
+          {
+            "name": "test-environment",
+            "value": 0.08639912151999989,
+            "unit": "seconds"
+          },
+          {
+            "name": "statement-distribution",
+            "value": 0.038617852506,
             "unit": "seconds"
           }
         ]
