@@ -201,6 +201,13 @@ impl pallet_nomination_pools::adapter::StakeStrategy for MockAdapter {
 		DelegateStake::total_balance(pool_account)
 	}
 
+	fn pool_strategy(pool_account: Pool<Self::AccountId>) -> StakeStrategyType {
+		if LegacyAdapter::get() {
+			return TransferStake::pool_strategy(pool_account);
+		}
+		DelegateStake::pool_strategy(pool_account)
+	}
+
 	fn member_delegation_balance(member_account: Member<Self::AccountId>) -> Option<Self::Balance> {
 		if LegacyAdapter::get() {
 			return TransferStake::member_delegation_balance(member_account);
