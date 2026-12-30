@@ -66,6 +66,10 @@ where
 	) -> Result<Vec<Block::Hash>, GrandpaError> {
 		environment::ancestry(self.client, base, block)
 	}
+
+	fn block_number(&self, hash: Block::Hash) -> Option<NumberFor<Block>> {
+		environment::block_number(self.client, hash)
+	}
 }
 
 fn grandpa_observer<BE, Block: BlockT, Client, S, F>(

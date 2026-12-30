@@ -2115,6 +2115,143 @@ async fn justification_with_equivocation() {
 }
 
 #[tokio::test]
+async fn justification_with_equivocation_on_fork() {
+	use sp_application_crypto::Pair;
+
+	// we have 100 authorities
+	let pairs = (0..100).map(|n| AuthorityPair::from_seed(&[n; 32])).collect::<Vec<_>>();
+	let voters = pairs.iter().map(AuthorityPair::public).map(|id| (id, 1)).collect::<Vec<_>>();
+	let api = TestApi::new(voters.clone());
+	let mut net = GrandpaTestNet::new(api.clone(), 1, 0);
+
+	// a chain with 3 blocks and a sibling of block #2
+	net.peer(0).push_blocks(3, false);
+	let sibling = net.peer(0).generate_blocks_at(
+		BlockId::Number(1),
+		1,
+		BlockOrigin::File,
+		|mut builder| {
+			builder.push_deposit_log_digest_item(DigestItem::Other(vec![1])).unwrap();
+			builder.build().unwrap().block
+		},
+		false,
+		false,
+		false,
+		ForkChoiceStrategy::LongestChain,
+	)[0];
+
+	let client = net.peer(0).client().as_client().clone();
+	let hashof2 = client.expect_block_hash_from_id(&BlockId::Number(2)).unwrap();
+	let hashof3 = client.expect_block_hash_from_id(&BlockId::Number(3)).unwrap();
+
+	let set_id = 0;
+	let round = 1;
+
+	let make_precommit = |target_hash, target_number, pair: &AuthorityPair| {
+		let precommit = finality_grandpa::Precommit { target_hash, target_number };
+
+		let msg = finality_grandpa::Message::Precommit(precommit.clone());
+		let encoded = sp_consensus_grandpa::localized_payload(round, set_id, &msg);
+
+		finality_grandpa::SignedPrecommit {
+			precommit,
+			signature: pair.sign(&encoded[..]),
+			id: pair.public(),
+		}
+	};
+
+	// 66/100 votes for block #3 don't reach the threshold. the 67th validator equivocates
+	// with a vote for block #2 and a vote for its sibling, which is not on the chain of
+	// block #3. it is accounted as "voting for all blocks".
+	let mut precommits = pairs
+		.iter()
+		.take(66)
+		.map(|pair| make_precommit(hashof3, 3, pair))
+		.collect::<Vec<_>>();
+	precommits.push(make_precommit(sibling, 2, &pairs[66]));
+	precommits.push(make_precommit(hashof2, 2, &pairs[66]));
+
+	let commit = finality_grandpa::Commit {
+		target_hash: hashof3,
+		target_number: 3,
+		precommits: precommits.clone(),
+	};
+	let justification = GrandpaJustification::from_commit(&client, round, commit).unwrap();
+
+	assert!(justification.verify(set_id, &voters).is_ok());
+
+	// a single vote for the sibling doesn't count for block #3, but it also doesn't make
+	// the justification invalid.
+	precommits.push(make_precommit(sibling, 2, &pairs[67]));
+
+	let commit = finality_grandpa::Commit { target_hash: hashof3, target_number: 3, precommits };
+	let justification = GrandpaJustification::from_commit(&client, round, commit).unwrap();
+
+	assert!(justification.verify(set_id, &voters).is_ok());
+}
+
+#[tokio::test]
+async fn justification_with_precommits_on_forks_above_target() {
+	use sp_application_crypto::Pair;
+
+	// we have 100 authorities
+	let pairs = (0..100).map(|n| AuthorityPair::from_seed(&[n; 32])).collect::<Vec<_>>();
+	let voters = pairs.iter().map(AuthorityPair::public).map(|id| (id, 1)).collect::<Vec<_>>();
+	let api = TestApi::new(voters.clone());
+	let mut net = GrandpaTestNet::new(api.clone(), 1, 0);
+
+	// a chain with 3 blocks and a sibling of block #2
+	net.peer(0).push_blocks(3, false);
+	let sibling = net.peer(0).generate_blocks_at(
+		BlockId::Number(1),
+		1,
+		BlockOrigin::File,
+		|mut builder| {
+			builder.push_deposit_log_digest_item(DigestItem::Other(vec![1])).unwrap();
+			builder.build().unwrap().block
+		},
+		false,
+		false,
+		false,
+		ForkChoiceStrategy::LongestChain,
+	)[0];
+
+	let client = net.peer(0).client().as_client().clone();
+	let hashof1 = client.expect_block_hash_from_id(&BlockId::Number(1)).unwrap();
+	let hashof3 = client.expect_block_hash_from_id(&BlockId::Number(3)).unwrap();
+
+	let set_id = 0;
+	let round = 1;
+
+	let make_precommit = |target_hash, target_number, pair: &AuthorityPair| {
+		let precommit = finality_grandpa::Precommit { target_hash, target_number };
+
+		let msg = finality_grandpa::Message::Precommit(precommit.clone());
+		let encoded = sp_consensus_grandpa::localized_payload(round, set_id, &msg);
+
+		finality_grandpa::SignedPrecommit {
+			precommit,
+			signature: pair.sign(&encoded[..]),
+			id: pair.public(),
+		}
+	};
+
+	// 40/100 votes for block #3 and 27/100 votes for the sibling of block #2, only
+	// their common ancestor block #1 has 67/100 votes and reaches the threshold.
+	let precommits = pairs
+		.iter()
+		.take(40)
+		.map(|pair| make_precommit(hashof3, 3, pair))
+		.chain(pairs.iter().skip(40).take(27).map(|pair| make_precommit(sibling, 2, pair)))
+		.collect();
+
+	let commit = finality_grandpa::Commit { target_hash: hashof1, target_number: 1, precommits };
+	let justification = GrandpaJustification::from_commit(&client, round, commit).unwrap();
+
+	assert!(justification.verify(set_id, &voters).is_ok());
+}
+
+#[tokio::test]
 async fn imports_justification_for_regular_blocks_on_import() {
 	// NOTE: this is a regression test since initially we would only import
 	// justifications for authority change blocks, and would discard any
@@ -2700,4 +2837,189 @@ async fn concurrent_finalization_of_change_block_doesnt_panic() {
 	// the authority set change was enacted exactly once and the block is finalized.
 	assert_eq!(link.shared_authority_set().set_id(), 1);
 	assert_eq!(full_client.info().finalized_number, number);
+}
+
+/// Outcome of [`run_byzantine_precommit_equivocation`].
+struct EquivocationOutcome {
+	/// All honest voter futures terminated (in a node they run as essential tasks).
+	honest_voters_terminated: bool,
+	/// Finalized number of each honest peer at the end of the run.
+	finalized: Vec<BlockNumber>,
+}
+
+/// Three honest authorities (Alice, Charlie, Dave) and one Byzantine authority (Bob). Every peer
+/// imports a 20 block chain plus a sibling of block #1. Once the honest voters are in round 1, Bob
+/// precommits twice in round 1: for the best block #20 and for `second_target`.
+async fn run_byzantine_precommit_equivocation(
+	second_target: impl FnOnce(&mut GrandpaPeer, Hash) -> (Hash, BlockNumber),
+) -> EquivocationOutcome {
+	let honest = [Ed25519Keyring::Alice, Ed25519Keyring::Charlie, Ed25519Keyring::Dave];
+	let byzantine = Ed25519Keyring::Bob;
+	let byzantine_peer = honest.len();
+	let voters = make_ids(&[honest[0], honest[1], honest[2], byzantine]);
+
+	let mut net = GrandpaTestNet::new(TestApi::new(voters.clone()), 4, 0);
+
+	let bob_keystore = create_keystore(byzantine);
+	let bob_network = {
+		let config = Config {
+			gossip_duration: TEST_GOSSIP_DURATION,
+			justification_generation_period: 32,
+			keystore: Some(bob_keystore.clone()),
+			name: Some(format!("peer#{}", byzantine_peer)),
+			local_role: Role::Authority,
+			observer_enabled: true,
+			telemetry: None,
+			protocol_name: grandpa_protocol_name::NAME.into(),
+		};
+
+		let set_state = {
+			let bob_client = net.peer(byzantine_peer).client().clone();
+			let (_, _, link) = net.make_block_import(bob_client);
+			let LinkHalf { persistent_data, .. } = link.lock().take().unwrap();
+			persistent_data.set_state
+		};
+
+		communication::NetworkBridge::new(
+			net.peers[byzantine_peer].network_service().clone(),
+			net.peers[byzantine_peer].sync_service().clone(),
+			net.peers[byzantine_peer]
+				.take_notification_service(&grandpa_protocol_name::NAME.into())
+				.unwrap(),
+			config,
+			set_state,
+			None,
+			None,
+		)
+	};
+
+	let honest_voters = initialize_grandpa(&mut net, &honest);
+
+	let main_chain = net.peer(0).push_blocks(20, false);
+	// a sibling of block #1, imported by every peer but not part of the best chain
+	let siblings = (0..net.peers().len())
+		.map(|i| {
+			net.peer(i).generate_blocks_at(
+				BlockId::Number(0),
+				1,
+				BlockOrigin::NetworkBroadcast,
+				|mut builder| {
+					builder.push_deposit_log_digest_item(DigestItem::Other(vec![1])).unwrap();
+					builder.build().unwrap().block
+				},
+				false,
+				false,
+				false,
+				ForkChoiceStrategy::LongestChain,
+			)[0]
+		})
+		.collect::<HashSet<_>>();
+	assert_eq!(siblings.len(), 1);
+	let sibling = siblings.into_iter().next().unwrap();
+	assert_ne!(sibling, main_chain[0]);
+
+	net.run_until_sync().await;
+	for i in 0..net.peers().len() {
+		assert_eq!(net.peer(i).client().info().best_number, 20, "Peer #{} failed to sync", i);
+	}
+
+	let second_target = second_target(net.peer(0), sibling);
+	let best = (*main_chain.last().unwrap(), 20);
+
+	let (bob_round_rx, mut bob_round_tx) = bob_network.round_communication(
+		Some((byzantine.public().into(), bob_keystore).into()),
+		communication::Round(1),
+		communication::SetId(0),
+		Arc::new(VoterSet::new(voters).unwrap()),
+		HasVoted::No,
+	);
+	let mut bob_round_rx = Box::pin(bob_round_rx);
+
+	let honest_finalized = future::join_all((0..honest.len()).map(|i| {
+		net.peer(i)
+			.client()
+			.finality_notification_stream()
+			.take_while(|n| future::ready(*n.header.number() < 20))
+			.for_each(|_| future::ready(()))
+	}));
+
+	let net = Arc::new(Mutex::new(net));
+	tokio::spawn(bob_network);
+	let honest_voters = tokio::spawn(honest_voters);
+
+	// wait until the honest voters are in round 1
+	let first_vote = run_until_complete_with_output(bob_round_rx.next(), &net).await;
+	assert_matches!(first_vote, Some(_));
+	// the outgoing sink also feeds Bob's own incoming stream, keep it drained
+	tokio::spawn(bob_round_rx.for_each(|_| future::ready(())));
+
+	for (hash, number) in [best, second_target] {
+		let precommit = finality_grandpa::Precommit { target_hash: hash, target_number: number };
+		bob_round_tx
+			.send(finality_grandpa::Message::Precommit(precommit))
+			.await
+			.unwrap();
+	}
+
+	let honest_voters_terminated = matches!(
+		run_until_complete_with_output(
+			future::select(
+				honest_voters,
+				future::select(Box::pin(honest_finalized), Delay::new(Duration::from_secs(60))),
+			),
+			&net,
+		)
+		.await,
+		future::Either::Left(_)
+	);
+
+	let net = net.lock();
+	EquivocationOutcome {
+		honest_voters_terminated,
+		finalized: (0..honest.len())
+			.map(|i| net.peers()[i].client().info().finalized_number)
+			.collect(),
+	}
+}
+
+async fn run_until_complete_with_output<F: Future + Unpin>(
+	future: F,
+	net: &Arc<Mutex<GrandpaTestNet>>,
+) -> F::Output {
+	let drive_to_completion = futures::future::poll_fn(|cx| {
+		net.lock().poll(cx);
+		Poll::<()>::Pending
+	});
+	match future::select(future, drive_to_completion).await {
+		future::Either::Left((output, _)) => output,
+		future::Either::Right(_) => unreachable!("`drive_to_completion` never completes; qed"),
+	}
+}
+
+#[tokio::test]
+async fn byzantine_precommit_equivocation_on_fork_is_handled() {
+	sp_tracing::try_init_simple();
+
+	// second precommit targets the sibling of block #1, which is not on the best chain. The
+	// commit includes both precommits of the equivocating voter,
+	// `GrandpaJustification::from_commit` must not fail on the one that is not on the chain of the
+	// commit target, otherwise the honest voters terminate.
+	let outcome = run_byzantine_precommit_equivocation(|_, sibling| (sibling, 1)).await;
+
+	assert!(!outcome.honest_voters_terminated);
+	assert_eq!(outcome.finalized, vec![20, 20, 20]);
+}
+
+#[tokio::test]
+async fn byzantine_precommit_equivocation_on_same_chain_is_handled() {
+	sp_tracing::try_init_simple();
+
+	// control: second precommit targets block #1 of the best chain
+	let outcome = run_byzantine_precommit_equivocation(|peer, _| {
+		(peer.client().as_client().hash(1).unwrap().unwrap(), 1)
+	})
+	.await;
+
+	assert!(!outcome.honest_voters_terminated);
+	assert_eq!(outcome.finalized, vec![20, 20, 20]);
 }

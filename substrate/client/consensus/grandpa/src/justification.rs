@@ -26,7 +26,7 @@ use codec::{Decode, DecodeAll, Encode};
 use finality_grandpa::{voter_set::VoterSet, Error as GrandpaError};
 use sp_blockchain::{Error as ClientError, HeaderBackend};
 use sp_consensus_grandpa::AuthorityId;
-use sp_runtime::traits::{Block as BlockT, Header as HeaderT, NumberFor};
+use sp_runtime::traits::{Block as BlockT, Header as HeaderT, NumberFor, One, Saturating};
 
 use crate::{AuthorityList, Commit, Error};
 
@@ -75,49 +75,73 @@ impl<Block: BlockT> GrandpaJustification<Block> {
 		let mut votes_ancestries_hashes = HashSet::new();
 		let mut votes_ancestries = Vec::new();
 
-		let error = || {
-			let msg = "invalid precommits for target commit".to_string();
-			Err(Error::Client(ClientError::BadJustification(msg)))
-		};
+		if commit.precommits.is_empty() {
+			return Err(Error::Client(ClientError::BadJustification(
+				"commit contains no precommits".to_string(),
+			)));
+		}
 
-		// we pick the precommit for the lowest block as the base that
-		// should serve as the root block for populating ancestry (i.e.
-		// collect all headers from all precommit blocks to the base)
-		let (base_hash, base_number) = match commit
+		// the base that serves as the root block for populating ancestry (i.e.
+		// collect all headers from the precommit blocks to the base) is the
+		// lowest voted block on the chain of the commit target, or the commit
+		// target itself if there is none.
+		let voted_below_target = commit
 			.precommits
 			.iter()
-			.map(|signed| &signed.precommit)
-			.min_by_key(|precommit| precommit.target_number)
-			.map(|precommit| (precommit.target_hash, precommit.target_number))
-		{
-			None => return error(),
-			Some(base) => base,
-		};
+			.filter_map(|signed| {
+				(signed.precommit.target_number < commit.target_number)
+					.then(|| (signed.precommit.target_hash, signed.precommit.target_number))
+			})
+			.collect::<HashMap<_, _>>();
 
-		for signed in commit.precommits.iter() {
-			let mut current_hash = signed.precommit.target_hash;
+		let (mut base_hash, mut base_number) = (commit.target_hash, commit.target_number);
+		if let Some(lowest_number) = voted_below_target.values().copied().min() {
+			let mut current_hash = commit.target_hash;
 			loop {
-				if current_hash == base_hash {
+				let current_header = client.header(current_hash)?.ok_or_else(|| {
+					Error::Client(ClientError::BadJustification(format!(
+						"header {current_hash:?} not found when walking ancestry to base",
+					)))
+				})?;
+
+				if *current_header.number() <= lowest_number {
 					break;
 				}
 
+				current_hash = *current_header.parent_hash();
+				if voted_below_target.contains_key(&current_hash) {
+					base_hash = current_hash;
+					base_number = current_header.number().saturating_sub(One::one());
+				}
+			}
+		}
+
+		for signed in commit.precommits.iter() {
+			let mut route = Vec::new();
+			let mut current_hash = signed.precommit.target_hash;
+			let reaches_base = loop {
+				if current_hash == base_hash {
+					break true;
+				}
+
 				match client.header(current_hash)? {
-					Some(current_header) => {
-						// NOTE: this should never happen as we pick the lowest block
-						// as base and only traverse backwards from the other blocks
-						// in the commit. but better be safe to avoid an unbound loop.
-						if *current_header.number() <= base_number {
-							return error();
-						}
-
+					Some(current_header) if *current_header.number() > base_number => {
 						let parent_hash = *current_header.parent_hash();
-						if votes_ancestries_hashes.insert(current_hash) {
-							votes_ancestries.push(current_header);
-						}
-
+						route.push((current_hash, current_header));
 						current_hash = parent_hash;
 					},
-					_ => return error(),
+					// not a descendant of the base. such a precommit doesn't count for
+					// any block, or is from an equivocating voter that counts for all
+					// blocks. either way it doesn't need any ancestry.
+					_ => break false,
+				}
+			};
+
+			if reaches_base {
+				for (hash, header) in route {
+					if votes_ancestries_hashes.insert(hash) {
+						votes_ancestries.push(header);
+					}
 				}
 			}
 		}
@@ -367,6 +391,10 @@ where
 		route.pop(); // remove the base
 
 		Ok(route)
+	}
+
+	fn block_number(&self, hash: Block::Hash) -> Option<NumberFor<Block>> {
+		self.ancestry.get(&hash).map(|header| *header.number())
 	}
 }
 

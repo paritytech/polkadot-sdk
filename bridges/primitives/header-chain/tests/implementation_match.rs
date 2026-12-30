@@ -38,11 +38,17 @@ type TestHash = <TestHeader as HeaderT>::Hash;
 type TestNumber = <TestHeader as HeaderT>::Number;
 
 /// Implementation of `finality_grandpa::Chain` that is used in tests.
-struct AncestryChain(bp_header_chain::justification::AncestryChain<TestHeader>);
+struct AncestryChain(
+	bp_header_chain::justification::AncestryChain<TestHeader>,
+	(TestHash, TestNumber),
+);
 
 impl AncestryChain {
 	fn new(justification: &GrandpaJustification<TestHeader>) -> Self {
-		Self(bp_header_chain::justification::AncestryChain::new(justification).0)
+		Self(
+			bp_header_chain::justification::AncestryChain::new(justification).0,
+			(justification.commit.target_hash, justification.commit.target_number),
+		)
 	}
 }
 
@@ -69,6 +75,11 @@ impl finality_grandpa::Chain<TestHash, TestNumber> for AncestryChain {
 		route.pop(); // remove the base
 
 		Ok(route)
+	}
+
+	fn block_number(&self, hash: TestHash) -> Option<TestNumber> {
+		// like `verify_justification`, the commit target is the known header.
+		(hash == self.1 .0).then_some(self.1 .1)
 	}
 }
 
