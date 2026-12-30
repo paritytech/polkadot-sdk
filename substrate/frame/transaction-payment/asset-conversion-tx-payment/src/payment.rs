@@ -232,6 +232,11 @@ where
 		if asset_id == A::get() {
 			let (refund, adjusted_paid) = fee_paid.split(refund_amount);
 
+			// `Err` here is no longer reachable: the early return above already filters out a
+			// zero total balance, so `who` has some non-zero balance by this point, which
+			// means it has a provider reference (see `pallet_balances::Pallet::has_provider`),
+			// which means `F::resolve`'s underlying deposit can't fail with `BelowMinimum`.
+			// Kept as a defensive fallback rather than removed.
 			let (fee_asset_amount, adjusted_paid) = match F::resolve(who, refund) {
 				Ok(_) => (adjusted_paid.peek(), adjusted_paid),
 				Err(refund) => {
