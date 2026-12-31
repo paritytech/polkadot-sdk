@@ -919,10 +919,15 @@ mod benchmarks {
 		Ok(())
 	}
 
+	/// Measures the cost of deleting one key of a contract's trie during
+	/// [`ContractInfo::process_deletion_queue_batch`].
+	///
+	/// The trie holds `k` values of the maximum size under variable sized keys of the maximum
+	/// length.
 	#[benchmark(skip_meta, pov_mode = Measured)]
 	fn deletion_queue_per_trie_key(k: Linear<0, 1024>) -> Result<(), BenchmarkError> {
 		let instance =
-			Contract::<T>::with_storage(VmBinaryModule::dummy(), k, limits::STORAGE_BYTES)?;
+			Contract::<T>::with_max_key_storage(VmBinaryModule::dummy(), k, limits::STORAGE_BYTES)?;
 		queue_terminated_for_deletion(&instance)?;
 
 		#[block]
