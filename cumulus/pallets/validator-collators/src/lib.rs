@@ -91,16 +91,13 @@
 //! keys leaves [`DrawnCollators`] at the next rotation, and the blocks it authors in the session
 //! until its removal is enacted are not counted.
 //!
-//! At report time, the pallet removes the counts of the authors outside the stored set, which are
-//! drawn validators that are not in the latest set, and hands the counts of the others to
+//! At report time, the pallet hands the counts of every author, all of them drawn validators, to
 //! [`Config::BlockReporter`] in one call. The reporter delivers them to the chain that runs
 //! `pallet-staking-async` + `points-convertor`, where they become era points. A report has at most
-//! one entry per validator of the stored set, and the pallet's `integrity_test` checks that
+//! [`Config::MaxEntriesPerReport`] entries, and the pallet's `integrity_test` checks that
 //! [`Config::MaxValidators`] entries fit the reporter's
-//! [`ReportAuthoredBlocks::max_message_size`], so a full report is never too large to send and is
-//! not split. If the reporter rejects it, the counts of ONLY the _currently stored validators_ are
-//! kept for the next report, so [`AuthoredBlocks`] never holds more than the stored set plus the
-//! drawn authors since the last report. Without a stored set every count is dropped.
+//! [`ReportAuthoredBlocks::max_message_size`]. If the reporter rejects it, the counts are kept for
+//! the next report.
 //!
 //! A report runs in every block whose number is a multiple of [`ReportPeriod`], and once per
 //! stored set shortly before the expected end of its era. The pallet records the arrival time of
@@ -457,13 +454,11 @@ pub mod pallet {
 		CollatorsDrawn { era: EraIndex, external_len: u32, drawn_len: u32, new_external: bool },
 		/// The number of blocks between two reports was changed.
 		ReportPeriodSet { period: BlockNumberFor<T> },
-		/// The block counts of `authors` drawn authors were removed. The `reported` of them in the
-		/// stored set were handed to the reporter, and the others, which are not in the stored
-		/// set, were dropped.
+		/// The block counts of `authors` drawn authors were removed. The `reported` of them were
+		/// handed to the reporter.
 		BlocksReported { authors: u32, reported: u32 },
-		/// The reporter rejected the block counts. The counts of the `kept` authors in the stored
-		/// set are kept for the next report, and those of the `dropped` authors that are not in
-		/// the stored set were removed.
+		/// The reporter rejected the block counts. The counts of the `kept` authors are kept for
+		/// the next report. `dropped` is always zero, as every count is reported.
 		BlocksReportFailed { kept: u32, dropped: u32 },
 		/// The expected time from the arrival of a set to the end of its era was changed.
 		ExpectedEraDurationSet { duration: u64 },
@@ -781,14 +776,12 @@ pub mod pallet {
 			T::WeightInfo::report_blocks(validators, authors.saturating_sub(validators))
 		}
 
-		/// Hand the counted blocks of the stored validators to [`Config::BlockReporter`].
+		/// Hand the counted blocks of the drawn validators to [`Config::BlockReporter`].
 		///
-		/// Hands the counts of every author in [`ExternalValidatorSet`] to the reporter in one
-		/// call, and removes the counts of the other authors. Only drawn validators are counted,
-		/// so the other authors are validators of an earlier draw that are not in the latest set.
+		/// Hands the counts of every author in [`AuthoredBlocks`] to the reporter in one call.
+		/// Only drawn validators are counted, see `note_author`, so no count is filtered out.
 		/// The counts handed over are removed only if the reporter accepts them, and
-		/// the reporter's storage changes are rolled back if it rejects them. Without a stored
-		/// set every count is removed.
+		/// the reporter's storage changes are rolled back if it rejects them.
 		///
 		/// `authors` is the number of entries in [`AuthoredBlocks`], which the caller reads to
 		/// weigh the report with [`Self::report_weight`] before making it. A rejected report
@@ -798,41 +791,28 @@ pub mod pallet {
 				return;
 			}
 
-			let validators =
-				ExternalValidatorSet::<T>::get().map(|set| set.validators).unwrap_or_default();
-
-			// read all authored-blocks, and partition them in those that we send and those we may
-			// drop.
-			let (to_send, others): (Vec<_>, Vec<_>) = AuthoredBlocks::<T>::iter()
+			// Only drawn validators are counted, see `note_author`, so every count is reported.
+			let to_send: Vec<_> = AuthoredBlocks::<T>::iter()
 				.take(T::MaxEntriesPerReport::get() as usize)
-				.partition(|(who, _)| validators.contains(who));
-			let (kept, dropped) = (to_send.len() as u32, others.len() as u32);
+				.collect();
+			let kept = to_send.len() as u32;
 
-			// We definitely want to delete these ones.
-			others.iter().for_each(|(who, _)| AuthoredBlocks::<T>::remove(who));
-
-			// No message is sent for a report with no entries.
-			let result = with_storage_layer(|| match to_send.is_empty() {
-				true => Ok(()),
-				false => T::BlockReporter::report(&to_send)
-					.map_err(|()| DispatchError::Other("the reporter rejected the counts")),
+			let result = with_storage_layer(|| {
+				T::BlockReporter::report(&to_send)
+					.map_err(|()| DispatchError::Other("the reporter rejected the counts"))
 			});
 
 			let event = match result {
 				Ok(()) => {
-					// we managed to send, delete the sent ones as well.
 					to_send.iter().for_each(|(who, _)| AuthoredBlocks::<T>::remove(who));
 					Event::BlocksReported { authors, reported: kept }
 				},
 				Err(_) => {
-					// we failed to send, we keep the ones that were authors now, having already
-					// dropped the rest.
 					log::warn!(
 						target: crate::LOG_TARGET,
-						"the reporter rejected the counts of {kept} authors, keeping them and \
-						dropping those of {dropped} authors outside the stored set"
+						"the reporter rejected the counts of {kept} authors, keeping them"
 					);
-					Event::BlocksReportFailed { kept, dropped }
+					Event::BlocksReportFailed { kept, dropped: 0 }
 				},
 			};
 			Self::deposit_event(event);

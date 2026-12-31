@@ -1,0 +1,11 @@
+title: 'pallet-validator-collators: drop redundant set filter in `report_blocks`'
+doc:
+- audience: Runtime Dev
+  description: |-
+    `note_author` only counts blocks of authors in `DrawnCollators`, so `report_blocks` no longer
+    filters `AuthoredBlocks` against `ExternalValidatorSet` and reports every count. Validators
+    drawn under an earlier set that are not in the latest one now have their blocks reported
+    instead of dropped, and a rejected report keeps every count for the next report.
+crates:
+- name: pallet-validator-collators
+  bump: patch

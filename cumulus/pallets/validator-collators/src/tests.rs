@@ -1583,7 +1583,7 @@ fn report_of_the_whole_set_is_one_call() {
 }
 
 #[test]
-fn failed_report_keeps_the_counts_of_the_stored_set_only() {
+fn failed_report_keeps_every_count() {
 	build_and_execute(|| {
 		// GIVEN counts of the drawn 10, 11, 12 and 13
 		// AND a reporter that records its first call and rejects it
@@ -1602,11 +1602,10 @@ fn failed_report_keeps_the_counts_of_the_stored_set_only() {
 		initialize_to_block(5);
 
 		// THEN the rejected report is rolled back
-		// AND the counts of the validators in the set are kept
-		// AND the count of 13 is dropped
+		// AND every count is kept, 13 included, as it was drawn when it authored its blocks
 		assert_eq!(ReportCalls::get(), 1);
 		assert!(reported().is_empty());
-		assert_eq!(counts(), vec![(10, 1), (11, 2), (12, 3)]);
+		assert_eq!(counts(), vec![(10, 1), (11, 2), (12, 3), (13, 1)]);
 		assert_eq!(
 			events_since_last_call(),
 			vec![
@@ -1617,7 +1616,7 @@ fn failed_report_keeps_the_counts_of_the_stored_set_only() {
 					drawn_len: 3,
 					new_external: false
 				},
-				Event::BlocksReportFailed { kept: 3, dropped: 1 },
+				Event::BlocksReportFailed { kept: 4, dropped: 0 },
 			]
 		);
 	});
@@ -1647,7 +1646,7 @@ fn report_handles_at_most_max_entries_per_report_entries() {
 }
 
 #[test]
-fn counts_of_a_validator_that_left_the_set_are_dropped_at_the_next_report() {
+fn counts_of_a_validator_that_left_the_set_are_reported_at_the_next_report() {
 	build_and_execute(|| {
 		// GIVEN the set of era 1 with 10 and 11, both drawn
 		// AND both authored blocks since the last report
@@ -1660,16 +1659,15 @@ fn counts_of_a_validator_that_left_the_set_are_dropped_at_the_next_report() {
 		assert_ok!(receive(2, vec![11, 12]));
 		initialize_to_block(5);
 
-		// THEN the report filters against the set of era 2: 11 is reported with the blocks it
-		// authored under era 1, and the blocks of 10 are dropped
-		assert_eq!(reported_entries(), vec![(11, 3)]);
+		// THEN both are reported with the blocks they authored while drawn under era 1
+		assert_eq!(reported_entries(), vec![(10, 2), (11, 3)]);
 		assert_eq!(counts(), vec![]);
-		System::assert_has_event(Event::BlocksReported { authors: 2, reported: 1 }.into());
+		System::assert_has_event(Event::BlocksReported { authors: 2, reported: 2 }.into());
 	});
 }
 
 #[test]
-fn report_with_an_undecodable_stored_set_drops_every_count() {
+fn report_without_a_decodable_stored_set_reports_every_count() {
 	// The stored set breaks the invariants, so the test does not check them at its end.
 	new_test_ext().execute_with(|| {
 		// GIVEN the drawn 10 authored blocks and the stored set no longer decodes
@@ -1685,12 +1683,12 @@ fn report_with_an_undecodable_stored_set_drops_every_count() {
 		// WHEN the counts are reported
 		ValidatorCollators::report_blocks(AuthoredBlocks::<Test>::count());
 
-		// THEN nothing reaches the reporter and every count is dropped, as without a stored set
-		assert!(reported().is_empty());
+		// THEN the count is reported, as the stored set is not read
+		assert_eq!(reported_entries(), vec![(10, 2)]);
 		assert_eq!(counts(), vec![]);
 		assert_eq!(
 			events_since_last_call(),
-			vec![Event::BlocksReported { authors: 1, reported: 0 }]
+			vec![Event::BlocksReported { authors: 1, reported: 1 }]
 		);
 
 		// GIVEN 10 authored blocks again and no set is stored
@@ -1700,12 +1698,12 @@ fn report_with_an_undecodable_stored_set_drops_every_count() {
 		// WHEN the counts are reported
 		ValidatorCollators::report_blocks(AuthoredBlocks::<Test>::count());
 
-		// THEN nothing reaches the reporter and every count is dropped
-		assert!(reported().is_empty());
+		// THEN the count is reported again
+		assert_eq!(reported_entries(), vec![(10, 2), (10, 2)]);
 		assert_eq!(counts(), vec![]);
 		assert_eq!(
 			events_since_last_call(),
-			vec![Event::BlocksReported { authors: 1, reported: 0 }]
+			vec![Event::BlocksReported { authors: 1, reported: 1 }]
 		);
 	});
 }
