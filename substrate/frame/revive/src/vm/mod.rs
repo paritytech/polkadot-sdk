@@ -219,7 +219,8 @@ impl<T: Config> Token<T> for CodeLoadToken {
 /// callee that is given little gas starts as before.
 ///
 /// The benchmarks behind the charge measure memory that has left the caches, which is what the
-/// frames of a deep call stack of large contracts get.
+/// frames of a deep call stack of large contracts get. A zeroed page is charged
+/// [`Self::ZEROING_FACTOR`] times its benchmark.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 struct PvmMemoryToken {
@@ -232,6 +233,21 @@ struct PvmMemoryToken {
 }
 
 impl PvmMemoryToken {
+	/// How many times the benchmarked time of a zeroed page is charged.
+	///
+	/// The interpreter zeroes with the `memset` of the runtime, a loop that stores one word at
+	/// a time. The executor compiles the runtime to native code. It aligns functions and not
+	/// loops, so the loop lies within one 64 byte line of that code or across two, depending on
+	/// the size of the code in front of the function. Across two lines it takes two cycles per
+	/// word instead of one on the processors this was measured on (AMD Zen+ and Zen 2). Any
+	/// change to a runtime can move the function. The runtime the benchmarks ran on and the
+	/// runtime a chain executes can therefore differ in this, and a benchmark cannot choose
+	/// which of the two it measures.
+	///
+	/// Pages with initial contents are copied, not zeroed. Their benchmark has the contents at
+	/// an odd offset in the code, and that copy takes the same time wherever its loop lies.
+	const ZEROING_FACTOR: u64 = 2;
+
 	/// The charge for a program that declares `rw_data_size` bytes of read-write data, of which
 	/// it gives the first `rw_data_init_len` bytes initial contents, and `stack_size` bytes of
 	/// stack.
@@ -250,6 +266,7 @@ impl<T: Config> Token<T> for PvmMemoryToken {
 	fn weight(&self) -> Weight {
 		slope(T::WeightInfo::pvm_memory_rw_data_per_page, self.rw_data_pages)
 			.saturating_add(slope(T::WeightInfo::pvm_memory_stack_per_page, self.stack_pages))
+			.saturating_mul(Self::ZEROING_FACTOR)
 			.saturating_add(slope(
 				T::WeightInfo::pvm_memory_rw_data_init_per_page,
 				self.rw_data_init_pages,
@@ -850,15 +867,16 @@ mod tests {
 				.iter()
 				.all(|weight| weight.ref_time() > 0 && weight.proof_size() == 0)
 		);
-		assert_eq!(pvm_memory_weight(page, 0, 0), rw_data_page);
-		assert_eq!(pvm_memory_weight(0, 0, page), stack_page);
+		// A zeroed page is charged twice its benchmark, a copied page once.
+		assert_eq!(pvm_memory_weight(page, 0, 0), rw_data_page.saturating_mul(2));
+		assert_eq!(pvm_memory_weight(0, 0, page), stack_page.saturating_mul(2));
 		assert_eq!(pvm_memory_weight(page, page, 0), rw_data_init_page);
 		assert_eq!(
 			pvm_memory_weight(33 * page, page + 1, 3 * page),
 			rw_data_page
-				.saturating_mul(31)
+				.saturating_mul(2 * 31)
 				.saturating_add(rw_data_init_page.saturating_mul(2))
-				.saturating_add(stack_page.saturating_mul(3)),
+				.saturating_add(stack_page.saturating_mul(2 * 3)),
 		);
 	}
 
