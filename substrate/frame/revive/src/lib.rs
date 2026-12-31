@@ -328,7 +328,18 @@ pub mod pallet {
 		/// The amount of memory in bytes that parachain nodes a lot to the runtime.
 		///
 		/// This is used in [`Pallet::integrity_test`] to make sure that the runtime has enough
-		/// memory to support this pallet if set to the correct value.
+		/// memory to support this pallet if set to the correct value: it has to hold
+		/// [`limits::runtime_memory_required`] for the largest extrinsic of the normal dispatch
+		/// class. Nodes provide 2048 heap pages of 64 KiB unless the chain sets the `:heappages`
+		/// storage item.
+		///
+		/// What it holds on top of that is room for the memory of code that was uploaded
+		/// before the limits of [`limits::PVM_MEMORY_REGION_BYTES`], see
+		/// [`limits::frame_memory_buffers`]. Two rules follow:
+		///
+		/// - It must not be above what the nodes provide. A call stack can use all of it.
+		/// - It must not be lowered later. Contracts that are deployed can rely on the room it
+		///   gives them. A larger block length takes from that room as well.
 		type RuntimeMemory: Get<u32>;
 
 		/// The amount of memory in bytes that relay chain validators a lot to the PoV.
@@ -1406,10 +1417,6 @@ pub mod pallet {
 			// The memory available in the block building runtime
 			let max_runtime_mem: u64 = T::RuntimeMemory::get().into();
 
-			// We only allow 50% of the runtime memory to be utilized by the contracts call
-			// stack, keeping the rest for other facilities, such as PoV, etc.
-			const TOTAL_MEMORY_DEVIDER: u64 = 2;
-
 			// Validators are configured to be able to use more memory than block builders. This is
 			// because in addition to `max_runtime_mem` they need to hold additional data in
 			// memory: PoV in multiple copies (1x encoded + 2x decoded) and all storage which
@@ -1555,21 +1562,18 @@ pub mod pallet {
 				max_eth_block_builder_bytes / 1024,
 			);
 
-			// Check that the configured memory limits fit into runtime memory.
-			//
-			// Dynamic allocations are not available, yet. Hence they are not taken into
-			// consideration here.
+			// Check that the configured memory limits fit into runtime memory, next to what the
+			// rest of the runtime and the Ethereum block builder hold for a transaction.
+			let max_extrinsic_len = *T::BlockLength::get().max.get(DispatchClass::Normal);
 			let memory_left = i128::from(max_runtime_mem)
-				.saturating_div(TOTAL_MEMORY_DEVIDER.into())
-				.saturating_sub(limits::MEMORY_REQUIRED.into())
-				.saturating_sub(max_eth_block_builder_bytes.into());
+				.saturating_sub(limits::runtime_memory_required(max_extrinsic_len).into());
 
 			log::debug!(target: LOG_TARGET, "Integrity check: memory_left={} KB", memory_left / 1024);
 
 			assert!(
 				memory_left >= 0,
 				"Runtime does not have enough memory for current limits. Additional runtime memory required: {} KB",
-				memory_left.saturating_mul(TOTAL_MEMORY_DEVIDER.into()).abs() / 1024
+				memory_left.abs() / 1024
 			);
 
 			// The cheapest sequence that stores a new item: a cold write, or a cold touch of the

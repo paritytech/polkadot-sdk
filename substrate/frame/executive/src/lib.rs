@@ -865,6 +865,8 @@ where
 	) -> ApplyExtrinsicResult {
 		sp_io::init_tracing();
 		let encoded = uxt.encode();
+		// The extrinsic is decoded again from `encoded` below.
+		drop(uxt);
 		let encoded_len = encoded.len();
 		sp_tracing::enter_span!(sp_tracing::info_span!(
 			"apply_extrinsic",

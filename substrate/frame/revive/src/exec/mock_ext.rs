@@ -39,6 +39,8 @@ use sp_runtime::DispatchError;
 /// Mock implementation of the Ext trait that panics for all methods
 pub struct MockExt<T: Config> {
 	frame_meter: FrameMeter<T>,
+	/// What [`Ext::grow_evm_memory`] returns.
+	evm_memory_fits: bool,
 	_phantom: PhantomData<T>,
 }
 
@@ -50,7 +52,13 @@ impl<T: Config> MockExt<T> {
 		})
 		.unwrap();
 		let frame_meter = transaction_meter.new_nested(&CallResources::NoLimits).unwrap();
-		Self { frame_meter, _phantom: PhantomData }
+		Self { frame_meter, evm_memory_fits: true, _phantom: PhantomData }
+	}
+
+	/// A mock whose call stack has no room for a larger EVM memory.
+	pub fn without_room_for_evm_memory(mut self) -> Self {
+		self.evm_memory_fits = false;
+		self
 	}
 }
 
@@ -291,6 +299,10 @@ impl<T: Config> PrecompileWithInfoExt for MockExt<T> {
 }
 
 impl<T: Config> Ext for MockExt<T> {
+	fn grow_evm_memory(&mut self, _capacity: u32) -> bool {
+		self.evm_memory_fits
+	}
+
 	fn delegate_call(
 		&mut self,
 		_call_resources: &CallResources<T>,

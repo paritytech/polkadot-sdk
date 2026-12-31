@@ -43,7 +43,7 @@ use frame_support::{
 	Blake2_128Concat, BoundedVec, DebugNoBound, StorageHasher,
 	crypto::ecdsa::ECDSAExt,
 	defensive, defensive_assert,
-	dispatch::DispatchResult,
+	dispatch::{DispatchClass, DispatchResult},
 	ensure,
 	storage::{TransactionOutcome, with_transaction},
 	traits::{
@@ -280,6 +280,13 @@ impl<T: Config> Default for CallResources<T> {
 
 /// Environment functions only available to host functions.
 pub trait Ext: PrecompileWithInfoExt + BuiltinPrecompileExt {
+	/// Makes the call stack count the memory of the EVM code the current frame runs, before it
+	/// grows to a buffer of `capacity` bytes.
+	///
+	/// Returns `false` when the call stack has no room for a buffer of this size. The memory
+	/// must not grow then.
+	fn grow_evm_memory(&mut self, capacity: u32) -> bool;
+
 	/// Execute code in the current frame.
 	///
 	/// Returns the code size of the called contract.
@@ -670,16 +677,17 @@ pub trait Executable<T: Config>: Sized {
 	fn from_evm_init_code(code: Vec<u8>, owner: AccountIdOf<T>) -> Result<Self, DispatchError>;
 
 	/// Charges `meter` for the memory that is allocated for a frame that runs the executable
-	/// when the frame starts.
+	/// when the frame starts, and returns the buffers that memory is allocated in.
 	///
 	/// The call stack calls it once for every frame it creates, with the meter of the calling
-	/// frame, or with the transaction meter for the first frame. The default implementation
-	/// charges nothing.
+	/// frame, or with the transaction meter for the first frame. The frame is not created when
+	/// the call stack has no room for the buffers, see [`limits::PVM_MEMORY_REGION_BYTES`]. The
+	/// default implementation charges nothing and returns no buffers.
 	fn charge_frame_memory<S: State>(
 		&self,
 		_meter: &mut ResourceMeter<T, S>,
-	) -> Result<(), DispatchError> {
-		Ok(())
+	) -> Result<FrameMemory, DispatchError> {
+		Ok(Default::default())
 	}
 
 	/// Execute the specified exported function and return the result.
@@ -732,6 +740,8 @@ pub struct Stack<'a, T: Config, E> {
 	/// The actual call stack. One entry per nested contract called/instantiated.
 	/// This does **not** include the [`Self::first_frame`].
 	frames: BoundedVec<Frame<T>, ConstU32<{ limits::CALL_STACK_DEPTH }>>,
+	/// The memory buffers the frames hold, see [`FrameMemoryMeter`].
+	frame_memory: FrameMemoryMeter,
 	/// Statically guarantee that each call stack has at least one frame.
 	first_frame: Frame<T>,
 	/// Transient storage used to store data, which is kept for the duration of a transaction.
@@ -742,6 +752,123 @@ pub struct Stack<'a, T: Config, E> {
 	exec_config: &'a ExecConfig<T>,
 	/// No executable is held by the struct but influences its behaviour.
 	_phantom: PhantomData<E>,
+}
+
+/// The memory buffers of a frame: the largest size each of them can have, 0 for no buffer.
+///
+/// A PVM frame has the buffers of its stack and its read-write data, an EVM frame the buffer of
+/// its memory. The sizes are powers of two.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Default)]
+pub struct FrameMemory([u32; 2]);
+
+impl FrameMemory {
+	/// The buffers of PVM code that declares a stack of `stack_size` and read-write data of
+	/// `rw_data_size` bytes. They are allocated in full when the frame starts.
+	pub fn of_pvm_code(stack_size: u32, rw_data_size: u32) -> Self {
+		Self([limits::memory_buffer_bytes(stack_size), limits::memory_buffer_bytes(rw_data_size)])
+	}
+
+	/// The largest size of the buffers.
+	fn largest(&self) -> u32 {
+		self.0[0].max(self.0[1])
+	}
+
+	/// The buffers that are counted at `size`. A buffer up to
+	/// [`limits::PVM_MEMORY_REGION_BYTES`] is counted at every size it can have. A larger one
+	/// belongs to PVM code, which never grows it: it is counted at its own size only.
+	fn buffers_of(&self, size: u32) -> u32 {
+		self.0
+			.iter()
+			.filter(|largest| {
+				if **largest > limits::PVM_MEMORY_REGION_BYTES {
+					**largest == size
+				} else {
+					**largest >= size
+				}
+			})
+			.count() as u32
+	}
+}
+
+/// Counts the memory buffers that the frames of a call stack hold, per size.
+///
+/// The memory of a contract is in buffers whose sizes are powers of two from
+/// [`limits::PAGE_SIZE`] on. A buffer is counted at the size it can reach and at every smaller
+/// one, because the memory of EVM code grows by doubling. A buffer larger than
+/// [`limits::PVM_MEMORY_REGION_BYTES`], which only PVM code from before that limit has, is
+/// counted at its own size only. The meter keeps the count of every size within
+/// [`limits::frame_memory_buffers`], which is what the memory of the runtime has room for: a
+/// frame whose buffers do not fit is not created, and memory that does not fit does not grow.
+/// The count depends on the frames of the call stack only.
+#[derive(Default)]
+struct FrameMemoryMeter {
+	/// The number of buffers of the size `PAGE_SIZE << index`.
+	held: [u32; Self::SIZES],
+}
+
+impl FrameMemoryMeter {
+	/// The number of sizes a buffer can have: from one page to the largest size a memory region
+	/// of code that passed an upload check can have.
+	const SIZES: usize = (limits::code::BASELINE_MEMORY_LIMIT.next_power_of_two() /
+		limits::PAGE_SIZE)
+		.trailing_zeros() as usize +
+		1;
+
+	/// The sizes a buffer can have.
+	fn sizes() -> impl Iterator<Item = (usize, u32)> {
+		(0..Self::SIZES).map(|index| (index, limits::PAGE_SIZE << index))
+	}
+
+	/// Whether the buffers of `memory` fit next to the ones that are held.
+	fn fits<T: Config>(&self, memory: FrameMemory) -> bool {
+		let largest = memory.largest();
+		if largest > limits::PAGE_SIZE << (Self::SIZES - 1) {
+			return false;
+		}
+		// Only code from before the upload limits has a buffer above the first size. How many
+		// of those a call stack has room for depends on the memory of the runtime.
+		let additional = if largest > limits::PVM_MEMORY_REGION_BYTES {
+			limits::additional_memory_buffers(
+				T::RuntimeMemory::get(),
+				*T::BlockLength::get().max.get(DispatchClass::Normal),
+			)
+		} else {
+			0
+		};
+		Self::sizes().all(|(index, size)| {
+			let wanted = memory.buffers_of(size);
+			wanted == 0 ||
+				self.held[index].saturating_add(wanted) <=
+					limits::frame_memory_buffers(size, additional)
+		})
+	}
+
+	fn add(&mut self, memory: FrameMemory) {
+		Self::sizes().for_each(|(index, size)| {
+			self.held[index] = self.held[index].saturating_add(memory.buffers_of(size))
+		});
+	}
+
+	/// Stops counting the buffers of a frame.
+	fn release(&mut self, memory: FrameMemory) {
+		Self::sizes().for_each(|(index, size)| {
+			self.held[index] = self.held[index].saturating_sub(memory.buffers_of(size))
+		});
+	}
+
+	/// Replaces the buffers `held` of a frame by the buffers `wanted` if they fit. Otherwise it
+	/// keeps counting `held` and returns `None`.
+	fn grow<T: Config>(&mut self, held: FrameMemory, wanted: FrameMemory) -> Option<FrameMemory> {
+		self.release(held);
+		if self.fits::<T>(wanted) {
+			self.add(wanted);
+			Some(wanted)
+		} else {
+			self.add(held);
+			None
+		}
+	}
 }
 
 /// Represents one entry in the call stack.
@@ -777,6 +904,8 @@ struct Frame<T: Config> {
 	code_address: H160,
 	/// The output of the last executed call frame.
 	last_frame_output: ExecReturnValue,
+	/// The memory buffers the frame holds in [`Stack::frame_memory`].
+	memory: FrameMemory,
 	/// The frame runs a pre-compile with a contract info, and no contract info is stored for it
 	/// yet: [`Stack::new_frame`] created a new one. [`Stack::run`] then takes the references of
 	/// the pallet on the account of the pre-compile.
@@ -1162,6 +1291,7 @@ where
 		if matches!(origin, Origin::Root) {
 			transaction_meter.waive_storage_deposits();
 		}
+		let mut frame_memory = FrameMemoryMeter::default();
 		let Some((first_frame, executable)) = Self::new_frame(
 			args,
 			value,
@@ -1172,10 +1302,12 @@ where
 			input_data,
 			exec_config,
 			&mut access_list,
+			&frame_memory,
 		)?
 		else {
 			return Ok(None);
 		};
+		frame_memory.add(first_frame.memory);
 
 		let mut timestamp = T::Time::now();
 		let mut block_number = <frame_system::Pallet<T>>::block_number();
@@ -1196,6 +1328,7 @@ where
 			block_number,
 			first_frame,
 			frames: Default::default(),
+			frame_memory,
 			transient_storage: TransientStorage::new(limits::TRANSIENT_STORAGE_BYTES),
 			access_list,
 			exec_config,
@@ -1279,7 +1412,8 @@ where
 	///
 	/// `meter` is the meter of the calling frame, or the transaction meter if `origin_is_caller`
 	/// is set, which it is for the first frame only. It is charged for the memory that is
-	/// allocated when the frame starts, see [`Executable::charge_frame_memory`]. For a frame that
+	/// allocated when the frame starts, see [`Executable::charge_frame_memory`]. The frame is not
+	/// created when `frame_memory` has no room for the buffers of that memory. For a frame that
 	/// another frame calls with value, `meter` is charged for the existential deposit (ED) of the
 	/// account the frame runs on before the meter of the new frame is created from it, see
 	/// [`Frame::ed_charged_to_caller`].
@@ -1293,6 +1427,7 @@ where
 		input_data: &[u8],
 		exec_config: &ExecConfig<T>,
 		access_list: &mut AccessList,
+		frame_memory: &FrameMemoryMeter,
 	) -> Result<Option<(Frame<T>, ExecutableOrPrecompile<T, E, Self>)>, ExecError> {
 		// `Some` once the account entry has been read: the delegation target it carried, so
 		// `code_address` below does not decode the same entry a second time.
@@ -1421,8 +1556,19 @@ where
 			},
 		};
 
-		if let Some(executable) = executable.as_executable() {
-			executable.charge_frame_memory(meter)?;
+		let memory = match executable.as_executable() {
+			Some(executable) => executable.charge_frame_memory(meter)?,
+			None => Default::default(),
+		};
+		if !frame_memory.fits::<T>(memory) {
+			// Code that fits no call stack is at fault itself. Otherwise the frames that are
+			// already there leave no room, as when the call stack is at its full depth.
+			let origin = if FrameMemoryMeter::default().fits::<T>(memory) {
+				ErrorOrigin::Caller
+			} else {
+				ErrorOrigin::Callee
+			};
+			return Err(ExecError { error: Error::<T>::StaticMemoryTooLarge.into(), origin });
 		}
 
 		// Compute the code_address: the address where the code (and immutable data) comes from.
@@ -1471,6 +1617,7 @@ where
 			read_only: call_protections.read_only,
 			stipend_limited: call_protections.stipend_limited,
 			last_frame_output: Default::default(),
+			memory,
 			precompile_info_is_new,
 			contracts_created: Default::default(),
 			ed_paid_by_origin: Default::default(),
@@ -1530,11 +1677,13 @@ where
 			input_data,
 			self.exec_config,
 			&mut self.access_list,
+			&self.frame_memory,
 		)?
 		else {
 			return Ok(None);
 		};
 		let ed_charged_to_caller = frame.ed_charged_to_caller;
+		let memory = frame.memory;
 		// EIP-684: an in-construction address is not in `AccountInfoOf` yet, so the
 		// `is_contract` guard in `ContractInfo::new` misses this re-entrant collision.
 		let pushed = if frame.entry_point == ExportedFunction::Constructor &&
@@ -1556,6 +1705,7 @@ where
 			}
 			return Err(err.into());
 		}
+		self.frame_memory.add(memory);
 		Ok(Some(executable))
 	}
 
@@ -1969,6 +2119,9 @@ where
 		// with duplicates that might exist on the stack.
 		// A `None` means that we are returning from the `first_frame`.
 		let frame = self.frames.pop();
+		if let Some(frame) = &frame {
+			self.frame_memory.release(frame.memory);
+		}
 
 		// Both branches do essentially the same with the exception. The difference is that
 		// the else branch does consume the hardcoded `first_frame`.
@@ -2568,6 +2721,16 @@ where
 	T: Config,
 	E: Executable<T>,
 {
+	fn grow_evm_memory(&mut self, capacity: u32) -> bool {
+		// The largest buffer the memory can have is not among the buffers the call stack
+		// counts: `limits::MEMORY_REQUIRED` has room for it in every frame.
+		let wanted = FrameMemory([capacity.min(limits::PVM_MEMORY_REGION_BYTES), 0]);
+		let held = self.top_frame().memory;
+		let Some(granted) = self.frame_memory.grow::<T>(held, wanted) else { return false };
+		self.top_frame_mut().memory = granted;
+		true
+	}
+
 	fn delegate_call(
 		&mut self,
 		call_resources: &CallResources<T>,
@@ -3157,11 +3320,10 @@ where
 		match self.code_source(address) {
 			Some(CodeSource::Virtual(code)) => copy_padded(buf, code, code_offset),
 			Some(CodeSource::Indicator(indicator)) => copy_padded(buf, &indicator, code_offset),
-			Some(CodeSource::Contract(code_hash)) => copy_padded(
-				buf,
-				&crate::PristineCode::<T>::get(&code_hash).unwrap_or_default(),
-				code_offset,
-			),
+			Some(CodeSource::Contract(code_hash)) => {
+				let copied = crate::vm::read_code_slice::<T>(&code_hash, buf, code_offset);
+				buf[copied..].fill(0);
+			},
 			None => buf.fill(0),
 		}
 	}

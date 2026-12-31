@@ -3877,6 +3877,116 @@ fn static_data_limit_is_enforced() {
 	});
 }
 
+/// A contract with a stack of `stack_size` bytes and read-write data of `rw_data_size` bytes.
+///
+/// Its `call` export writes one byte `stack_used` bytes below the top of the stack, then the last
+/// of the first `rw_data_used` bytes of the read-write data, and returns. A size of 0 skips the
+/// write.
+fn memory_program(
+	stack_size: u32,
+	rw_data_size: u32,
+	stack_used: u32,
+	rw_data_used: u32,
+) -> Vec<u8> {
+	let rw_data_address = polkavm_common::abi::MemoryMapBuilder::new(limits::PAGE_SIZE)
+		.rw_data_size(rw_data_size)
+		.stack_size(stack_size)
+		.build()
+		.unwrap()
+		.rw_data_address();
+	let mut text = format!(
+		"%rw_data_size = {rw_data_size}\n%stack_size = {stack_size}\n\
+		pub @deploy:\nret\npub @call:\n"
+	);
+	if stack_used > 0 {
+		text.push_str(&format!("u8 [sp + -{stack_used}] = 1\n"));
+	}
+	if rw_data_used > 0 {
+		text.push_str(&format!("u8 [{}] = 1\n", rw_data_address + rw_data_used - 1));
+	}
+	text.push_str("ret\n");
+	polkavm_common::assembler::assemble(
+		Some(polkavm_common::program::InstructionSetKind::ReviveV1),
+		&text,
+	)
+	.unwrap()
+}
+
+#[test]
+fn pvm_memory_within_the_limits_is_usable() {
+	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
+
+	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+
+		// The contracts write to all of the memory they declare.
+		for (stack_size, rw_data_size) in
+			[(first, 0), (0, first), (first, second), (second, first), (4096, 4096)]
+		{
+			let code = memory_program(stack_size, rw_data_size, stack_size, rw_data_size);
+			let Contract { addr, .. } =
+				builder::bare_instantiate(Code::Upload(code)).build_and_unwrap_contract();
+			assert_matches!(
+				builder::bare_call(addr).build().result,
+				Ok(_),
+				"stack_size={stack_size} rw_data_size={rw_data_size}"
+			);
+		}
+	});
+}
+
+#[test]
+fn deployed_code_over_the_memory_limits_runs_when_the_call_stack_has_room() {
+	let (first, second) = (limits::PVM_MEMORY_REGION_BYTES, limits::PVM_MEMORY_SECOND_REGION_BYTES);
+
+	ExtBuilder::default().existential_deposit(100).build().execute_with(|| {
+		let _ = <Test as Config>::Currency::set_balance(&ALICE, 1_000_000);
+
+		// Code that is on chain from before the limits: placed without the upload check. The
+		// contract writes to all of the memory it declares.
+		let mut contracts = 0u8;
+		let mut call = |stack_size: u32, rw_data_size: u32| {
+			let code = memory_program(stack_size, rw_data_size, stack_size, rw_data_size);
+			let code_hash = H256(sp_io::hashing::keccak_256(&code));
+			crate::PristineCode::<Test>::insert(code_hash, code);
+			contracts += 1;
+			let mut account = [0x40 + contracts; 32];
+			account[20..].fill(0xee);
+			place_contract(&AccountId32::new(account), code_hash);
+			builder::bare_call(H160([0x40 + contracts; 20])).build().result
+		};
+
+		// Memory that needs the largest buffer code could have before
+		// `PVM_MEMORY_REGION_BYTES`: it is within the baseline limit, which was the limit for
+		// the memory of code then. Such code is no longer accepted. A call stack has room for
+		// a frame of it, and the contract can use all of its memory.
+		let (large, small) = (2 * first + limits::PAGE_SIZE, first - 10 * limits::PAGE_SIZE);
+		for (stack_size, rw_data_size) in
+			[(large, small), (small, large), (first + 1, 0), (first + 1, first + 1)]
+		{
+			let code = memory_program(stack_size, rw_data_size, 0, 0);
+			let buffer = limits::memory_buffer_bytes(stack_size.max(rw_data_size));
+			assert_eq!(
+				crate::check_pvm_code(&code),
+				Err(CodeRejection::MemoryRegionTooLarge { size: buffer, limit: first })
+			);
+			assert_err!(
+				Contracts::upload_code(RuntimeOrigin::signed(ALICE), code, deposit_limit::<Test>()),
+				<Error<Test>>::StaticMemoryTooLarge
+			);
+			assert_ok!(call(stack_size, rw_data_size));
+		}
+
+		// Two buffers of the largest size a call stack counts. Such code is no longer accepted
+		// either, but a call stack has room for some frames of it.
+		assert_eq!(
+			crate::check_pvm_code(&memory_program(first, first, 0, 0)),
+			Err(CodeRejection::MemoryRegionTooLarge { size: first, limit: second })
+		);
+		assert_ok!(call(first, first));
+	});
+}
+
 #[test]
 fn check_pvm_code_reports_blob_size() {
 	let size = limits::code::BLOB_BYTES + 1;
