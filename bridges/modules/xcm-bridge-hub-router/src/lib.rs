@@ -659,7 +659,8 @@ mod tests {
 			let expected_fee =
 				(FixedU128::saturating_from_integer(BASE_FEE + BYTE_FEE * (msg_size as u128)) *
 					factor)
-					.into_inner() / FixedU128::DIV +
+					.into_inner() /
+					FixedU128::DIV +
 					HRMP_FEE;
 			assert_eq!(
 				XcmBridgeHubRouter::validate(&mut Some(dest), &mut Some(xcm)).unwrap().1.get(0),

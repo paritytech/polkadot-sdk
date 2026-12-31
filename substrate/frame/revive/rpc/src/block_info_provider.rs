@@ -486,7 +486,8 @@ pub mod test {
 		/// Build the clients that talk to this mocked chain.
 		async fn clients(
 			&self,
-		) -> (OnlineClient<SrcChainConfig>, LegacyRpcMethods<RpcConfigFor<SrcChainConfig>>) {
+		) -> (OnlineClient<SrcChainConfig>, LegacyRpcMethods<RpcConfigFor<SrcChainConfig>>)
+		{
 			let config = chain_config();
 
 			let mock = MockRpcClient::builder()

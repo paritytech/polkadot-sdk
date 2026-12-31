@@ -1316,7 +1316,8 @@ fn xcmp_queue_send_too_big_xcm_fails() {
 		}
 		let message = message.build();
 		let encoded_message_size = message.encode().len();
-		let versioned_size = 1; // VersionedXcm enum is added by `send_xcm` and it add one additional byte
+		let versioned_size = 1; // VersionedXcm enum is added by `send_xcm` and it add one
+								// additional byte
 		assert_eq!(encoded_message_size, max_message_size as usize - versioned_size);
 
 		// check empty outbound queue

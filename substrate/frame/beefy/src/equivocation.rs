@@ -245,7 +245,9 @@ impl<T: Config> EquivocationEvidenceFor<T> {
 
 				let maybe_validation_context = <T::AncestryHelper as AncestryHelper<
 					HeaderFor<T>,
-				>>::extract_validation_context(header);
+				>>::extract_validation_context(
+					header
+				);
 				let validation_context = match maybe_validation_context {
 					Some(validation_context) => validation_context,
 					None => {

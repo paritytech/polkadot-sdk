@@ -672,7 +672,8 @@ mod v4_tests {
 			// assignment, which adds them to the on-demand queue. We verify by popping
 			// assignments. Orders are ready 2 blocks after being placed (asynchronous backing).
 			let mut on_demand_queue = on_demand::Pallet::<Test>::peek_order_queue();
-			let now = System::block_number().saturating_add(2); // Advance 2 blocks for async backing
+			let now = System::block_number().saturating_add(2); // Advance 2 blocks for async
+																// backing
 			let popped: Vec<ParaId> =
 				on_demand_queue.pop_assignment_for_cores::<Test>(now, 2).collect();
 

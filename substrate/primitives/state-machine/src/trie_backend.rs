@@ -1034,7 +1034,8 @@ pub mod tests {
 		assert!(
 			test_trie(state_version, cache, recorder)
 				.storage_root(iter::empty(), state_version)
-				.0 != H256::repeat_byte(0)
+				.0 !=
+				H256::repeat_byte(0)
 		);
 	}
 

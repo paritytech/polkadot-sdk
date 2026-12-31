@@ -637,9 +637,8 @@ pub mod v5 {
 			ensure!(
 				RewardPools::<T>::iter().all(|(_, reward_pool)| reward_pool
 					.total_commission_pending >=
-					Zero::zero() && reward_pool
-					.total_commission_claimed >=
-					Zero::zero()),
+					Zero::zero() &&
+					reward_pool.total_commission_claimed >= Zero::zero()),
 				"a commission value has been incorrectly set"
 			);
 			ensure!(

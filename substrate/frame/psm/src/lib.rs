@@ -1886,7 +1886,8 @@ pub mod pallet {
 					// but the reserve has a balance. A donation or an error can do
 					// this.
 					if AssetCeilingWeight::<T>::get(&internal_asset, &external_asset).is_zero() &&
-						debt.is_zero() && !reserve.is_zero()
+						debt.is_zero() &&
+						!reserve.is_zero()
 					{
 						log::warn!(
 							target: "runtime::psm",

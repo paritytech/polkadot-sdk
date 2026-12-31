@@ -1206,7 +1206,8 @@ pub fn create_and_manage_foreign_assets_for_local_consensus_parachain_assets_wor
 			assert_eq!(
 				<pallet_balances::Pallet<Runtime>>::free_balance(&foreign_creator_as_account_id),
 				existential_deposit +
-					asset_deposit + metadata_deposit_base +
+					asset_deposit +
+					metadata_deposit_base +
 					metadata_deposit_per_byte_eta +
 					buy_execution_fee_amount.into() +
 					buy_execution_fee_amount.into()
@@ -1614,7 +1615,9 @@ pub fn reserve_transfer_native_asset_to_non_teleport_para_works<
 
 			let delivery_fees = get_fungible_delivery_fees::<
 				<XcmConfig as xcm_executor::Config>::XcmSender,
-			>(dest.clone(), Xcm::try_from(xcm_sent.clone()).unwrap());
+			>(
+				dest.clone(), Xcm::try_from(xcm_sent.clone()).unwrap()
+			);
 
 			assert_eq!(
 				xcm_sent_message_hash,

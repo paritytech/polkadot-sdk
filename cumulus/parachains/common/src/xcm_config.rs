@@ -36,7 +36,13 @@ impl<CurrencyBalance, Runtime, WeightToFee, BalanceConverter, AssetInstance>
 	cumulus_primitives_utility::ChargeWeightInFungibles<
 		AccountIdOf<Runtime>,
 		pallet_assets::Pallet<Runtime, AssetInstance>,
-	> for AssetFeeAsExistentialDepositMultiplier<Runtime, WeightToFee, BalanceConverter, AssetInstance>
+	>
+	for AssetFeeAsExistentialDepositMultiplier<
+		Runtime,
+		WeightToFee,
+		BalanceConverter,
+		AssetInstance,
+	>
 where
 	Runtime: pallet_assets::Config<AssetInstance>,
 	WeightToFee: frame_support::weights::WeightToFee<Balance = CurrencyBalance>,

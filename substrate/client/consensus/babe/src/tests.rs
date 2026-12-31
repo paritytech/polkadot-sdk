@@ -1077,7 +1077,8 @@ async fn obsolete_blocks_aux_data_cleanup() {
 		hashes.iter().all(|hash| {
 			aux_schema::load_block_weight(&*peer.client().as_backend(), hash)
 				.unwrap()
-				.is_some() == expected
+				.is_some() ==
+				expected
 		})
 	};
 

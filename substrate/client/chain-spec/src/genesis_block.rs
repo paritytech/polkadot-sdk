@@ -39,7 +39,8 @@ where
 	H: HashT,
 {
 	if let Some(wasm) = storage.top.get(well_known_keys::CODE) {
-		let mut ext = sp_state_machine::BasicExternalities::new_empty(); // just to read runtime version.
+		let mut ext = sp_state_machine::BasicExternalities::new_empty(); // just to read runtime
+																		 // version.
 
 		let code_fetcher = sp_core::traits::WrappedRuntimeCode(wasm.as_slice().into());
 		let runtime_code = sp_core::traits::RuntimeCode {

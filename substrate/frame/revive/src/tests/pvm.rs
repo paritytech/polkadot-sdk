@@ -3127,7 +3127,8 @@ fn deposit_limit_in_nested_instantiate() {
 			let account_deposit = ContractInfo::<Test>::account_deposit();
 			let ed_paid_with_the_value = ED;
 			callee_info_len +
-				code_deposit + 2 +
+				code_deposit +
+				2 +
 				account_deposit +
 				ed_paid_with_the_value +
 				empty_item_deposit

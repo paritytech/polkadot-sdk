@@ -3117,15 +3117,15 @@ fn substrate_execution_value_call_gets_requested_gas_up_to_its_share_plus_stipen
 		let stipend_weight = stipend_weight();
 		// Proof size is left out, since the callee's share of it is rounded down to whole bytes.
 		let weight_limit = Weight::from_parts(WEIGHT_LIMIT.ref_time(), 0);
-		let new_callee_meter = |caller_weight_limit: Weight,
-		                        callee_resources: CallResources<Test>| {
-			TransactionMeter::<Test>::new_from_limits(caller_weight_limit, 1_000_000)
-				.unwrap()
-				.new_nested(&CallResources::NoLimits)
-				.unwrap()
-				.new_nested(&callee_resources)
-				.unwrap()
-		};
+		let new_callee_meter =
+			|caller_weight_limit: Weight, callee_resources: CallResources<Test>| {
+				TransactionMeter::<Test>::new_from_limits(caller_weight_limit, 1_000_000)
+					.unwrap()
+					.new_nested(&CallResources::NoLimits)
+					.unwrap()
+					.new_nested(&callee_resources)
+					.unwrap()
+			};
 		// A call without a limit gets its whole share.
 		let share = new_callee_meter(weight_limit, CallResources::NoLimits).eth_gas_left().unwrap();
 

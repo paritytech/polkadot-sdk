@@ -80,7 +80,8 @@ pub fn generate_holding_assets(max_assets: u32) -> AssetsInHolding {
 	use xcm_executor::AssetsInHolding;
 	let fungibles_amount: u128 = 100;
 	let holding_fungibles = max_assets / 2;
-	let holding_non_fungibles = max_assets - holding_fungibles - 1; // -1 because of adding `Here` asset
+	let holding_non_fungibles = max_assets - holding_fungibles - 1; // -1 because of adding `Here`
+																	// asset
 
 	let mut holding = AssetsInHolding::new();
 

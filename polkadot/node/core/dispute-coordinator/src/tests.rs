@@ -645,8 +645,8 @@ fn make_v3_candidate_receipt(
 		1,                                                                // version = V3
 		0,                                                                // core_index
 		session_index,                                                    // session_index
-		0,                                                                /* scheduling_session_offset */
-		[0u8; 24],                                                        // reserved1
+		0,                 // scheduling_session_offset
+		[0u8; 24],         // reserved1
 		dummy_hash(),      // persisted_validation_data_hash
 		dummy_hash(),      // pov_hash
 		dummy_hash(),      // erasure_root
@@ -3972,7 +3972,8 @@ fn local_participation_in_dispute_for_backed_candidate() {
 				.await;
 
 			let (_, _, votes) = rx.await.unwrap().get(0).unwrap().clone();
-			assert_eq!(votes.valid.raw().len(), 3); // 3 => 1 initial vote, 1 backing vote, and our vote
+			assert_eq!(votes.valid.raw().len(), 3); // 3 => 1 initial vote, 1 backing vote, and our
+													// vote
 			assert_eq!(votes.invalid.len(), 1);
 
 			// Wrap up

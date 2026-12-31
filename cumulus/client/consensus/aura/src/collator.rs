@@ -372,7 +372,8 @@ where
 		proposal_duration: Duration,
 		max_pov_size: usize,
 		scheduling_proof: Option<cumulus_primitives_core::SchedulingProof>,
-	) -> Result<Option<(Collation, ParachainBlockData<Block>)>, Box<dyn Error + Send + 'static>> {
+	) -> Result<Option<(Collation, ParachainBlockData<Block>)>, Box<dyn Error + Send + 'static>>
+	{
 		let maybe_candidate = self
 			.build_block_and_import(BuildBlockAndImportParams {
 				parent_header,

@@ -530,7 +530,8 @@ impl VersionAwareRuntimeApi {
 		>,
 		tracer_type: TracerTypeV1,
 		block_hash: H256,
-	) -> Option<BoxFuture<'_, Result<CallRecordedOutput<Vec<(u32, TraceEntry)>>, ClientError>>> {
+	) -> Option<BoxFuture<'_, Result<CallRecordedOutput<Vec<(u32, TraceEntry)>>, ClientError>>>
+	{
 		match self.capabilities.trace_block {
 			Unavailable => None,
 			Available(Unversioned) => {

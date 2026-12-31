@@ -152,7 +152,8 @@ mod benchmarks {
 		#[block]
 		{
 			#[allow(deprecated)]
-			let res = Treasury::<T, _>::remove_approval(reject_origin as T::RuntimeOrigin, proposal_id);
+			let res =
+				Treasury::<T, _>::remove_approval(reject_origin as T::RuntimeOrigin, proposal_id);
 
 			if spend_exists {
 				assert_ok!(res);

@@ -188,7 +188,8 @@ impl TestApi {
 				.get(&parent)
 				.expect("`parent` exists")
 				.header()
-				.number() + 1
+				.number() +
+				1
 		};
 
 		let header = Header {

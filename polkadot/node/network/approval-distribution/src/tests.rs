@@ -3669,7 +3669,8 @@ fn non_originator_aggression_l2() {
 			{
 				let mut parent_hash = chain_head;
 				for level in 0..aggression_l2_threshold - aggression_l1_threshold {
-					let number = aggression_l1_threshold + level + 1 + 1; // first block had number 1
+					let number = aggression_l1_threshold + level + 1 + 1; // first block had number
+																		  // 1
 					let hash = BlakeTwo256::hash_of(&(parent_hash, number));
 					let meta = BlockApprovalMeta {
 						hash,

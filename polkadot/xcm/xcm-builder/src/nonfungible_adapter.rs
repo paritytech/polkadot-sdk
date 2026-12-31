@@ -43,7 +43,8 @@ impl<
 		Matcher: MatchesNonFungible<NonFungible::ItemId>,
 		AccountIdConverter: ConvertLocation<AccountId>,
 		AccountId: Clone + Debug, // can't get away without it since Currency is generic over it.
-	> TransactAsset for NonFungibleTransferAdapter<NonFungible, Matcher, AccountIdConverter, AccountId>
+	> TransactAsset
+	for NonFungibleTransferAdapter<NonFungible, Matcher, AccountIdConverter, AccountId>
 where
 	NonFungible::ItemId: Debug,
 {
@@ -127,7 +128,13 @@ impl<
 		                                * over it. */
 		CheckingAccount: Get<Option<(AccountId, MintLocation)>>,
 	> TransactAsset
-	for NonFungibleMutateAdapter<NonFungible, Matcher, AccountIdConverter, AccountId, CheckingAccount>
+	for NonFungibleMutateAdapter<
+		NonFungible,
+		Matcher,
+		AccountIdConverter,
+		AccountId,
+		CheckingAccount,
+	>
 where
 	NonFungible::ItemId: Debug,
 {

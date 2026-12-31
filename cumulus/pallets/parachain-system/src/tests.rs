@@ -202,7 +202,8 @@ fn unincluded_segment_is_limited() {
 				assert!(<AggregatedUnincludedSegment<Test>>::get().is_some());
 			},
 		)
-		.add(2, || {}); // The previous block wasn't included yet, should panic in `create_inherent`.
+		.add(2, || {}); // The previous block wasn't included yet, should panic in
+	                    // `create_inherent`.
 }
 
 #[test]

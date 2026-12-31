@@ -165,7 +165,8 @@ mod tests {
 			TestSparseBitmap::set(index2);
 
 			// Test after second set
-			assert_eq!(MockStorageMap::get(bucket), mask1 | mask2); // Bucket should contain both masks
+			assert_eq!(MockStorageMap::get(bucket), mask1 | mask2); // Bucket should contain both
+																	// masks
 			assert!(TestSparseBitmap::get(index1));
 			assert!(TestSparseBitmap::get(index2));
 		})

@@ -148,10 +148,12 @@ where
 					max_locks,
 					T::MAX_VESTING_SCHEDULES,
 				)
-				.max(<T as pallet_vesting::Config>::WeightInfo::vest_other_unlocked(
-					max_locks,
-					T::MAX_VESTING_SCHEDULES,
-				));
+				.max(
+					<T as pallet_vesting::Config>::WeightInfo::vest_other_unlocked(
+						max_locks,
+						T::MAX_VESTING_SCHEDULES,
+					),
+				);
 				env.frame_meter_mut()
 					.charge_weight_token(RuntimeCosts::Precompile(dispatch_weight))?;
 

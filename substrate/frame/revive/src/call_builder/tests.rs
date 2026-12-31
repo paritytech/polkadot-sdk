@@ -57,7 +57,8 @@ fn interpreter_compile_per_instruction_benchmark_contracts() {
 		let entry_block_size = instructions
 			.iter()
 			.position(|inst| inst.kind.opcode().starts_new_basic_block())
-			.unwrap() + 1;
+			.unwrap() +
+			1;
 
 		assert_eq!(module.code.len(), code_len, "n = {n}");
 		assert_eq!(sorted_opcodes(&instructions), opcodes, "n = {n}");

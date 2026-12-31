@@ -104,7 +104,8 @@ pub fn availability_cores<T: initializer::Config>() -> Vec<CoreState<T::Hash, Bl
 				// parent.
 				let scheduling_parent_number = if pending_availability
 					.candidate_descriptor()
-					.version() == CandidateDescriptorVersion::V3
+					.version() ==
+					CandidateDescriptorVersion::V3
 				{
 					let sp = pending_availability.candidate_descriptor().scheduling_parent();
 					// Workaround for issue #64.

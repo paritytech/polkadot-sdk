@@ -294,7 +294,8 @@ impl<Config: config::Config> ExecuteXcm<Config::RuntimeCall> for XcmExecutor<Con
 
 			return Outcome::Incomplete {
 				used: xcm_weight, // Weight consumed before the error
-				error: InstructionError { index: 0, error: XcmError::Barrier }, // The error that occurred
+				error: InstructionError { index: 0, error: XcmError::Barrier }, /* The error that
+				                   * occurred */
 			};
 		}
 

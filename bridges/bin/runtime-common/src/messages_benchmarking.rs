@@ -185,11 +185,12 @@ where
 {
 	// prepare storage proof
 	let lane = params.lane;
-	let (state_root, storage_proof) = prepare_message_delivery_storage_proof::<
-		BridgedChainOf<R, MI>,
-		ThisChainOf<R, MI>,
-		LaneIdOf<R, MI>,
-	>(params.lane, params.inbound_lane_data, params.proof_params);
+	let (state_root, storage_proof) =
+		prepare_message_delivery_storage_proof::<
+			BridgedChainOf<R, MI>,
+			ThisChainOf<R, MI>,
+			LaneIdOf<R, MI>,
+		>(params.lane, params.inbound_lane_data, params.proof_params);
 
 	// update runtime storage
 	let (_, bridged_header_hash) = insert_header_to_grandpa_pallet::<R, FI>(state_root);
@@ -217,11 +218,12 @@ where
 {
 	// prepare storage proof
 	let lane = params.lane;
-	let (state_root, storage_proof) = prepare_message_delivery_storage_proof::<
-		BridgedChainOf<R, MI>,
-		ThisChainOf<R, MI>,
-		LaneIdOf<R, MI>,
-	>(params.lane, params.inbound_lane_data, params.proof_params);
+	let (state_root, storage_proof) =
+		prepare_message_delivery_storage_proof::<
+			BridgedChainOf<R, MI>,
+			ThisChainOf<R, MI>,
+			LaneIdOf<R, MI>,
+		>(params.lane, params.inbound_lane_data, params.proof_params);
 
 	// update runtime storage
 	let (_, bridged_header_hash) =

@@ -1119,7 +1119,8 @@ mod on_idle {
 
 			// With iteration order [6, 5, 8, 7, 11, 99] and budget of 3, we process: [6, 5, 8]
 			// Account 99 remains pending (not reached with budget 3)
-			assert_eq!(PendingRebag::<Runtime>::count(), 3); // Three pending accounts remain (7, 11, 99)
+			assert_eq!(PendingRebag::<Runtime>::count(), 3); // Three pending accounts remain (7,
+															 // 11, 99)
 
 			let expected_processed = vec![5, 6, 8];
 			let expected_unprocessed = vec![7, 11, 99];

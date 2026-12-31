@@ -51,7 +51,8 @@ mod benchmarks {
 		// `set_dummy` is a constant time function, hence we hard-code some random value here.
 		let value = 1000u32.into();
 		#[extrinsic_call]
-		set_dummy(RawOrigin::Root, value); // The execution phase is just running `set_dummy` extrinsic call
+		set_dummy(RawOrigin::Root, value); // The execution phase is just running `set_dummy`
+										   // extrinsic call
 
 		// This is the optional benchmark verification phase, asserting certain states.
 		assert_eq!(Dummy::<T>::get(), Some(value))

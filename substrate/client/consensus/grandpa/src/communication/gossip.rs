@@ -1748,7 +1748,8 @@ impl<Block: BlockT> sc_network_gossip::Validator<Block> for GossipValidator<Bloc
 					// as our best commit or isn't from the same round and set id
 					{
 						!(full.message.target_number == number &&
-							full.round == round && full.set_id == set_id)
+							full.round == round &&
+							full.set_id == set_id)
 					},
 					None => true,
 				},
@@ -2599,7 +2600,8 @@ mod tests {
 
 		for (n_light_peers, group_size, n_rounds) in cases {
 			let mut config = config();
-			config.gossip_duration = Duration::from_secs(300); // Set to high value to prevent test race
+			config.gossip_duration = Duration::from_secs(300); // Set to high value to prevent test
+															   // race
 			let (val, _) = GossipValidator::<Block>::new(config, voter_set_state(), None, None);
 
 			// the validator starts at set id 0

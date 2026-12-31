@@ -146,7 +146,8 @@ mod feasibility_check {
 						.iter_mut()
 						.filter(|(v, _)| *v == VoterIndex::from(11u32))
 						.map(|(v, _)| *v = 12)
-						.count() > 0
+						.count() >
+						0
 				);
 				assert_noop!(
 					VerifierPallet::feasibility_check_page_inner(

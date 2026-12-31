@@ -127,10 +127,14 @@ pub fn get_relative_workers_path_for_test() -> PathBuf {
 		.expect("for test purposes it's reasonable to expect that this will not fail");
 	exe_path
 		.ancestors()
-		.find(|dir| matches!(dir.file_name().and_then(|name| name.to_str()), Some("deps" | "build")))
+		.find(|dir| {
+			matches!(dir.file_name().and_then(|name| name.to_str()), Some("deps" | "build"))
+		})
 		.and_then(Path::parent)
 		.map(Path::to_path_buf)
-		.unwrap_or_else(|| exe_path.parent().and_then(Path::parent).unwrap_or(&exe_path).to_path_buf())
+		.unwrap_or_else(|| {
+			exe_path.parent().and_then(Path::parent).unwrap_or(&exe_path).to_path_buf()
+		})
 }
 
 /// Returns a prometheus config usable for testing.

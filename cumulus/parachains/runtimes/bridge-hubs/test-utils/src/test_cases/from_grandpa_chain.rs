@@ -427,7 +427,9 @@ pub fn complex_relay_extrinsic_works<RuntimeHelper>(
 							helpers::VerifySubmitGrandpaFinalityProofOutcome::<
 								RuntimeHelper::Runtime,
 								RuntimeHelper::GPI,
-							>::expect_best_header_hash(relay_chain_header_hash),
+							>::expect_best_header_hash(
+								relay_chain_header_hash
+							),
 							helpers::VerifySubmitMessagesProofOutcome::<
 								RuntimeHelper::Runtime,
 								RuntimeHelper::MPI,

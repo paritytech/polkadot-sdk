@@ -309,7 +309,8 @@ impl IncrementalHashBuilder {
 		self.hash_builder.key.len() +
 			self.hash_builder.value.as_slice().len() +
 			self.hash_builder.stack.len() * 33 +
-			masks_len + self.hash_builder.rlp_buf.len()
+			masks_len +
+			self.hash_builder.rlp_buf.len()
 	}
 
 	/// Update accounting metrics after processing data.
@@ -417,7 +418,8 @@ impl IncrementalHashBuilderIR {
 		let vec_overhead = 8 * core::mem::size_of::<usize>(); // 8 Vec structures
 
 		fixed_size +
-			key_size + builder_value_size +
+			key_size +
+			builder_value_size +
 			stack_size +
 			state_masks_size +
 			tree_masks_size +

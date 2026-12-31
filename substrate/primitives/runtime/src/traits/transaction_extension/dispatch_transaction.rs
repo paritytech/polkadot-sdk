@@ -82,7 +82,8 @@ pub trait DispatchTransaction<Call: Dispatchable> {
 		extension_version: ExtensionVersion,
 		substitute: impl FnOnce(
 			Self::Origin,
-		) -> crate::DispatchResultWithInfo<<Call as Dispatchable>::PostInfo>,
+		)
+			-> crate::DispatchResultWithInfo<<Call as Dispatchable>::PostInfo>,
 	) -> Self::Result;
 }
 
@@ -169,7 +170,8 @@ where
 		extension_version: ExtensionVersion,
 		substitute: impl FnOnce(
 			Self::Origin,
-		) -> crate::DispatchResultWithInfo<<Call as Dispatchable>::PostInfo>,
+		)
+			-> crate::DispatchResultWithInfo<<Call as Dispatchable>::PostInfo>,
 	) -> Self::Result {
 		let (pre, origin) =
 			self.validate_and_prepare(origin, &call, info, len, extension_version)?;

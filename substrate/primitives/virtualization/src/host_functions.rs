@@ -512,7 +512,8 @@ pub trait Virtualization {
 	fn destroy(
 		&mut self,
 		instance_id: PassAs<InstanceId, u32>,
-	) -> ConvertAndReturnAs<Result<(), DestroyError>, RIIntResult<VoidResult, DestroyError>, i64> {
+	) -> ConvertAndReturnAs<Result<(), DestroyError>, RIIntResult<VoidResult, DestroyError>, i64>
+	{
 		use sp_externalities::ExternalitiesExt as _;
 		self.extension::<crate::VirtManagerExt>()
 			.expect("VirtManagerExt not registered in externalities")
@@ -525,7 +526,8 @@ pub trait Virtualization {
 		instance_id: PassAs<InstanceId, u32>,
 		offset: u32,
 		dest: PassFatPointerAndWrite<&mut [u8]>,
-	) -> ConvertAndReturnAs<Result<(), MemoryError>, RIIntResult<VoidResult, MemoryError>, i64> {
+	) -> ConvertAndReturnAs<Result<(), MemoryError>, RIIntResult<VoidResult, MemoryError>, i64>
+	{
 		use sp_externalities::ExternalitiesExt as _;
 		self.extension::<crate::VirtManagerExt>()
 			.expect("VirtManagerExt not registered in externalities")
@@ -538,7 +540,8 @@ pub trait Virtualization {
 		instance_id: PassAs<InstanceId, u32>,
 		offset: u32,
 		src: PassFatPointerAndRead<&[u8]>,
-	) -> ConvertAndReturnAs<Result<(), MemoryError>, RIIntResult<VoidResult, MemoryError>, i64> {
+	) -> ConvertAndReturnAs<Result<(), MemoryError>, RIIntResult<VoidResult, MemoryError>, i64>
+	{
 		use sp_externalities::ExternalitiesExt as _;
 		self.extension::<crate::VirtManagerExt>()
 			.expect("VirtManagerExt not registered in externalities")

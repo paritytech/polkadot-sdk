@@ -579,7 +579,8 @@ fn handle_child_process(
 
 					// Stop the memory stats worker and get its observed memory stats.
 					#[cfg(any(target_os = "linux", feature = "jemalloc-allocator"))]
-					let memory_tracker_stats = get_memory_tracker_loop_stats(memory_tracker_thread, process::id());
+					let memory_tracker_stats =
+						get_memory_tracker_loop_stats(memory_tracker_thread, process::id());
 
 					let memory_stats = MemoryStats {
 						#[cfg(any(target_os = "linux", feature = "jemalloc-allocator"))]

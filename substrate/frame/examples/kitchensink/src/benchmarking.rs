@@ -55,7 +55,8 @@ mod benchmarks {
 		// `set_foo` is a constant time function, hence we hard-code some random value here.
 		let value = 1000u32.into();
 		#[extrinsic_call]
-		set_foo(RawOrigin::Root, value, 10u128); // The execution phase is just running `set_foo` extrinsic call
+		set_foo(RawOrigin::Root, value, 10u128); // The execution phase is just running `set_foo`
+												 // extrinsic call
 
 		// This is the optional benchmark verification phase, asserting certain states.
 		assert_eq!(Foo::<T>::get(), Some(value))
@@ -72,7 +73,8 @@ mod benchmarks {
 		let origin = RawOrigin::Authorized;
 
 		#[extrinsic_call]
-		_(origin, value); // The execution phase is just running `set_foo_using_authorize` extrinsic call
+		_(origin, value); // The execution phase is just running `set_foo_using_authorize` extrinsic
+						  // call
 
 		// This is the optional benchmark verification phase, asserting certain states.
 		assert_eq!(Foo::<T>::get(), Some(42))

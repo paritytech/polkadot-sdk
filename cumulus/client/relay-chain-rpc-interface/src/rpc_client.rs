@@ -426,7 +426,8 @@ impl RelayChainRpcClient {
 	pub async fn parachain_host_disputes(
 		&self,
 		at: RelayHash,
-	) -> Result<Vec<(SessionIndex, CandidateHash, DisputeState<BlockNumber>)>, RelayChainError> {
+	) -> Result<Vec<(SessionIndex, CandidateHash, DisputeState<BlockNumber>)>, RelayChainError>
+	{
 		self.call_remote_runtime_function("ParachainHost_disputes", at, None::<()>)
 			.await
 	}

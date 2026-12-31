@@ -355,7 +355,8 @@ impl<T: Contains<Location>, Aliasers: ContainsPair<Location, Location>> ShouldEx
 						matches!(
 							inst,
 							ReceiveTeleportedAsset(_) |
-								ReserveAssetDeposited(_) | WithdrawAsset(_) |
+								ReserveAssetDeposited(_) |
+								WithdrawAsset(_) |
 								SetHints { .. }
 						)
 				},

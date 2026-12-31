@@ -882,7 +882,8 @@ fn commit_and_process_batch(ext: &mut sp_io::TestExternalities, native_keys: u64
 			.saturating_sub(Weights::deletion_queue_per_trie_key(0));
 		let mut meter = WeightMeter::with_limit(
 			Weights::deletion_queue_batch() +
-				per_entry + per_native_key.saturating_mul(native_keys) +
+				per_entry +
+				per_native_key.saturating_mul(native_keys) +
 				per_trie_key.saturating_mul(trie_keys),
 		);
 		ContractInfo::<Test>::process_deletion_queue_batch(&mut meter);

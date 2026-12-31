@@ -214,7 +214,7 @@ fn dry_run_reserve_asset_transfer_common(
 ) {
 	sp_tracing::init_for_tests();
 	let who = 1; // AccountId = u64.
-			  // Native token used for fees.
+				 // Native token used for fees.
 	let balances = vec![(who, DeliveryFees::get() + ExistentialDeposit::get())];
 	// Relay token is the one we want to transfer.
 	let assets = vec![(1, who, 100)]; // id, account_id, balance.
@@ -494,7 +494,8 @@ fn calling_payment_api_with_a_lower_version_works() {
 fn fee_estimation_for_usdt_reserve_transfer_in_usdt() {
 	sp_tracing::init_for_tests();
 	let who = 1; // AccountId = u64.
-	let balances = vec![(who, DeliveryFees::get() + ExistentialDeposit::get())]; // Just enough for fees
+	let balances = vec![(who, DeliveryFees::get() + ExistentialDeposit::get())]; // Just enough for
+																				 // fees
 	let assets = vec![
 		(1984, who, 1000), // USDT (asset ID 1984) - amount to transfer plus fees
 	];

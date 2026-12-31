@@ -63,7 +63,8 @@ async fn runtime_can_publish_metrics() {
 	assert!(
 		*metrics
 			.get(&PARACHAIN_INHERENT_DATA_BITFIELDS_PROCESSED.name.to_owned())
-			.unwrap() > 1
+			.unwrap() >
+			1
 	);
 }
 
