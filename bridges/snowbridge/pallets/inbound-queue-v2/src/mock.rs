@@ -325,6 +325,7 @@ pub mod exploit {
 			electra: Fork { version: hex!("05000000"), epoch: 0 },
 			fulu: Fork { version: hex!("06000000"), epoch: 100_000_000 },
 			gloas: Fork { version: hex!("07000000"), epoch: 100_000_000 },
+			heze: Fork { version: hex!("08000000"), epoch: 100_000_000 },
 		};
 	}
 

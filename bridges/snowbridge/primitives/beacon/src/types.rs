@@ -41,6 +41,7 @@ pub struct ForkVersions {
 	pub electra: Fork,
 	pub fulu: Fork,
 	pub gloas: Fork,
+	pub heze: Fork,
 }
 
 #[derive(Clone, Encode, Decode, PartialEq, Debug, TypeInfo)]

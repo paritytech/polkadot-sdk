@@ -152,7 +152,11 @@ parameter_types! {
 		gloas: Fork {
 			version: hex!("80733183"),
 			epoch: 3000,
-		}
+		},
+		heze: Fork {
+			version: hex!("08000000"),
+			epoch: u64::MAX,
+		},
 	};
 }
 
@@ -192,6 +196,11 @@ parameter_types! {
 			// https://github.com/eth-clients/sepolia/blob/main/metadata/config.yaml
 			version: hex!("90000076"),
 			epoch: 353024, // https://github.com/ethereum/pm/blob/master/glamsterdam-pm.md
+		},
+		heze: Fork {
+			// Sepolia has not scheduled Heze: set the version and epoch when it does.
+			version: hex!("90000077"),
+			epoch: u64::MAX,
 		},
 	};
 }
