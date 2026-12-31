@@ -302,12 +302,8 @@ impl GenericTransaction {
 			if !is_dry_run {
 				let max_weight = <Pallet<T>>::evm_max_extrinsic_weight();
 				let info = <T as Config>::FeeInfo::dispatch_info(&call);
-				// What `CheckWeight` compares with the maximum extrinsic weight.
-				let pre_dispatch_weight = frame_system::extrinsic_pre_dispatch_weight::<T>(
-					&T::BlockWeights::get(),
-					&info,
-					encoded_len as usize,
-				);
+				let pre_dispatch_weight =
+					<Pallet<T>>::extrinsic_pre_dispatch_weight(&info, encoded_len);
 				let overweight_by = pre_dispatch_weight.saturating_sub(max_weight);
 				let capped_weight = weight_limit.saturating_sub(overweight_by);
 				call.set_weight_limit(capped_weight);

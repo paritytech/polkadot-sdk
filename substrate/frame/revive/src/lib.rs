@@ -2692,14 +2692,8 @@ impl<T: Config> Pallet<T> {
 			!<AccountInfo<T>>::is_delegated(address)
 	}
 
-	/// Return the pre-dispatch weight booked for the signed Ethereum transaction payload.
-	///
-	/// This matches the weight contribution that `frame_system::CheckWeight` would add for the
-	/// transaction on an otherwise empty block:
-	/// - the revive call's total dispatch weight, including extension weight,
-	/// - the dispatch class base extrinsic weight,
-	/// - the extrinsic-length proof-size charge,
-	/// - and the weight of decoding the extrinsic.
+	/// Return the pre-dispatch weight booked for the signed Ethereum transaction payload, the
+	/// weight [`Self::evm_max_extrinsic_weight`] limits.
 	pub fn eth_pre_dispatch_weight(transaction_encoded: Vec<u8>) -> Result<Weight, EthTransactError>
 	where
 		CallOf<T>: SetWeightLimit,
@@ -2721,11 +2715,7 @@ impl<T: Config> Pallet<T> {
 			.map_err(|err| EthTransactError::Message(format!("Invalid call: {err:?}")))?;
 		let info = T::FeeInfo::dispatch_info(&call_info.call);
 
-		Ok(frame_system::extrinsic_pre_dispatch_weight::<T>(
-			&T::BlockWeights::get(),
-			&info,
-			call_info.encoded_len as usize,
-		))
+		Ok(Self::extrinsic_pre_dispatch_weight(&info, call_info.encoded_len))
 	}
 
 	/// Dry-run Ethereum calls.
@@ -2870,10 +2860,9 @@ impl<T: Config> Pallet<T> {
 			// The weight the dry run reports as required can reach this limit, and the transaction
 			// adds the rest of its pre-dispatch weight on top, so the limit leaves room for it.
 			weight_limit: Self::evm_max_extrinsic_weight()
-				.saturating_sub(frame_system::extrinsic_pre_dispatch_weight::<T>(
-					&T::BlockWeights::get(),
+				.saturating_sub(Self::extrinsic_pre_dispatch_weight(
 					&base_info,
-					call_info.encoded_len as usize,
+					call_info.encoded_len,
 				))
 				// The transaction sets the call's weight limit before its authorizations run, so
 				// their refund does not give the call more weight. The dry run uses the same limit.
@@ -3016,12 +3005,10 @@ impl<T: Config> Pallet<T> {
 		// replace the weight passed in the transaction with the dry_run result
 		call_info.call.set_weight_limit(dry_run.weight_required);
 
-		// we notify the wallet that the tx would not fit, with the weight `CheckWeight` compares
-		// with the maximum extrinsic weight
-		let total_weight = frame_system::extrinsic_pre_dispatch_weight::<T>(
-			&T::BlockWeights::get(),
+		// we notify the wallet that the tx would not fit
+		let total_weight = Self::extrinsic_pre_dispatch_weight(
 			&T::FeeInfo::dispatch_info(&call_info.call),
-			call_info.encoded_len as usize,
+			call_info.encoded_len,
 		);
 		let max_weight = Self::evm_max_extrinsic_weight();
 		if total_weight.any_gt(max_weight) {
@@ -3179,6 +3166,16 @@ impl<T: Config> Pallet<T> {
 		let max_extrinsic_fee = T::FeeInfo::weight_to_fee(&Self::evm_max_extrinsic_weight());
 		let gas_scale: BalanceOf<T> = T::GasScale::get().into();
 		(max_extrinsic_fee / gas_scale).into()
+	}
+
+	/// The weight `frame_system::CheckWeight` books before dispatch, which this pallet assumes
+	/// the runtime uses: see [`frame_system::extrinsic_pre_dispatch_weight`].
+	fn extrinsic_pre_dispatch_weight(info: &DispatchInfo, encoded_len: u32) -> Weight {
+		frame_system::extrinsic_pre_dispatch_weight::<T>(
+			&T::BlockWeights::get(),
+			info,
+			encoded_len as usize,
+		)
 	}
 
 	/// The maximum weight an `eth_transact` is allowed to consume.
