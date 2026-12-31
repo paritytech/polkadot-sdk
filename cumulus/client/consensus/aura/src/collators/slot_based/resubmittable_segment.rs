@@ -158,6 +158,33 @@ impl<Block: BlockT> ResubmittableSegment<Block> {
 
 		parts
 	}
+
+	/// [`Self::hydrate`], but `None` unless every bundle hydrates.
+	pub(super) fn hydrate_whole<B, CHP>(
+		self,
+		para_backend: &B,
+		code_hash_provider: &CHP,
+		store: &ResubmissionStore<Block, B>,
+	) -> Option<Vec<CollationParts<Block>>>
+	where
+		B: Backend<Block>,
+		CHP: ValidationCodeHashProvider<Block::Hash>,
+	{
+		let bundles = self
+			.into_bundles()
+			.inspect_err(|err| tracing::debug!(target: LOG_TARGET, %err, "Malformed segment."))
+			.ok()?;
+		bundles
+			.into_iter()
+			.map(|bundle| {
+				build_bundle_parts(bundle, para_backend, code_hash_provider, store)
+					.inspect_err(
+						|err| tracing::debug!(target: LOG_TARGET, %err, "Bundle not hydrated."),
+					)
+					.ok()
+			})
+			.collect()
+	}
 }
 
 /// Rebuild [`CollationParts`] for one bundle: merge the per-block store proofs into one PoV,
@@ -263,6 +290,85 @@ mod tests {
 			header.digest_mut().push(BlockBundleInfo { index, is_last }.to_digest_item());
 		}
 		header
+	}
+
+	/// A header at `number` on `parent`, with a `BlockBundleInfo` `index` when `Some`.
+	fn child(parent: &TestHeader, index: Option<u8>) -> TestHeader {
+		let mut header = header(parent.number() + 1, index);
+		header.set_parent_hash(parent.hash());
+		header
+	}
+
+	/// A bundle rebuilds from the store as the builder assembles it: the merged per-block proofs
+	/// on the stored relay parent. One missing entry fails the whole segment, while `hydrate`
+	/// keeps the rest.
+	#[test]
+	fn hydrate_whole_needs_every_bundle() {
+		use sc_client_api::{backend::AuxStore, in_mem, NewBlockState};
+
+		let backend = Arc::new(in_mem::Backend::<TestBlock>::new());
+		let store = ResubmissionStore::new(backend.clone());
+		let code_hash = |_| Some(polkadot_primitives::Hash::repeat_byte(1).into());
+		let relay_parent = cumulus_primitives_core::relay_chain::Header {
+			parent_hash: Default::default(),
+			number: 7,
+			state_root: polkadot_primitives::Hash::repeat_byte(2),
+			extrinsics_root: Default::default(),
+			digest: Default::default(),
+		};
+
+		let genesis = header(0, None);
+		let first = child(&genesis, Some(0));
+		let second = child(&first, Some(1));
+		let unstored = child(&second, Some(0));
+		for header in [&genesis, &first, &second, &unstored] {
+			backend
+				.blockchain()
+				.insert(
+					header.hash(),
+					header.clone(),
+					None,
+					Some(vec![]),
+					NewBlockState::Best,
+					true,
+				)
+				.expect("in-memory insert succeeds; qed");
+		}
+		let proofs = [vec![vec![1u8]], vec![vec![1u8], vec![2u8]]].map(StorageProof::new);
+		for (header, proof) in [&first, &second].into_iter().zip(&proofs) {
+			let pairs: Vec<_> =
+				cumulus_client_resubmission_store::prepare_resubmission_aux_data::<TestBlock>(
+					header.hash(),
+					Arc::new(proof.clone()),
+					relay_parent.clone(),
+					3,
+					1_000,
+				)
+				.collect();
+			let pairs: Vec<_> = pairs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
+			AuxStore::insert_aux(&*backend, &pairs, &[])
+				.expect("in-memory aux insert succeeds; qed");
+		}
+
+		let bundle = vec![first.clone(), second.clone()];
+		let parts = ResubmittableSegment::<TestBlock>::new(bundle)
+			.hydrate_whole(&*backend, &code_hash, &store)
+			.expect("both blocks are stored; qed");
+		assert_eq!(parts.len(), 1);
+		let hashes: Vec<_> = parts[0].blocks.iter().map(|b| b.header().hash()).collect();
+		assert_eq!(hashes, vec![first.hash(), second.hash()]);
+		assert_eq!(parts[0].proof, StorageProof::merge(proofs));
+		assert_eq!(parts[0].parent_header, genesis);
+		assert_eq!(parts[0].relay_parent, relay_parent.hash());
+		assert_eq!(parts[0].relay_parent_session, 3);
+		assert_eq!(parts[0].validation_data.max_pov_size, 1_000);
+		assert_eq!(parts[0].validation_data.relay_parent_storage_root, relay_parent.state_root);
+
+		let with_unstored = || vec![first.clone(), second.clone(), unstored.clone()];
+		let segment = ResubmittableSegment::<TestBlock>::new(with_unstored());
+		assert!(segment.hydrate_whole(&*backend, &code_hash, &store).is_none());
+		let segment = ResubmittableSegment::<TestBlock>::new(with_unstored());
+		assert_eq!(segment.hydrate(&*backend, &code_hash, &store).len(), 1);
 	}
 
 	/// The block numbers in each grouped bundle.

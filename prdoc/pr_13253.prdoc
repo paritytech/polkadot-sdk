@@ -1,0 +1,19 @@
+title: 'cumulus: advertise to all scheduling parents in the case of RC forks'
+doc:
+- audience: Node Dev
+  description: |
+    When the relay chain forks at the scheduling parent's height, a V3 collator picks one
+    sibling from its local view and loses the whole slot's work if it picks the loser. The
+    blocks themselves are fine in that case: under V3 the scheduling parent only decides core
+    assignment and author eligibility, while the blocks execute against the relay parent. So
+    after the main submission, a dedicated task also submits the segment under every
+    same-height sibling that BABE fork choice has not already ruled out and whose header chain
+    reaches the same internal scheduling parent. This runs in a task of its own, so the
+    collation task never waits for sibling lookups or rebuilds, and rebuilds the segment from
+    the resubmission store.
+
+    Limits: there is no effect at `relay_parent_offset == 0`, where the scheduling parent is the
+    relay parent, and a segment goes to at most 2 siblings.
+crates:
+- name: cumulus-client-consensus-aura
+  bump: patch
