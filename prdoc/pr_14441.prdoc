@@ -1,0 +1,25 @@
+title: 'eth-rpc: report cumulativeGasUsed in transaction receipts'
+doc:
+- audience: Node Operator
+  description: |-
+    `eth_getTransactionReceipt` and `eth_getBlockReceipts` returned `cumulativeGasUsed: 0x0` for
+    every transaction. They now return the gas used in the block up to and including the
+    transaction, which is the value the block's `receiptsRoot` commits to.
+
+    Upgrading eth-rpc is enough. It needs no runtime upgrade, configuration change or resync, and
+    receipts of old blocks are corrected too. Indexers that stored `cumulativeGasUsed` from eth-rpc
+    have to fetch those receipts again.
+- audience: Node Dev
+  description: |-
+    `ReceiptInfo::new` takes a new argument, `cumulative_gas_used`, right after `gas_used`. Pass the
+    sum of `gas_used` over the block's transactions up to and including this one:
+
+    ```rust
+    // Before
+    ReceiptInfo::new(.., effective_gas_price, gas_used, success, ..)
+    // After
+    ReceiptInfo::new(.., effective_gas_price, gas_used, cumulative_gas_used, success, ..)
+    ```
+crates:
+- name: pallet-revive-eth-rpc
+  bump: major
