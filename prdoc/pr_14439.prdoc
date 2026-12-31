@@ -1,0 +1,22 @@
+title: 'Snowbridge: Ethereum Heze Upgrade Support'
+doc:
+- audience: Runtime Dev
+  description: |-
+    Adds the Heze fork to the Snowbridge Ethereum beacon light client.
+
+    `ForkVersions` has a new `heze` field. Runtimes that configure the light client must add it,
+    with `epoch: u64::MAX` until the fork epoch is known, and set the real epoch before the fork.
+
+crates:
+- name: snowbridge-beacon-primitives
+  bump: major
+- name: snowbridge-pallet-ethereum-client
+  bump: major
+- name: snowbridge-pallet-inbound-queue
+  bump: none
+- name: snowbridge-pallet-inbound-queue-v2
+  bump: none
+- name: bridge-hub-rococo-runtime
+  bump: patch
+- name: bridge-hub-westend-runtime
+  bump: patch

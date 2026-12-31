@@ -150,7 +150,11 @@ parameter_types! {
 		gloas: Fork {
 			version: hex!("80733183"),
 			epoch: 3000,
-		}
+		},
+		heze: Fork {
+			version: hex!("08000000"),
+			epoch: 5000,
+		},
 	};
 }
 

@@ -632,6 +632,9 @@ pub mod pallet {
 
 		/// Returns the fork version based on the current epoch.
 		pub(super) fn select_fork_version(fork_versions: &ForkVersions, epoch: u64) -> ForkVersion {
+			if epoch >= fork_versions.heze.epoch {
+				return fork_versions.heze.version;
+			}
 			if epoch >= fork_versions.gloas.epoch {
 				return fork_versions.gloas.version;
 			}

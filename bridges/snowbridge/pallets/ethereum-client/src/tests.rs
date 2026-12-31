@@ -232,6 +232,7 @@ fn compute_fork_version() {
 		electra: Fork { version: [0, 0, 0, 5], epoch: 50 },
 		fulu: Fork { version: [0, 0, 0, 6], epoch: 60 },
 		gloas: Fork { version: [0, 0, 0, 7], epoch: 70 },
+		heze: Fork { version: [0, 0, 0, 8], epoch: 80 },
 	};
 	new_tester().execute_with(|| {
 		assert_eq!(EthereumBeaconClient::select_fork_version(&mock_fork_versions, 0), [0, 0, 0, 0]);
@@ -259,6 +260,14 @@ fn compute_fork_version() {
 		assert_eq!(
 			EthereumBeaconClient::select_fork_version(&mock_fork_versions, 50),
 			[0, 0, 0, 5]
+		);
+		assert_eq!(
+			EthereumBeaconClient::select_fork_version(&mock_fork_versions, 79),
+			[0, 0, 0, 7]
+		);
+		assert_eq!(
+			EthereumBeaconClient::select_fork_version(&mock_fork_versions, 80),
+			[0, 0, 0, 8]
 		);
 	});
 }
@@ -1188,6 +1197,7 @@ mod gloas_branches {
 			electra: fork(100),
 			fulu: fork(150),
 			gloas: fork(200),
+			heze: fork(250),
 		};
 		let slot = |epoch: u64| epoch * SLOTS_PER_EPOCH as u64;
 
@@ -1199,6 +1209,8 @@ mod gloas_branches {
 			// fulu shares electra's indices
 			(150, 169, 86, 87, 69, 25, PayloadHeaderRoot),
 			(200, 735, 2945, 2946, 352, 2856, BlockHash),
+			// heze shares gloas's indices
+			(250, 735, 2945, 2946, 352, 2856, BlockHash),
 		] {
 			let s = slot(epoch);
 			assert_eq!(
@@ -1460,6 +1472,41 @@ mod gloas_sync_committee {
 				SLOTS_PER_EPOCH as u64,
 			));
 			assert_eq!(version, forks.gloas.version);
+		});
+	}
+
+	/// The Heze boundary follows the same rule: its first slot still signs under Gloas, and the
+	/// next slot signs under Heze.
+	#[test]
+	fn heze_version_signs_from_the_second_slot_of_its_epoch() {
+		new_tester().execute_with(|| {
+			let forks = ChainForkVersions::get();
+			let boundary = forks.heze.epoch * (SLOTS_PER_EPOCH as u64);
+			let validators_root = H256::repeat_byte(0x44);
+
+			for (signature_slot, version) in
+				[(boundary, forks.gloas.version), (boundary + 1, forks.heze.version)]
+			{
+				let header = BeaconHeader {
+					slot: signature_slot - 1,
+					proposer_index: 0,
+					parent_root: H256::repeat_byte(0x11),
+					state_root: H256::repeat_byte(0x22),
+					body_root: H256::repeat_byte(0x33),
+				};
+				let domain = EthereumBeaconClient::compute_domain(
+					crate::config::DOMAIN_SYNC_COMMITTEE.to_vec(),
+					version,
+					validators_root,
+				)
+				.unwrap();
+
+				assert_eq!(
+					EthereumBeaconClient::signing_root(&header, validators_root, signature_slot)
+						.unwrap(),
+					EthereumBeaconClient::compute_signing_root(&header, domain).unwrap(),
+				);
+			}
 		});
 	}
 
