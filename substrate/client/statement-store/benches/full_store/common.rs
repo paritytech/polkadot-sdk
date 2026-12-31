@@ -274,11 +274,20 @@ pub fn match_all(topics: &[Topic]) -> OptimizedTopicFilter {
 
 /// Size of the snapshot that a subscription to the statements carrying all of `topics` returns.
 pub fn snapshot_len(store: &Store, topics: &[Topic]) -> usize {
-	store
-		.subscribe_statement(match_all(topics))
-		.expect("subscribes to the store")
-		.0
-		.len()
+	read_snapshot(store, match_all(topics))
+}
+
+/// Subscribes to `filter` and reads its whole snapshot, returning the number of statements.
+pub fn read_snapshot(store: &Store, filter: OptimizedTopicFilter) -> usize {
+	let (mut cursor, _stream) = store.subscribe_statement(filter).expect("subscribes to the store");
+	let mut len = 0;
+	loop {
+		let batch = store.next_snapshot_batch(&mut cursor).expect("reads the snapshot");
+		len += batch.statements.len();
+		if batch.done {
+			return len;
+		}
+	}
 }
 
 /// Global limits with headroom above the fixture size, so ordinary write benches never trigger

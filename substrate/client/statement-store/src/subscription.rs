@@ -49,7 +49,10 @@ use futures::{Stream, StreamExt};
 use itertools::Itertools;
 use parking_lot::Mutex;
 
-use crate::LOG_TARGET;
+use crate::{
+	snapshot::{SnapshotBatch, SnapshotCursor},
+	LOG_TARGET,
+};
 use sc_utils::id_sequence::SeqID;
 use sp_core::{traits::SpawnNamed, Bytes, Encode};
 pub use sp_statement_store::StatementStore;
@@ -76,12 +79,17 @@ pub enum AddFilterError {
 pub trait StatementStoreSubscriptionApi: Send + Sync {
 	/// Subscribe to statements matching the topic filter.
 	///
-	/// Returns existing matching statements, a sender channel to send matched statements and a
-	/// stream for receiving matched statements when they arrive.
+	/// Returns a cursor over the matching statements already stored, read with
+	/// [`Self::next_snapshot_batch`], and a stream of matching statements admitted later. Each
+	/// statement is delivered by exactly one of the two.
 	fn subscribe_statement(
 		&self,
 		topic_filter: OptimizedTopicFilter,
-	) -> Result<(Vec<Vec<u8>>, async_channel::Sender<StatementEvent>, SubscriptionStatementsStream)>;
+	) -> Result<(SnapshotCursor, SubscriptionStatementsStream)>;
+
+	/// Reads the next part of the statements stored before the subscription started. Blocking.
+	/// A batch may be empty without being the last one.
+	fn next_snapshot_batch(&self, cursor: &mut SnapshotCursor) -> Result<SnapshotBatch>;
 }
 
 /// Creates multi-filter subscriptions for the RPC module
