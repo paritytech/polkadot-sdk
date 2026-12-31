@@ -447,7 +447,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f70d83b765fdc080dbcd4f4db70d8d23fe4761f2f02ebfa9146b833900634b4"
 dependencies = [
  "alloy-rlp-derive",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "bytes",
 ]
 
@@ -1181,7 +1181,7 @@ dependencies = [
  "ark-ff-macros 0.5.0",
  "ark-serialize 0.5.0",
  "ark-std 0.5.0",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "digest 0.10.7",
  "educe",
  "itertools 0.13.0",
@@ -1467,7 +1467,7 @@ checksum = "3f4d068aaf107ebcd7dfb52bc748f8030e0fc930ac8e360146ca54c1203088f7"
 dependencies = [
  "ark-serialize-derive 0.5.0",
  "ark-std 0.5.0",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "digest 0.10.7",
  "num-bigint",
  "rayon",
@@ -1723,9 +1723,9 @@ dependencies = [
 
 [[package]]
 name = "arrayvec"
-version = "0.7.8"
+version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "asn1-rs"
@@ -2804,7 +2804,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23285ad32269793932e830392f2fe2f83e26488fd3ec778883a93c8323735780"
 dependencies = [
  "arrayref",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "constant_time_eq 0.3.0",
 ]
 
@@ -2815,7 +2815,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d82033247fd8e890df8f740e407ad4d038debb9eb1f40533fffb32e7d17dc6f7"
 dependencies = [
  "arrayref",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "cc",
  "cfg-if",
  "constant_time_eq 0.3.0",
@@ -6717,7 +6717,7 @@ version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2c7b707106416bb46237cf25b702975015079fc5fa8791232b639bc4619c2de"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "log",
  "nom 8.0.0",
  "once_cell",
@@ -7475,7 +7475,7 @@ version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "139834ddba373bbdd213dffe02c8d110508dcf1726c2be27e8d1f7d7e1856418"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "auto_impl",
  "bytes",
 ]
@@ -7486,7 +7486,7 @@ version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce8dba4714ef14b8274c371879b175aa55b16b30f269663f19d576f380018dc4"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "auto_impl",
  "bytes",
 ]
@@ -9076,7 +9076,7 @@ version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5313b072ce3c597065a808dbf612c4c8e8590bdbf8b579508bf7a762c5eae6cd"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
 ]
 
 [[package]]
@@ -10081,7 +10081,7 @@ version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb948eace373d99de60501a02fb17125d30ac632570de20dccc74370cdd611b9"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "bitvec",
  "byte-slice-cast",
  "bytes",
@@ -10117,7 +10117,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f00e8d8a91334cf68e91fb1dcd0a815909a94b83d71041af3c3510cd29f45ea"
 dependencies = [
  "ark-vrf 0.2.2",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "async-trait",
  "blake2b_simd",
  "bounded-collections 0.3.3",
@@ -11179,7 +11179,7 @@ version = "0.46.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ced237d0bd84bbebb7c2cad4c073160dacb4fe40534963c32ed6d4c6bb7702a3"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "asynchronous-codec 0.7.0",
  "bytes",
  "either",
@@ -12125,7 +12125,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "daa3eb39495d8e2e2947a1d862852c90cc6a4a8845f8b41c8829cb9fcc047f4a"
 dependencies = [
  "arrayref",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "bitflags 1.3.2",
  "blake2 0.10.6",
  "c2-chacha",
@@ -12794,7 +12794,7 @@ version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a652d9771a63711fd3c3deb670acfbe5c30a4072e664d7a3bf5a9e1056ac72c3"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "itoa",
 ]
 
@@ -16491,7 +16491,7 @@ version = "3.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a15486ac3b3e700d322ae8528a4f2da4e15f21e4db68ecc2ad7b7978eeba432"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "bitvec",
  "byte-slice-cast",
  "bytes",
@@ -22763,7 +22763,7 @@ name = "sc-mixnet"
 version = "0.4.0"
 dependencies = [
  "array-bytes 6.2.2",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "blake2 0.10.6",
  "bytes",
  "futures",
@@ -24048,7 +24048,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "844b7645371e6ecdf61ff246ba1958c29e802881a749ae3fb1993675d210d28d"
 dependencies = [
  "arrayref",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "curve25519-dalek-ng",
  "merlin",
  "rand_core 0.6.4",
@@ -24066,7 +24066,7 @@ checksum = "8de18f6d8ba0aad7045f5feae07ec29899c1112584a38509a84ad7b04451eaa0"
 dependencies = [
  "aead",
  "arrayref",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "curve25519-dalek 4.1.3",
  "getrandom_or_panic",
  "merlin",
@@ -24784,7 +24784,7 @@ version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "966e72d77a3b2171bb7461d0cb91f43670c63558c62d7cf42809cae6c8b6b818"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "async-lock",
  "atomic-take",
  "base64 0.22.1",
@@ -24838,7 +24838,7 @@ version = "0.19.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e16e5723359f0048bf64bfdfba64e5732a56847d42c4fd3fe56f18280c813413"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "async-lock",
  "atomic-take",
  "base64 0.22.1",
@@ -24897,7 +24897,7 @@ dependencies = [
  "ark-ed-on-bls12-381-bandersnatch 0.5.0",
  "ark-ff 0.5.0",
  "ark-serialize 0.5.0",
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "async-lock",
  "atomic-take",
  "base32",
@@ -27737,7 +27737,7 @@ version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357c7e453c033c8bb59e912312f9f9ff07c2a9ce7268bcb94f0c828a5b47e58f"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "base64ct",
  "combine",
  "dimpl",
@@ -30915,7 +30915,7 @@ version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50386c99b9c32bd2ed71a55b6dd4040af2580530fae8bdb9a6576571a80d0cca"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "multi-stash",
  "num-derive",
  "num-traits",
@@ -30932,7 +30932,7 @@ version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a19af97fcb96045dd1d6b4d23e2b4abdbbe81723dbc5c9f016eb52145b320063"
 dependencies = [
- "arrayvec 0.7.8",
+ "arrayvec 0.7.9",
  "multi-stash",
  "smallvec",
  "spin 0.9.8",
