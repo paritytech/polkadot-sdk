@@ -426,7 +426,7 @@ fn frame_is_charged_for_the_initial_data_its_memory_is_filled_with() {
 }
 
 #[test]
-fn frame_is_charged_the_benchmark_for_a_zeroed_page() {
+fn frame_is_charged_twice_the_benchmark_for_a_zeroed_page() {
 	run(|| {
 		let per_page = |weight_of: fn(u32) -> Weight| slope(weight_of, 1);
 		let rw_data_page = per_page(<Test as Config>::WeightInfo::pvm_memory_rw_data_per_page);
@@ -445,11 +445,11 @@ fn frame_is_charged_the_benchmark_for_a_zeroed_page() {
 		let base = call_weight(deploy(base), &[]);
 		assert_eq!(
 			call_weight(deploy(more_rw_data), &[]).saturating_sub(base),
-			rw_data_page.saturating_mul(7),
+			rw_data_page.saturating_mul(2 * 7),
 		);
 		assert_eq!(
 			call_weight(deploy(more_stack), &[]).saturating_sub(base),
-			stack_page.saturating_mul(5),
+			stack_page.saturating_mul(2 * 5),
 		);
 	});
 }
