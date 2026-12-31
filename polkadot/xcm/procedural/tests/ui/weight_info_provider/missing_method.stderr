@@ -1,0 +1,16 @@
+error[E0599]: no function or associated item named `initiate_transfer` found for struct `GeneratedWeights` in the current scope
+  --> tests/ui/weight_info_provider/missing_method.rs:74:1
+   |
+41 | struct GeneratedWeights;
+   | ----------------------- function or associated item `initiate_transfer` not found for this struct
+...
+74 | xcm_procedural::impl_xcm_fungible_weight_info_provider!(struct Weights = GeneratedWeights);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function or associated item not found in `GeneratedWeights`
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+note: `XcmFungibleWeightInfo` defines an item `initiate_transfer`, perhaps you need to implement it
+  --> tests/ui/weight_info_provider/missing_method.rs:27:2
+   |
+27 |     pub trait XcmFungibleWeightInfo {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: this error originates in the macro `xcm_procedural::impl_xcm_fungible_weight_info_provider` (in Nightly builds, run with -Z macro-backtrace for more info)

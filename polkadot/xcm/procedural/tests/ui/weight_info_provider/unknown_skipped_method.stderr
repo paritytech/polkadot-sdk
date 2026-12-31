@@ -1,0 +1,5 @@
+error: `not_a_method` is not a method of `XcmGenericWeightInfo`
+  --> tests/ui/weight_info_provider/unknown_skipped_method.rs:23:28
+   |
+23 |     skip = [universal_origin, not_a_method]
+   |                               ^^^^^^^^^^^^
