@@ -21,6 +21,8 @@ use xcm_procedural::{
 
 extern crate self as pallet_xcm_benchmarks;
 
+use xcm_weights::{XcmFungibleWeightInfo, XcmGenericWeightInfo};
+
 pub mod xcm_weights {
 	use frame_support::weights::Weight;
 
@@ -213,19 +215,57 @@ impl DummyWeightInfo {
 	}
 }
 
-impl_xcm_generic_weight_info_provider!(DummyWeightInfo);
-impl_xcm_fungible_weight_info_provider!(DummyWeightInfo);
+/// Generated weights of a runtime that skips every benchmark but `withdraw_asset`.
+struct PartialWeightInfo;
+
+impl PartialWeightInfo {
+	fn withdraw_asset() -> Weight {
+		Weight::from_parts(61, 0)
+	}
+}
+
+impl_xcm_generic_weight_info_provider!(struct GenericWeights = DummyWeightInfo);
+impl_xcm_fungible_weight_info_provider!(struct FungibleWeights = DummyWeightInfo);
+
+impl_xcm_generic_weight_info_provider!(
+	pub struct SkippingGenericWeights = DummyWeightInfo,
+	skip = [universal_origin, exchange_asset],
+);
+impl_xcm_fungible_weight_info_provider!(
+	struct PartialFungibleWeights = PartialWeightInfo,
+	skip = [
+		reserve_asset_deposited,
+		receive_teleported_asset,
+		transfer_asset,
+		transfer_reserve_asset,
+		deposit_asset,
+		deposit_reserve_asset,
+		initiate_reserve_withdraw,
+		initiate_teleport,
+		initiate_transfer,
+	]
+);
 
 #[test]
 fn generic_provider_works() {
-	let w = <DummyWeightInfo as pallet_xcm_benchmarks::xcm_weights::XcmGenericWeightInfo>::
-		exchange_asset();
-	assert_eq!(w, Weight::from_parts(34, 0));
+	assert_eq!(GenericWeights::exchange_asset(), Weight::from_parts(34, 0));
+	assert_eq!(GenericWeights::universal_origin(), Weight::from_parts(27, 0));
 }
 
 #[test]
 fn fungible_provider_works() {
-	let w = <DummyWeightInfo as pallet_xcm_benchmarks::xcm_weights::XcmFungibleWeightInfo>::
-		initiate_transfer();
-	assert_eq!(w, Weight::from_parts(50, 0));
+	assert_eq!(FungibleWeights::initiate_transfer(), Weight::from_parts(50, 0));
+}
+
+#[test]
+fn skipped_methods_weigh_max() {
+	assert_eq!(SkippingGenericWeights::universal_origin(), Weight::MAX);
+	assert_eq!(SkippingGenericWeights::exchange_asset(), Weight::MAX);
+	assert_eq!(SkippingGenericWeights::alias_origin(), Weight::from_parts(31, 0));
+}
+
+#[test]
+fn skipped_methods_do_not_need_a_generated_weight() {
+	assert_eq!(PartialFungibleWeights::withdraw_asset(), Weight::from_parts(61, 0));
+	assert_eq!(PartialFungibleWeights::initiate_transfer(), Weight::MAX);
 }

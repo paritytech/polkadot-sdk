@@ -14,10 +14,10 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
-//! Utilities for weighing XCM messages and assets, used in the XCM pallet benchmarks. Naturally, each
-//! runtime would have its own implementation of these utilities, as the weights for each asset type
-//! may differ. This module attempts to provide a generic implementation that can be used across
-//! different runtimes.
+//! Utilities for weighing XCM messages and assets, used in the XCM pallet benchmarks. Naturally,
+//! each runtime would have its own implementation of these utilities, as the weights for each asset
+//! type may differ. This module attempts to provide a generic implementation that can be used
+//! across different runtimes.
 
 // Relay-chain style runtime weighing is based on asset classification:
 // Typically, runtime recognizes one asset (Balances) and treats everything else as unknown.
@@ -110,6 +110,22 @@ pub trait AssetMatcher {
 pub trait AssetWeigher {
 	fn weigh_assets(assets: &Assets, weight: Weight) -> Weight;
 	fn weigh_asset_filter(assets: &AssetFilter, weight: Weight) -> Weight;
+
+	/// `base` once, plus `per_asset` for each of `assets`.
+	///
+	/// For instructions that send a message: it is sent once, however many assets are transferred.
+	fn weigh_assets_with_base(assets: &Assets, base: Weight, per_asset: Weight) -> Weight {
+		base.saturating_add(Self::weigh_assets(assets, per_asset))
+	}
+
+	/// Same as [`Self::weigh_assets_with_base`], for an `AssetFilter`.
+	fn weigh_asset_filter_with_base(
+		assets: &AssetFilter,
+		base: Weight,
+		per_asset: Weight,
+	) -> Weight {
+		base.saturating_add(Self::weigh_asset_filter(assets, per_asset))
+	}
 }
 
 /// Relay-style [`AssetWeigher`] that delegates to [`AssetMatcher`] classifiers.
@@ -212,12 +228,40 @@ where
 	}
 }
 
+/// Weight of an instruction that does `per_asset` work for each of `assets`.
+///
+/// `Weight::MAX` marks an unsupported instruction. It is kept as is and not passed to the weigher,
+/// which could turn it into a lower weight, for example zero if there are no assets.
+fn weigh_supported_assets<W: AssetWeigher>(assets: &Assets, per_asset: Weight) -> Weight {
+	if per_asset == Weight::MAX {
+		return Weight::MAX;
+	}
+	W::weigh_assets(assets, per_asset)
+}
+
+/// Same as [`weigh_supported_assets`], for an `AssetFilter`.
+fn weigh_supported_asset_filter<W: AssetWeigher>(
+	assets: &AssetFilter,
+	per_asset: Weight,
+) -> Weight {
+	if per_asset == Weight::MAX {
+		return Weight::MAX;
+	}
+	W::weigh_asset_filter(assets, per_asset)
+}
+
 /// Unified configuration for a default [`XcmWeightInfo`] adapter.
 ///
 /// Default behavior:
 /// - fungible instructions scale by configured `AssetWeigher`,
+/// - fungible instructions that send a message (`TransferReserveAsset`, `DepositReserveAsset`,
+///   `InitiateReserveWithdraw`, `InitiateTeleport` and `InitiateTransfer`) are charged their own
+///   weight once, plus the weight of `TransferAsset` for each asset,
+/// - `ExchangeAsset` scales by whichever weighs more, the assets given or the assets received,
 /// - generic instructions use generated generic benchmark weights,
-/// - unsupported instruction families default to `Weight::MAX`.
+/// - unsupported instruction families default to `Weight::MAX`,
+/// - an instruction whose weight is `Weight::MAX`, such as one listed in `skip` of the weight info
+///   provider macros, weighs `Weight::MAX` whatever assets it carries.
 ///
 /// Runtimes can override only the methods that differ from defaults.
 pub trait AutoXcmWeightConfig<Call> {
@@ -225,29 +269,25 @@ pub trait AutoXcmWeightConfig<Call> {
 	type FungibleWeights: XcmFungibleWeightInfo;
 	type AssetWeigher: AssetWeigher;
 
-	fn exchange_asset(_give: &AssetFilter, _receive: &Assets, _maximal: &bool) -> Weight {
-		Weight::MAX
+	fn exchange_asset(give: &AssetFilter, receive: &Assets, _maximal: &bool) -> Weight {
+		let per_asset = <Self::GenericWeights as XcmGenericWeightInfo>::exchange_asset();
+		let give = weigh_supported_asset_filter::<Self::AssetWeigher>(give, per_asset);
+		let receive = weigh_supported_assets::<Self::AssetWeigher>(receive, per_asset);
+		give.max(receive)
 	}
 
 	fn initiate_transfer(
 		remote_fees: &Option<AssetTransferFilter>,
 		assets: &BoundedVec<AssetTransferFilter, MaxAssetTransferFilters>,
 	) -> Weight {
-		let base_weight = <Self::FungibleWeights as XcmFungibleWeightInfo>::initiate_transfer();
-		let mut weight = if let Some(remote_fees) = remote_fees {
-			<Self::AssetWeigher as AssetWeigher>::weigh_asset_filter(
-				remote_fees.inner(),
-				base_weight,
-			)
-		} else {
-			Weight::zero()
-		};
-		for asset_filter in assets {
-			let extra = <Self::AssetWeigher as AssetWeigher>::weigh_asset_filter(
-				asset_filter.inner(),
-				base_weight,
-			);
-			weight = weight.saturating_add(extra);
+		let per_asset = <Self::FungibleWeights as XcmFungibleWeightInfo>::transfer_asset();
+		let mut weight = <Self::FungibleWeights as XcmFungibleWeightInfo>::initiate_transfer();
+		for asset_filter in remote_fees.iter().chain(assets) {
+			weight =
+				weight.saturating_add(<Self::AssetWeigher as AssetWeigher>::weigh_asset_filter(
+					asset_filter.inner(),
+					per_asset,
+				));
 		}
 		weight
 	}
@@ -312,21 +352,21 @@ where
 	Config: AutoXcmWeightConfig<Call>,
 {
 	fn withdraw_asset(assets: &Assets) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::withdraw_asset(),
 		)
 	}
 
 	fn reserve_asset_deposited(assets: &Assets) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::reserve_asset_deposited(),
 		)
 	}
 
 	fn receive_teleported_asset(assets: &Assets) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::receive_teleported_asset(),
 		)
@@ -342,16 +382,17 @@ where
 	}
 
 	fn transfer_asset(assets: &Assets, _dest: &Location) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::transfer_asset(),
 		)
 	}
 
 	fn transfer_reserve_asset(assets: &Assets, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		<Config::AssetWeigher as AssetWeigher>::weigh_assets_with_base(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::transfer_reserve_asset(),
+			<Config::FungibleWeights as XcmFungibleWeightInfo>::transfer_asset(),
 		)
 	}
 
@@ -392,16 +433,17 @@ where
 	}
 
 	fn deposit_asset(assets: &AssetFilter, _dest: &Location) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter(
+		weigh_supported_asset_filter::<Config::AssetWeigher>(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::deposit_asset(),
 		)
 	}
 
 	fn deposit_reserve_asset(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter(
+		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter_with_base(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::deposit_reserve_asset(),
+			<Config::FungibleWeights as XcmFungibleWeightInfo>::transfer_asset(),
 		)
 	}
 
@@ -414,16 +456,18 @@ where
 		_reserve: &Location,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter(
+		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter_with_base(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::initiate_reserve_withdraw(),
+			<Config::FungibleWeights as XcmFungibleWeightInfo>::transfer_asset(),
 		)
 	}
 
 	fn initiate_teleport(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter(
+		<Config::AssetWeigher as AssetWeigher>::weigh_asset_filter_with_base(
 			assets,
 			<Config::FungibleWeights as XcmFungibleWeightInfo>::initiate_teleport(),
+			<Config::FungibleWeights as XcmFungibleWeightInfo>::transfer_asset(),
 		)
 	}
 
@@ -470,7 +514,7 @@ where
 	}
 
 	fn claim_asset(assets: &Assets, _ticket: &Location) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::GenericWeights as XcmGenericWeightInfo>::claim_asset(),
 		)
@@ -489,14 +533,14 @@ where
 	}
 
 	fn burn_asset(assets: &Assets) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::GenericWeights as XcmGenericWeightInfo>::burn_asset(),
 		)
 	}
 
 	fn expect_asset(assets: &Assets) -> Weight {
-		<Config::AssetWeigher as AssetWeigher>::weigh_assets(
+		weigh_supported_assets::<Config::AssetWeigher>(
 			assets,
 			<Config::GenericWeights as XcmGenericWeightInfo>::expect_asset(),
 		)
@@ -668,10 +712,16 @@ mod tests {
 
 	/// Every method returns the flat test weight `W`, so asset-dependent scaling is visible.
 	struct Flat;
+	/// Every method returns `Weight::MAX`, like the methods listed in `skip` of the provider
+	/// macros.
+	struct Skipped;
 	macro_rules! flat {
 		($trait:ident: $($name:ident),*) => {
 			impl $trait for Flat {
 				$(fn $name() -> Weight { W })*
+			}
+			impl $trait for Skipped {
+				$(fn $name() -> Weight { Weight::MAX })*
 			}
 		};
 	}
@@ -711,5 +761,208 @@ mod tests {
 		);
 		assert_eq!(<Weigher as XcmWeightInfo<()>>::hrmp_channel_accepted(&1), Weight::MAX);
 		assert_eq!(<Weigher as XcmWeightInfo<()>>::clear_origin(), W);
+	}
+
+	const TRANSFER_ASSET: Weight = Weight::from_parts(1, 10);
+	const TRANSFER_RESERVE_ASSET: Weight = Weight::from_parts(1_000, 20_000);
+	const DEPOSIT_RESERVE_ASSET: Weight = Weight::from_parts(2_000, 30_000);
+	const INITIATE_RESERVE_WITHDRAW: Weight = Weight::from_parts(3_000, 40_000);
+	const INITIATE_TELEPORT: Weight = Weight::from_parts(4_000, 50_000);
+	const INITIATE_TRANSFER: Weight = Weight::from_parts(5_000, 60_000);
+
+	/// Weights that differ per method, so the base and the per-asset part can be told apart.
+	struct Distinct;
+	impl XcmFungibleWeightInfo for Distinct {
+		fn withdraw_asset() -> Weight {
+			W
+		}
+		fn transfer_asset() -> Weight {
+			TRANSFER_ASSET
+		}
+		fn transfer_reserve_asset() -> Weight {
+			TRANSFER_RESERVE_ASSET
+		}
+		fn reserve_asset_deposited() -> Weight {
+			W
+		}
+		fn initiate_reserve_withdraw() -> Weight {
+			INITIATE_RESERVE_WITHDRAW
+		}
+		fn receive_teleported_asset() -> Weight {
+			W
+		}
+		fn deposit_asset() -> Weight {
+			W
+		}
+		fn deposit_reserve_asset() -> Weight {
+			DEPOSIT_RESERVE_ASSET
+		}
+		fn initiate_teleport() -> Weight {
+			INITIATE_TELEPORT
+		}
+		fn initiate_transfer() -> Weight {
+			INITIATE_TRANSFER
+		}
+	}
+
+	struct DistinctConfig<A>(core::marker::PhantomData<A>);
+	impl<Call, A: AssetWeigher> AutoXcmWeightConfig<Call> for DistinctConfig<A> {
+		type GenericWeights = Flat;
+		type FungibleWeights = Distinct;
+		type AssetWeigher = A;
+	}
+
+	type CountWeigher = CountBasedAssetsAndFilterWeigher<Counts>;
+
+	/// Weights of the single-filter instructions that send a message, without their base weight.
+	fn filter_weights_without_base<A: AssetWeigher>(filter: &AssetFilter) -> [Weight; 3] {
+		let (dest, xcm) = (Location::here(), Xcm(vec![]));
+		type Weigher<A> = AutoXcmWeight<(), DistinctConfig<A>>;
+		[
+			<Weigher<A> as XcmWeightInfo<()>>::deposit_reserve_asset(filter, &dest, &xcm)
+				.saturating_sub(DEPOSIT_RESERVE_ASSET),
+			<Weigher<A> as XcmWeightInfo<()>>::initiate_reserve_withdraw(filter, &dest, &xcm)
+				.saturating_sub(INITIATE_RESERVE_WITHDRAW),
+			<Weigher<A> as XcmWeightInfo<()>>::initiate_teleport(filter, &dest, &xcm)
+				.saturating_sub(INITIATE_TELEPORT),
+		]
+	}
+
+	fn initiate_transfer<A: AssetWeigher>(
+		remote_fees: Option<AssetFilter>,
+		assets: Vec<AssetFilter>,
+	) -> Weight {
+		<AutoXcmWeight<(), DistinctConfig<A>> as XcmWeightInfo<()>>::initiate_transfer(
+			&Location::here(),
+			&remote_fees.map(AssetTransferFilter::Teleport),
+			&false,
+			&BoundedVec::truncate_from(
+				assets.into_iter().map(AssetTransferFilter::ReserveDeposit).collect(),
+			),
+			&Xcm(vec![]),
+		)
+	}
+
+	#[test]
+	fn message_sending_instructions_charge_their_weight_once() {
+		let none = Assets::new();
+		let one: Assets = vec![native(1)].into();
+		let two: Assets = vec![native(1), foreign()].into();
+
+		for (assets, count) in [(none, 0), (one, 1), (two, 2)] {
+			let transfers = TRANSFER_ASSET.saturating_mul(count);
+			assert_eq!(
+				<AutoXcmWeight<(), DistinctConfig<CountWeigher>> as XcmWeightInfo<()>>::
+					transfer_reserve_asset(&assets, &Location::here(), &Xcm(vec![])),
+				TRANSFER_RESERVE_ASSET.saturating_add(transfers)
+			);
+			assert_eq!(
+				filter_weights_without_base::<CountWeigher>(&AssetFilter::Definite(assets)),
+				[transfers; 3]
+			);
+		}
+
+		// `Wild(All)` is `Counts::max_assets` transfers, but still a single message.
+		assert_eq!(
+			filter_weights_without_base::<CountWeigher>(&AssetFilter::Wild(All)),
+			[TRANSFER_ASSET.saturating_mul(10); 3]
+		);
+	}
+
+	#[test]
+	fn initiate_transfer_charges_its_weight_once() {
+		let one = || AssetFilter::Definite(native(1).into());
+		let two = || AssetFilter::Definite(vec![native(1), foreign()].into());
+		let expected =
+			|count| INITIATE_TRANSFER.saturating_add(TRANSFER_ASSET.saturating_mul(count));
+
+		// The message is sent even if there is nothing to transfer.
+		assert_eq!(initiate_transfer::<CountWeigher>(None, vec![]), expected(0));
+		assert_eq!(initiate_transfer::<CountWeigher>(Some(one()), vec![]), expected(1));
+		assert_eq!(initiate_transfer::<CountWeigher>(None, vec![two()]), expected(2));
+		assert_eq!(initiate_transfer::<CountWeigher>(Some(one()), vec![one(), two()]), expected(4));
+		assert_eq!(
+			initiate_transfer::<CountWeigher>(Some(one()), vec![AssetFilter::Wild(All)]),
+			expected(11)
+		);
+	}
+
+	#[test]
+	fn message_sending_instructions_with_unknown_assets_weigh_max() {
+		type M = MatchedAssetWeigher<Matcher>;
+		let unknown = AssetFilter::Definite(foreign().into());
+		assert_eq!(M::weigh_asset_filter_with_base(&unknown, W, W), Weight::MAX);
+		assert_eq!(initiate_transfer::<M>(Some(unknown), vec![]), Weight::MAX);
+	}
+
+	/// Ignores the given weight, like a runtime that charges ERC20 assets a fixed gas limit.
+	struct FixedAssetsWeigher;
+	impl AssetsWeigher for FixedAssetsWeigher {
+		fn weigh_assets(assets: &Assets, _weight: Weight) -> Weight {
+			W.saturating_mul(assets.len() as u64)
+		}
+	}
+
+	struct SkippedConfig;
+	impl<Call> AutoXcmWeightConfig<Call> for SkippedConfig {
+		type GenericWeights = Skipped;
+		type FungibleWeights = Skipped;
+		type AssetWeigher = CountBasedAssetsAndFilterWeigher<Counts, FixedAssetsWeigher>;
+	}
+
+	#[test]
+	fn skipped_instructions_weigh_max_whatever_assets_they_carry() {
+		type Weigher = AutoXcmWeight<(), SkippedConfig>;
+		let (here, xcm) = (Location::here(), Xcm(vec![]));
+
+		for assets in [Assets::new(), native(1).into()] {
+			for weight in [
+				<Weigher as XcmWeightInfo<()>>::withdraw_asset(&assets),
+				<Weigher as XcmWeightInfo<()>>::reserve_asset_deposited(&assets),
+				<Weigher as XcmWeightInfo<()>>::receive_teleported_asset(&assets),
+				<Weigher as XcmWeightInfo<()>>::transfer_asset(&assets, &here),
+				<Weigher as XcmWeightInfo<()>>::transfer_reserve_asset(&assets, &here, &xcm),
+				<Weigher as XcmWeightInfo<()>>::claim_asset(&assets, &here),
+				<Weigher as XcmWeightInfo<()>>::burn_asset(&assets),
+				<Weigher as XcmWeightInfo<()>>::expect_asset(&assets),
+			] {
+				assert_eq!(weight, Weight::MAX);
+			}
+
+			let filter = AssetFilter::Definite(assets.clone());
+			for weight in [
+				<Weigher as XcmWeightInfo<()>>::deposit_asset(&filter, &here),
+				<Weigher as XcmWeightInfo<()>>::deposit_reserve_asset(&filter, &here, &xcm),
+				<Weigher as XcmWeightInfo<()>>::initiate_reserve_withdraw(&filter, &here, &xcm),
+				<Weigher as XcmWeightInfo<()>>::initiate_teleport(&filter, &here, &xcm),
+				<Weigher as XcmWeightInfo<()>>::exchange_asset(&filter, &assets, &true),
+			] {
+				assert_eq!(weight, Weight::MAX);
+			}
+		}
+
+		let initiate_transfer = <Weigher as XcmWeightInfo<()>>::initiate_transfer(
+			&here,
+			&None,
+			&false,
+			&BoundedVec::new(),
+			&xcm,
+		);
+		assert_eq!(initiate_transfer, Weight::MAX);
+	}
+
+	#[test]
+	fn exchange_asset_charges_the_heavier_side() {
+		type Weigher = AutoXcmWeight<(), FlatConfig>;
+		let one: Assets = native(1).into();
+		let two: Assets = vec![native(1), foreign()].into();
+
+		for (give, receive, count) in [(&one, &two, 2), (&two, &one, 2), (&one, &one, 1)] {
+			let give = AssetFilter::Definite(give.clone());
+			assert_eq!(
+				<Weigher as XcmWeightInfo<()>>::exchange_asset(&give, receive, &true),
+				W.saturating_mul(count)
+			);
+		}
 	}
 }

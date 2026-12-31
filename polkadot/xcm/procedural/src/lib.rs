@@ -100,12 +100,45 @@ pub fn derive_num_variants(input: TokenStream) -> TokenStream {
 		.into()
 }
 
+/// Defines a type that implements `pallet_xcm_benchmarks::xcm_weights::XcmGenericWeightInfo` by
+/// forwarding to the weights generated for `pallet_xcm_benchmarks::generic`.
+///
+/// Benchmarks that the runtime skips have no generated weight and must be listed in `skip`; their
+/// weight is `Weight::MAX`. A missing method that is not listed is a compile error. Weights that
+/// exist can be listed too, which disables them: do so for instructions that the runtime does not
+/// support, even if they are benchmarked.
+///
+/// ```ignore
+/// impl_xcm_generic_weight_info_provider!(
+/// 	pub struct GenericWeights = pallet_xcm_benchmarks_generic::WeightInfo<Runtime>,
+/// 	skip = [universal_origin, exchange_asset]
+/// );
+/// ```
 #[proc_macro]
 pub fn impl_xcm_generic_weight_info_provider(input: TokenStream) -> TokenStream {
-	weight_info_provider::impl_generic_provider(input)
+	weight_info_provider::impl_generic_provider(input.into())
+		.unwrap_or_else(syn::Error::into_compile_error)
+		.into()
 }
 
+/// Defines a type that implements `pallet_xcm_benchmarks::xcm_weights::XcmFungibleWeightInfo` by
+/// forwarding to the weights generated for `pallet_xcm_benchmarks::fungible`.
+///
+/// Takes the same input as [`impl_xcm_generic_weight_info_provider!`], including `skip`.
+///
+/// Be careful when skipping `transfer_asset`: its weight is also what `TransferReserveAsset`,
+/// `DepositReserveAsset`, `InitiateReserveWithdraw`, `InitiateTeleport` and `InitiateTransfer` are
+/// charged for each asset, on top of their own weight. Skipping it makes these instructions weigh
+/// `Weight::MAX` too, unless they carry no assets.
+///
+/// ```ignore
+/// impl_xcm_fungible_weight_info_provider!(
+/// 	pub struct FungibleWeights = pallet_xcm_benchmarks_fungible::WeightInfo<Runtime>
+/// );
+/// ```
 #[proc_macro]
 pub fn impl_xcm_fungible_weight_info_provider(input: TokenStream) -> TokenStream {
-	weight_info_provider::impl_fungible_provider(input)
+	weight_info_provider::impl_fungible_provider(input.into())
+		.unwrap_or_else(syn::Error::into_compile_error)
+		.into()
 }
