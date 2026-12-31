@@ -1,0 +1,23 @@
+title: 'pallet-revive: charge zeroed frame memory twice its benchmark'
+doc:
+- audience: Runtime Dev
+  description: "Follow up to #14298, which charges a PVM frame for the memory the\
+    \ interpreter sets up when the frame starts.\n\n  The interpreter zeroes that\
+    \ memory with the `memset` of the runtime, a loop that stores one word at a time.\
+    \ The executor compiles the runtime to native code and aligns functions, not loops.\
+    \ Depending on the size of the code in front of it, the loop lies within one 64\
+    \ byte line of that code or across two. Across two lines it takes about twice\
+    \ as long per word (measured on AMD Zen+ and Zen 2). Any change to a runtime can\
+    \ move the function, so the runtime a benchmark ran on and the runtime a chain\
+    \ executes can differ in this, and a benchmark cannot choose which case it measures.\n\
+    \nChanges:\n  - `PvmMemoryToken` charges zeroed pages (read-write data without\
+    \ initial contents, and stack) `ZEROING_FACTOR = 2` times their benchmark.\n \
+    \ - Pages with initial contents are copied, not zeroed. Their benchmark copies\
+    \ from an odd offset, and that copy takes the same time wherever its loop lies,\
+    \ so they are charged once as before.\n  - The benchmarks are unchanged, so the\
+    \ weights do not need to be regenerated.\n\nEffect on contracts: starting a frame\
+    \ costs more ref time. A contract built with resolc defaults declares 33 pages\
+    \ of read-write data and 32 pages of stack. With the current weights its frame\
+    \ is charged about 58 \xB5s instead of 29 \xB5s. Proof size and storage deposits\
+    \ are not affected."
+crates: []
