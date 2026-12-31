@@ -1795,7 +1795,8 @@ impl NetworkBehaviour for Notifications {
 								debug_assert!(matches!(
 									connec_state,
 									ConnectionState::OpenDesiredByRemote |
-										ConnectionState::Closing | ConnectionState::Opening
+										ConnectionState::Closing |
+										ConnectionState::Opening
 								));
 							}
 						} else {

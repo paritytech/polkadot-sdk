@@ -344,11 +344,9 @@ mod tests {
 					[u8; 32],
 					LegacyLaneId,
 					(),
-				>::rewards_account(RewardsAccountParams::new(
-					lane_id,
-					*bridged_chain_id,
-					owner
-				)))
+				>::rewards_account(
+					RewardsAccountParams::new(lane_id, *bridged_chain_id, owner)
+				))
 				.to_ss58check_with_version(expected_ss58.into())
 			);
 		}

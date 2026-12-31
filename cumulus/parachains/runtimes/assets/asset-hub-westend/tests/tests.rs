@@ -3681,8 +3681,8 @@ mod remote_test {
 				.iter()
 				.find(|(_, info)| {
 					info.refcount == 0 &&
-						info.deposit > 0 && before::NativeDepositOf::get(&pallet_account, &info.owner) ==
-						0
+						info.deposit > 0 &&
+						before::NativeDepositOf::get(&pallet_account, &info.owner) == 0
 				})
 				.map(|(hash, info)| (*hash, info.owner.clone(), info.deposit));
 

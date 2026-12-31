@@ -869,10 +869,10 @@ impl<T: Config> Pallet<T> {
 									MaybeHashed::Hash(h) => {
 										let bounded = Bounded::from_legacy_hash(h);
 										// Check that the call can be decoded in the new runtime.
-										if let Err(err) = T::Preimages::peek::<
-											<T as Config>::RuntimeCall,
-										>(&bounded)
-										{
+										if let Err(err) =
+											T::Preimages::peek::<<T as Config>::RuntimeCall>(
+												&bounded,
+											) {
 											log::error!(
 												"Dropping undecodable call {:?}: {:?}",
 												&h,

@@ -1533,9 +1533,11 @@ pub(crate) mod tests {
 			}
 
 			// import next relay chain header and next parachain head
-			let (state_root, proof, parachains) = prepare_parachain_heads_proof::<
-				RegularParachainHeader,
-			>(vec![(1, head_data(1, heads_to_keep))]);
+			let (state_root, proof, parachains) =
+				prepare_parachain_heads_proof::<RegularParachainHeader>(vec![(
+					1,
+					head_data(1, heads_to_keep),
+				)]);
 			proceed(heads_to_keep, state_root);
 			let expected_weight = weight_of_import_parachain_1_head(&proof, true);
 			let result = import_parachain_1_head(heads_to_keep, state_root, parachains, proof);
@@ -1888,9 +1890,11 @@ pub(crate) mod tests {
 			let mut relay_block_number = 0;
 			for i in 0..2 {
 				// import free GRANDPA header
-				let (state_root, proof, parachains) = prepare_parachain_heads_proof::<
-					RegularParachainHeader,
-				>(vec![(2, head_data(2, 5 + i))]);
+				let (state_root, proof, parachains) =
+					prepare_parachain_heads_proof::<RegularParachainHeader>(vec![(
+						2,
+						head_data(2, 5 + i),
+					)]);
 				relay_block_number = relay_block_number + FreeHeadersInterval::get();
 				proceed(relay_block_number, state_root);
 				assert_eq!(

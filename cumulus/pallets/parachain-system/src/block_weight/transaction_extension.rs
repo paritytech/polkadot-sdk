@@ -115,7 +115,8 @@ impl<
 		TargetBlockRate,
 		const MAX_TRANSACTION_TO_CONSIDER: u32,
 		const ALLOW_NORMAL: bool,
-	> DynamicMaxBlockWeight<Config, Inner, TargetBlockRate, MAX_TRANSACTION_TO_CONSIDER, ALLOW_NORMAL>
+	>
+	DynamicMaxBlockWeight<Config, Inner, TargetBlockRate, MAX_TRANSACTION_TO_CONSIDER, ALLOW_NORMAL>
 where
 	Config: crate::Config,
 	TargetBlockRate: Get<u32>,
@@ -461,7 +462,8 @@ where
 		self_implicit: Self::Implicit,
 		inherited_implication: &impl Implication,
 		source: TransactionSource,
-	) -> Result<(ValidTransaction, Self::Val, Config::RuntimeOrigin), TransactionValidityError> {
+	) -> Result<(ValidTransaction, Self::Val, Config::RuntimeOrigin), TransactionValidityError>
+	{
 		Self::pre_validate_extrinsic(info, len)?;
 
 		self.0

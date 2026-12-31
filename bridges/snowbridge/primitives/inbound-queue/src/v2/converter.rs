@@ -215,12 +215,14 @@ where
 
 	/// Get sovereign account of Ethereum on Asset Hub.
 	fn bridge_owner() -> Result<AccountId, ConvertMessageError> {
-		let account =
-			ExternalConsensusLocationsConverterFor::<
-				AssetHubUniversal<LocalNetwork, AssetHubParaId>,
-				AccountId,
-			>::convert_location(&Location::new(2, [GlobalConsensus(EthereumNetwork::get())]))
-			.ok_or(ConvertMessageError::CannotReanchor)?;
+		let account = ExternalConsensusLocationsConverterFor::<
+			AssetHubUniversal<LocalNetwork, AssetHubParaId>,
+			AccountId,
+		>::convert_location(&Location::new(
+			2,
+			[GlobalConsensus(EthereumNetwork::get())],
+		))
+		.ok_or(ConvertMessageError::CannotReanchor)?;
 
 		Ok(account)
 	}

@@ -429,7 +429,8 @@ fn reserved_balance_should_prevent_reclaim_count() {
 			assert_ok!(Balances::transfer_allow_death(Some(4).into(), 5, 256 * 1 + 0x69));
 			assert_eq!(Balances::total_balance(&5), 256 * 1 + 0x69);
 
-			assert!(Balances::slash_reserved(&2, 256 * 19 + 1).1.is_zero()); // account 2 gets slashed
+			assert!(Balances::slash_reserved(&2, 256 * 19 + 1).1.is_zero()); // account 2 gets
+																			 // slashed
 
 			// "reserve" account reduced to 255 (below ED) so account no longer consuming
 			assert_ok!(System::dec_providers(&2));
@@ -1086,8 +1087,8 @@ fn slash_does_not_take_from_reserve() {
 fn slash_consumed_slash_full_works() {
 	ExtBuilder::default().existential_deposit(100).build_and_execute_with(|| {
 		Balances::make_free_balance_be(&1, 1_000);
-		assert_ok!(System::inc_consumers(&1)); // <-- Reference counter added here is enough for all tests
-										 // Slashed completed in full
+		assert_ok!(System::inc_consumers(&1)); // <-- Reference counter added here is enough for all
+											   // tests Slashed completed in full
 		assert_eq!(Balances::slash(&1, 900), (NegativeImbalance::new(900), 0));
 		// Account is still alive
 		assert!(System::account_exists(&1));
@@ -1098,8 +1099,8 @@ fn slash_consumed_slash_full_works() {
 fn slash_consumed_slash_over_works() {
 	ExtBuilder::default().existential_deposit(100).build_and_execute_with(|| {
 		Balances::make_free_balance_be(&1, 1_000);
-		assert_ok!(System::inc_consumers(&1)); // <-- Reference counter added here is enough for all tests
-										 // Slashed completed in full
+		assert_ok!(System::inc_consumers(&1)); // <-- Reference counter added here is enough for all
+											   // tests Slashed completed in full
 		assert_eq!(Balances::slash(&1, 1_000), (NegativeImbalance::new(900), 100));
 		// Account is still alive
 		assert!(System::account_exists(&1));
@@ -1110,8 +1111,8 @@ fn slash_consumed_slash_over_works() {
 fn slash_consumed_slash_partial_works() {
 	ExtBuilder::default().existential_deposit(100).build_and_execute_with(|| {
 		Balances::make_free_balance_be(&1, 1_000);
-		assert_ok!(System::inc_consumers(&1)); // <-- Reference counter added here is enough for all tests
-										 // Slashed completed in full
+		assert_ok!(System::inc_consumers(&1)); // <-- Reference counter added here is enough for all
+											   // tests Slashed completed in full
 		assert_eq!(Balances::slash(&1, 800), (NegativeImbalance::new(800), 0));
 		// Account is still alive
 		assert!(System::account_exists(&1));

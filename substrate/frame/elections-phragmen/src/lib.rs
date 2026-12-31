@@ -1064,7 +1064,8 @@ impl<T: Config> Pallet<T> {
 							votes.iter().enumerate().map(|(vote_position, who)| {
 								(
 									(T::MaxVotesPerVoter::get() as usize)
-										.saturating_sub(vote_position) as u32,
+										.saturating_sub(vote_position)
+										as u32,
 									who,
 								)
 							}) {

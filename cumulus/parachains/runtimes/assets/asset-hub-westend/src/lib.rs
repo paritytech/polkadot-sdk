@@ -997,10 +997,11 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 						RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
 							proxy_type: ProxyType::StakingOperator,
 							..
-						}) | RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
-						proxy_type: ProxyType::StakingOperator,
-						..
-					})
+						}) |
+						RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						})
 				)
 			},
 			ProxyType::NominationPools => {
@@ -1013,9 +1014,11 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Staking(pallet_staking_async::Call::kick { .. }) |
 					RuntimeCall::StakingRcClient(
 						pallet_staking_async_rc_client::Call::set_keys { .. }
-					) | RuntimeCall::StakingRcClient(
-					pallet_staking_async_rc_client::Call::purge_keys { .. }
-				) | RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
+					) |
+					RuntimeCall::StakingRcClient(
+						pallet_staking_async_rc_client::Call::purge_keys { .. }
+					) |
+					RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
 					RuntimeCall::Session(pallet_session::Call::purge_keys { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
@@ -1948,9 +1951,9 @@ impl EthExtra for EthExtraImpl {
 				Runtime,
 				pallet_asset_conversion_tx_payment::ChargeAssetTxPayment<Runtime>,
 			>::new_skip_pgas(
-				pallet_asset_conversion_tx_payment::ChargeAssetTxPayment::<Runtime>::from(
-					tip, None,
-				),
+				pallet_asset_conversion_tx_payment::ChargeAssetTxPayment::<
+				Runtime,
+			>::from(tip, None)
 			),
 			frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
 			pallet_revive::evm::tx_extension::SetOrigin::<Runtime>::new_from_eth_transaction(),

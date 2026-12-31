@@ -2292,7 +2292,8 @@ where
 
 		let ed = T::Currency::minimum_balance();
 		let ed_refund = if ed_paid_by_origin.contains(contract_account) &&
-			dust == 0 && T::Currency::total_balance(contract_account) == ed &&
+			dust == 0 &&
+			T::Currency::total_balance(contract_account) == ed &&
 			<System<T>>::consumers(contract_account) == 0
 		{
 			Self::best_effort(&contract_address, "refund the existential deposit", || {

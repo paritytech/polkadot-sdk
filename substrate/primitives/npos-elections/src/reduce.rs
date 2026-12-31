@@ -141,7 +141,8 @@ fn reduce_4<A: IdentifierT>(assignments: &mut Vec<StakedAssignment<A>>) -> u32 {
 						.distribution
 						.iter()
 						.filter(|(t, _)| *t == v1 || *t == v2)
-						.count() != 2
+						.count() !=
+						2
 					{
 						continue;
 					}

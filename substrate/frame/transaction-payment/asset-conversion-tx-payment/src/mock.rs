@@ -277,7 +277,8 @@ impl pallet_asset_conversion::Config for Runtime {
 	type MaxSwapFee = MaxSwapFee;
 	type LiquidityWithdrawalFee = LiquidityWithdrawalFee;
 	type MaxSwapPathLength = MaxSwapPathLength;
-	type MintMinLiquidity = ConstU64<100>; // 100 is good enough when the main currency has 12 decimals.
+	type MintMinLiquidity = ConstU64<100>; // 100 is good enough when the main currency has 12
+										   // decimals.
 	type WeightInfo = ();
 	pallet_asset_conversion::runtime_benchmarks_enabled! {
 		type BenchmarkHelper = ();

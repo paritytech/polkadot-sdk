@@ -553,7 +553,8 @@ fn poc_permissionless_forged_receipt_bypasses_verifier_and_injects_xcm() {
 		));
 
 		// Unlimited mint ...
-		let token_key: [u8; 20] = [0x42; 20]; // the "token address" that the XCM will try to mint to the attacker
+		let token_key: [u8; 20] = [0x42; 20]; // the "token address" that the XCM will try to mint
+											  // to the attacker
 		let token_value: u128 = 1_000_000_000_000_000_000u128;
 
 		// Minting to the attacker itself

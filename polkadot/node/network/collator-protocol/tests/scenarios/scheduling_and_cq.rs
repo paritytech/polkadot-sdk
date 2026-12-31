@@ -449,7 +449,8 @@ mod cq_position_window {
 
 		// Exactly one V1 fetch this round.
 		let _ = w.expect_any_fetch();
-		let _ = Candidate::for_para_at(PARA_A, w.leaf()); // unused — keeps the explicit "V1 dedup" intent visible
+		let _ = Candidate::for_para_at(PARA_A, w.leaf()); // unused — keeps the explicit "V1 dedup"
+														  // intent visible
 		w.base.sim.expect_count(
 			|e| matches!(e, Effect::SendRequest { .. }),
 			1,

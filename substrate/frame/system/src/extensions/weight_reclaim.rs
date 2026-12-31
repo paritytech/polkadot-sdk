@@ -367,7 +367,9 @@ mod tests {
 			// Do the bare post dispatch
 			assert_ok!(<WeightReclaim<Test> as TransactionExtension<
 				<Test as Config>::RuntimeCall,
-			>>::bare_post_dispatch(&info, &mut post_info.clone(), len, &Ok(())));
+			>>::bare_post_dispatch(
+				&info, &mut post_info.clone(), len, &Ok(())
+			));
 
 			// Ensure the accurate refund from benchmark is used
 			assert_eq!(

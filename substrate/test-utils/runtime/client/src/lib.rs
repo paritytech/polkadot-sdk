@@ -185,7 +185,10 @@ pub trait TestClientBuilderExt<B>: Sized {
 }
 
 impl<B> TestClientBuilderExt<B>
-	for TestClientBuilder<client::LocalCallExecutor<substrate_test_runtime::Block, B, WasmExecutor>, B>
+	for TestClientBuilder<
+		client::LocalCallExecutor<substrate_test_runtime::Block, B, WasmExecutor>,
+		B,
+	>
 where
 	B: sc_client_api::backend::Backend<substrate_test_runtime::Block> + 'static,
 {

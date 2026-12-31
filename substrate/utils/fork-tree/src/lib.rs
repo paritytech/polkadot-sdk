@@ -542,7 +542,8 @@ where
 				let is_descendant =
 					!is_finalized && root.number > number && is_descendent_of(hash, &root.hash)?;
 				let is_ancestor = !is_finalized &&
-					!is_descendant && root.number < number &&
+					!is_descendant &&
+					root.number < number &&
 					is_descendent_of(&root.hash, hash)?;
 				(is_finalized, is_descendant, is_ancestor)
 			};
@@ -917,7 +918,8 @@ mod node_implementation {
 				self.preorder().zip(other.preorder()).all(|(a, b)| {
 					a.hash == b.hash &&
 						a.number == b.number &&
-						a.data == b.data && a.children.len() == b.children.len()
+						a.data == b.data &&
+						a.children.len() == b.children.len()
 				})
 		}
 	}

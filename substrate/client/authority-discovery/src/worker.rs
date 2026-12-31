@@ -797,7 +797,8 @@ where
 				.map(|creation_time| {
 					u128::decode(&mut &creation_time.timestamp[..]).unwrap_or_default()
 				})
-				.unwrap_or_default(); // 0 is a sane default for records that do not have creation time present.
+				.unwrap_or_default(); // 0 is a sane default for records that do not have creation
+									  // time present.
 
 		let current_record_info = self.last_known_records.get(&record_key);
 		// If record creation time is older than the current record creation time,
@@ -895,7 +896,8 @@ where
 			.map(|creation_time| {
 				u128::decode(&mut &creation_time.timestamp[..]).unwrap_or_default()
 			})
-			.unwrap_or_default(); // 0 is a sane default for records that do not have creation time present.
+			.unwrap_or_default(); // 0 is a sane default for records that do not have creation time
+								  // present.
 
 		let addresses: Vec<Multiaddr> = authority_record
 			.addresses
@@ -918,7 +920,8 @@ where
 		let remote_peer_id = single(addresses.iter().map(|a| get_peer_id(&a)))
 			.map_err(|_| Error::ReceivingDhtValueFoundEventWithDifferentPeerIds)? // different peer_id in records
 			.flatten()
-			.ok_or(Error::ReceivingDhtValueFoundEventWithNoPeerIds)?; // no records with peer_id in them
+			.ok_or(Error::ReceivingDhtValueFoundEventWithNoPeerIds)?; // no records with peer_id in
+																	  // them
 
 		// At this point we know all the valid multiaddresses from the record, know that
 		// each of them belong to the same PeerId, we just need to check if the record is

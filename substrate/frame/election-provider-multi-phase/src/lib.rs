@@ -2002,7 +2002,8 @@ mod feasibility_check {
 					.iter_mut()
 					.filter(|(v, _)| *v == VoterIndex::from(7u32))
 					.map(|(v, _)| *v = 8)
-					.count() > 0
+					.count() >
+					0
 			);
 			assert_noop!(
 				MultiPhase::feasibility_check(solution, COMPUTE),

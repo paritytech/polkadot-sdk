@@ -374,7 +374,8 @@ impl CumulusDigestItem {
 				},
 				_ => false,
 			})
-			.count() <= 1
+			.count() <=
+			1
 		{
 			core_info
 				.map(CoreInfoExistsAtMaxOnce::Once)

@@ -267,7 +267,8 @@ impl PrestateTrace {
 	/// Returns the pre and post trace info.
 	pub fn state_mut(
 		&mut self,
-	) -> (&mut BTreeMap<H160, PrestateTraceInfo>, Option<&mut BTreeMap<H160, PrestateTraceInfo>>) {
+	) -> (&mut BTreeMap<H160, PrestateTraceInfo>, Option<&mut BTreeMap<H160, PrestateTraceInfo>>)
+	{
 		match self {
 			PrestateTrace::Prestate(pre) => (pre, None),
 			PrestateTrace::DiffMode { pre, post } => (pre, Some(post)),

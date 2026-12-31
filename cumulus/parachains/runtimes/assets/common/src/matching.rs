@@ -102,7 +102,8 @@ impl<
 		SelfParaId: Get<ParaId>,
 		L: TryFrom<Location> + TryInto<Location> + Clone + Debug,
 		ReserveProvider: ProvideAssetReserves<Location, ForeignAssetReserveData>,
-	> ContainsPair<L, L> for NonTeleportableAssetFromTrustedReserve<SelfParaId, ReserveProvider, L>
+	> ContainsPair<L, L>
+	for NonTeleportableAssetFromTrustedReserve<SelfParaId, ReserveProvider, L>
 {
 	fn contains(a: &L, b: &L) -> bool {
 		tracing::trace!(target: "xcm::contains", ?a, ?b, "NonTeleportableAssetFromTrustedReserve");
@@ -194,7 +195,8 @@ impl<
 	}
 }
 impl<AssetsAllowedNetworks: Contains<Location>, OriginLocation: Get<Location>>
-	ContainsPair<Asset, Location> for RemoteAssetFromLocation<AssetsAllowedNetworks, OriginLocation>
+	ContainsPair<Asset, Location>
+	for RemoteAssetFromLocation<AssetsAllowedNetworks, OriginLocation>
 {
 	fn contains(asset: &Asset, origin: &Location) -> bool {
 		tracing::trace!(target: "xcm:contains", ?asset, ?origin, "RemoteAssetFromLocation");

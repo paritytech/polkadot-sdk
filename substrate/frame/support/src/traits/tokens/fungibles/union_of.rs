@@ -182,7 +182,8 @@ impl<
 		Criterion: Convert<AssetKind, Either<Left::AssetId, Right::AssetId>>,
 		AssetKind: AssetId,
 		AccountId,
-	> fungibles::roles::Inspect<AccountId> for UnionOf<Left, Right, Criterion, AssetKind, AccountId>
+	> fungibles::roles::Inspect<AccountId>
+	for UnionOf<Left, Right, Criterion, AssetKind, AccountId>
 {
 	fn owner(asset: Self::AssetId) -> Option<AccountId> {
 		match Criterion::convert(asset) {
@@ -318,7 +319,8 @@ impl<
 		Criterion: Convert<AssetKind, Either<Left::AssetId, Right::AssetId>>,
 		AssetKind: AssetId,
 		AccountId,
-	> fungibles::InspectFreeze<AccountId> for UnionOf<Left, Right, Criterion, AssetKind, AccountId>
+	> fungibles::InspectFreeze<AccountId>
+	for UnionOf<Left, Right, Criterion, AssetKind, AccountId>
 {
 	type Id = Left::Id;
 	fn balance_frozen(asset: Self::AssetId, id: &Self::Id, who: &AccountId) -> Self::Balance {
@@ -428,7 +430,8 @@ impl<
 		Criterion: Convert<AssetKind, Either<Left::AssetId, Right::AssetId>>,
 		AssetKind: AssetId,
 		AccountId,
-	> fungibles::UnbalancedHold<AccountId> for UnionOf<Left, Right, Criterion, AssetKind, AccountId>
+	> fungibles::UnbalancedHold<AccountId>
+	for UnionOf<Left, Right, Criterion, AssetKind, AccountId>
 {
 	fn set_balance_on_hold(
 		asset: Self::AssetId,

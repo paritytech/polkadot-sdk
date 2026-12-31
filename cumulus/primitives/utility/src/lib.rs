@@ -167,7 +167,8 @@ impl<
 		Fungibles: fungibles::Inspect<AccountId, Balance = u128, AssetId: Into<Location> + 'static>
 			+ fungibles::Balanced<AccountId, OnDropCredit: 'static, OnDropDebt: 'static>,
 		OnUnbalanced: OnUnbalancedT<fungibles::Credit<AccountId, Fungibles>>,
-	> WeightTrader for TakeFirstAssetTrader<AccountId, FeeCharger, Matcher, Fungibles, OnUnbalanced>
+	> WeightTrader
+	for TakeFirstAssetTrader<AccountId, FeeCharger, Matcher, Fungibles, OnUnbalanced>
 {
 	fn new() -> Self {
 		Self { fee_held: None, weight_held: Weight::zero(), _phantom_data: PhantomData }
@@ -908,7 +909,8 @@ mod test_trader {
 			fn charge_weight_in_fungibles(
 				_: <TestAssets as fungibles::Inspect<TestAccountId>>::AssetId,
 				_: Weight,
-			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError> {
+			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError>
+			{
 				Ok(AMOUNT)
 			}
 		}
@@ -1045,7 +1047,8 @@ mod test_trader {
 			fn charge_weight_in_fungibles(
 				_: <TestAssets as fungibles::Inspect<TestAccountId>>::AssetId,
 				_: Weight,
-			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError> {
+			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError>
+			{
 				Ok(REQUIRED_AMOUNT)
 			}
 		}
@@ -1191,7 +1194,8 @@ mod test_trader {
 			fn charge_weight_in_fungibles(
 				_: <TestAssets as fungibles::Inspect<TestAccountId>>::AssetId,
 				weight: Weight,
-			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError> {
+			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError>
+			{
 				match weight.ref_time() {
 					1_000 => Ok(BUY_FEE),
 					500 => Ok(BUY_FEE - REFUND_FEE),
@@ -1319,7 +1323,8 @@ mod test_trader {
 			fn charge_weight_in_fungibles(
 				_: <TestAssets as fungibles::Inspect<TestAccountId>>::AssetId,
 				_: Weight,
-			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError> {
+			) -> Result<<TestAssets as fungibles::Inspect<TestAccountId>>::Balance, XcmError>
+			{
 				Ok(0)
 			}
 		}

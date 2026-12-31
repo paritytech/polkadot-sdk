@@ -137,7 +137,13 @@ impl<
 		Priority: Get<TransactionPriority>,
 		SlashAccount: Get<T::AccountId>,
 	> BridgeRuntimeFilterCall<T::AccountId, T::RuntimeCall>
-	for CheckAndBoostBridgeParachainsTransactions<T, ParachainsInstance, Para, Priority, SlashAccount>
+	for CheckAndBoostBridgeParachainsTransactions<
+		T,
+		ParachainsInstance,
+		Para,
+		Priority,
+		SlashAccount,
+	>
 where
 	T: pallet_bridge_relayers::Config + pallet_bridge_parachains::Config<ParachainsInstance>,
 	ParachainsInstance: 'static,

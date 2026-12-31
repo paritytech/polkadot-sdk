@@ -500,18 +500,19 @@ pub mod v2 {
 		// Migrate one entry from `IdentityOf` to `UsernameOf`, if it has a username associated with
 		// it. Remove the entry if there was no real identity associated with the account.
 		pub(crate) fn identity_step(maybe_last_key: Option<HashedKey>) -> StepResultOf<T> {
-			if let Some(mut last_key) =
-				IdentityOf::<T>::translate_next::<
-					(
-						Registration<
-							BalanceOf<T>,
-							<T as pallet::Config>::MaxRegistrars,
-							<T as pallet::Config>::IdentityInformation,
-						>,
-						Option<Username<T>>,
-					),
-					_,
-				>(maybe_last_key.map(|b| b.to_vec()), |account, (identity, maybe_username)| {
+			if let Some(mut last_key) = IdentityOf::<T>::translate_next::<
+				(
+					Registration<
+						BalanceOf<T>,
+						<T as pallet::Config>::MaxRegistrars,
+						<T as pallet::Config>::IdentityInformation,
+					>,
+					Option<Username<T>>,
+				),
+				_,
+			>(
+				maybe_last_key.map(|b| b.to_vec()),
+				|account, (identity, maybe_username)| {
 					if let Some(primary_username) = maybe_username {
 						UsernameOf::<T>::insert(&account, primary_username);
 					}
@@ -520,7 +521,8 @@ pub mod v2 {
 					} else {
 						None
 					}
-				}) {
+				},
+			) {
 				last_key.truncate(HashedKey::bound());
 				MigrationState::Identity(
 					HashedKey::try_from(last_key)

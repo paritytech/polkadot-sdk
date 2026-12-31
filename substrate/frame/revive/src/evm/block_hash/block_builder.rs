@@ -337,7 +337,8 @@ mod test {
 			let _size = hb.key.len() +
 				hb.value.as_slice().len() +
 				hb.stack.len() * 33 +
-				masks_len + hb.rlp_buf.len();
+				masks_len +
+				hb.rlp_buf.len();
 		}
 
 		hb.root().0.into()

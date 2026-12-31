@@ -261,7 +261,10 @@ where
 }
 
 impl<F>
-	MockAssignmentCriteria<fn() -> HashMap<polkadot_primitives::CoreIndex, criteria::OurAssignment>, F>
+	MockAssignmentCriteria<
+		fn() -> HashMap<polkadot_primitives::CoreIndex, criteria::OurAssignment>,
+		F,
+	>
 {
 	fn check_only(f: F) -> Self {
 		MockAssignmentCriteria(Default::default, f)

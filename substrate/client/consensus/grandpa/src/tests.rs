@@ -124,7 +124,8 @@ impl TestNetFactory for GrandpaTestNet {
 	fn make_block_import(
 		&self,
 		client: PeersClient,
-	) -> (BlockImportAdapter<Self::BlockImport>, Option<BoxJustificationImport<Block>>, PeerData) {
+	) -> (BlockImportAdapter<Self::BlockImport>, Option<BoxJustificationImport<Block>>, PeerData)
+	{
 		let (client, backend) = (client.as_client(), client.as_backend());
 		let (import, link) = block_import(
 			client.clone(),

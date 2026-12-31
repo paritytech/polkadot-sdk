@@ -1673,7 +1673,9 @@ fn post_dispatch_ok_when_pool_asset_dusted_post_withdraw() {
 					_,
 					_,
 					_,
-				>>::pool_address(&NativeOrWithId::Native, &NativeOrWithId::WithId(asset_id))
+				>>::pool_address(
+					&NativeOrWithId::Native, &NativeOrWithId::WithId(asset_id)
+				)
 				.unwrap();
 			let pool_asset_balance = Assets::balance(asset_id, &pool_account);
 			assert!(pool_asset_balance > 0);

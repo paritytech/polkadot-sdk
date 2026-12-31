@@ -2294,7 +2294,8 @@ impl State {
 				if resend == Resend::Yes &&
 					config.resend_unfinalized_period.as_ref().map_or(false, |p| {
 						block_age > 0 &&
-							block_age % p == 0 && diff_from_min_age == 0 &&
+							block_age % p == 0 &&
+							diff_from_min_age == 0 &&
 							can_resend_at_this_age
 					}) {
 					// Retry sending to all peers.

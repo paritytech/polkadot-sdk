@@ -932,7 +932,8 @@ where
 			.hashed_prefixes
 			.iter()
 			.filter(|p| *p != DEFAULT_CHILD_STORAGE_KEY_PREFIX)
-			.count() == 0
+			.count() ==
+			0
 		{
 			info!(
 				target: LOG_TARGET,

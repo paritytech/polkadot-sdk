@@ -872,7 +872,8 @@ pub(crate) mod tests {
 		async fn unrewarded_relayers_state(
 			&self,
 			id: TargetHeaderIdOf<TestMessageLane>,
-		) -> Result<(TargetHeaderIdOf<TestMessageLane>, UnrewardedRelayersState), TestError> {
+		) -> Result<(TargetHeaderIdOf<TestMessageLane>, UnrewardedRelayersState), TestError>
+		{
 			Ok((
 				id,
 				UnrewardedRelayersState {
@@ -900,7 +901,8 @@ pub(crate) mod tests {
 		async fn prove_messages_receiving(
 			&self,
 			id: TargetHeaderIdOf<TestMessageLane>,
-		) -> Result<(TargetHeaderIdOf<TestMessageLane>, TestMessagesReceivingProof), TestError> {
+		) -> Result<(TargetHeaderIdOf<TestMessageLane>, TestMessagesReceivingProof), TestError>
+		{
 			Ok((id, self.data.lock().target_latest_received_nonce))
 		}
 

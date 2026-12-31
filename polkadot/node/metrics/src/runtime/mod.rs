@@ -122,7 +122,8 @@ impl RuntimeMetricsProvider {
 		self.with_histograms_lock_held(|mut hashmap| {
 			hashmap
 				.entry(name.to_owned())
-				.and_modify(|histogram| histogram.observe(value as f64 / 1_000_000_000.0)); // ns to sec
+				.and_modify(|histogram| histogram.observe(value as f64 / 1_000_000_000.0)); // ns to
+																							// sec
 			Ok(())
 		})
 	}

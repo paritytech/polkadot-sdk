@@ -162,7 +162,8 @@ impl Config for Test {
 	type MaxSwapFee = MaxSwapFee;
 	type LiquidityWithdrawalFee = LiquidityWithdrawalFee;
 	type MaxSwapPathLength = ConstU32<4>;
-	type MintMinLiquidity = ConstU128<100>; // 100 is good enough when the main currency has 12 decimals.
+	type MintMinLiquidity = ConstU128<100>; // 100 is good enough when the main currency has 12
+											// decimals.
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = ();
 }

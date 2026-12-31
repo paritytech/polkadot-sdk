@@ -171,7 +171,8 @@ fn maybe_set_mixnodes(
 					target: LOG_TARGET,
 					"Session {session_index}: Error getting mixnodes from runtime: {err}"
 				);
-				Err(CoreMixnodesErr::Transient) // Just leave the session slot empty; try again next block
+				Err(CoreMixnodesErr::Transient) // Just leave the session slot empty; try again next
+				                                // block
 			},
 		}
 	});

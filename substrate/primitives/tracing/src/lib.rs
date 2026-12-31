@@ -335,7 +335,8 @@ pub mod test_log_capture {
 		/// ```
 		pub fn get_logs(&self) -> String {
 			let raw_logs = String::from_utf8(self.buffer.lock().unwrap().clone()).unwrap();
-			let ansi_escape = regex::Regex::new(r"\x1B\[[0-9;]*[mK]").unwrap(); // Regex to match ANSI codes
+			let ansi_escape = regex::Regex::new(r"\x1B\[[0-9;]*[mK]").unwrap(); // Regex to match
+																				// ANSI codes
 			ansi_escape.replace_all(&raw_logs, "").to_string() // Remove ANSI codes
 		}
 

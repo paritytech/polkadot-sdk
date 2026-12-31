@@ -202,7 +202,9 @@ mod integrity_tests {
 			// let's say we are relaying largest relay chain headers
 			let tx_call_size = max_expected_submit_finality_proof_arguments_size::<
 				Runtime::BridgedChain,
-			>(true, Runtime::BridgedChain::MAX_AUTHORITIES_COUNT * 2 / 3 + 1);
+			>(
+				true, Runtime::BridgedChain::MAX_AUTHORITIES_COUNT * 2 / 3 + 1
+			);
 
 			// finally we are able to estimate transaction size and weight
 			let transaction_size = base_tx_size.saturating_add(tx_call_size);
@@ -399,7 +401,8 @@ mod integrity_tests {
 			// default "overhead" constant
 			let messages_proof_size = <Runtime as pallet_bridge_messages::Config<
 				MessagesInstance,
-			>>::WeightInfo::expected_extra_storage_proof_size()
+			>>::WeightInfo::expected_extra_storage_proof_size(
+			)
 			.saturating_mul(2)
 			.saturating_div(3)
 			.saturating_add(estimated_message_size)
