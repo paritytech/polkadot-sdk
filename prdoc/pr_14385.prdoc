@@ -1,0 +1,16 @@
+title: 'Remove Interweb bootnodes from Polkadot and Paseo chain specs'
+
+doc:
+- audience: Node Operator
+  description: |-
+    Removes the five Interweb bootnode multiaddrs from the embedded Polkadot relay
+    chain spec (`polkadot/node/service/chain-specs/polkadot.json`) and two old
+    Metaspan bootnode multiaddrs from the embedded Paseo chain spec
+    (`polkadot/node/service/chain-specs/paseo.json`). Interweb is decommissioning
+    its bootnode infrastructure on 1 January 2027, and the old `boot.metaspan.io`
+    entries no longer resolve.
+    No crate API or runtime code changes.
+
+crates:
+- name: polkadot-service
+  bump: none
