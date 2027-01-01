@@ -18,7 +18,10 @@ use crate::{ChargePGAS, Event, Val, mock::*};
 use frame_support::{assert_ok, weights::Weight};
 use pallet_balances::Call as BalancesCall;
 use pallet_transaction_payment::ChargeTransactionPayment;
-use sp_runtime::traits::{DispatchTransaction, TransactionExtension, TxBaseImplication};
+use sp_runtime::{
+	traits::{DispatchTransaction, TransactionExtension, TxBaseImplication},
+	transaction_validity::InvalidTransaction,
+};
 
 type Ext = ChargePGAS<Runtime, ChargeTransactionPayment<Runtime>>;
 
@@ -273,6 +276,77 @@ fn skip_pgas_always_delegates_to_inner() {
 				ext.validate_and_prepare(Some(ALICE).into(), &call, &info, len, 0).unwrap();
 
 			assert_eq!(Balances::free_balance(ALICE), native_initial - fee);
+			assert_eq!(Assets::balance(PGAS_ASSET_ID, ALICE), pgas_initial);
+		});
+}
+
+/// A tip cannot be paid in PGAS: even with enough PGAS the inner extension charges fee and tip in
+/// native, and the tip raises the priority.
+#[test]
+fn tipped_transaction_uses_inner() {
+	let native_initial = 1_000;
+	let pgas_initial = 1_000;
+	let tip = 5;
+	ExtBuilder::default()
+		.with_native(vec![(ALICE, native_initial)])
+		.with_pgas(vec![(ALICE, pgas_initial)])
+		.build()
+		.execute_with(|| {
+			let call = pgas_call();
+			let len = 10;
+			let info = info_from_weight(Weight::from_parts(7, 0));
+			let fee =
+				pallet_transaction_payment::Pallet::<Runtime>::compute_fee(len as u32, &info, tip);
+
+			let priority = |tip| {
+				ChargePGAS::<Runtime, _>::from(ChargeTransactionPayment::<Runtime>::from(tip))
+					.validate_only(
+						Some(ALICE).into(),
+						&call,
+						&info,
+						len,
+						sp_runtime::transaction_validity::TransactionSource::External,
+						0,
+					)
+					.unwrap()
+					.0
+					.priority
+			};
+			assert!(priority(tip) > priority(0));
+
+			let ext = ChargePGAS::from(ChargeTransactionPayment::<Runtime>::from(tip));
+			let (pre, _) =
+				ext.validate_and_prepare(Some(ALICE).into(), &call, &info, len, 0).unwrap();
+			assert_ok!(<Ext as TransactionExtension<RuntimeCall>>::post_dispatch_details(
+				pre,
+				&info,
+				&default_post_info(),
+				len,
+				&Ok(()),
+			));
+
+			assert_eq!(Balances::free_balance(ALICE), native_initial - fee);
+			assert_eq!(Assets::balance(PGAS_ASSET_ID, ALICE), pgas_initial);
+		});
+}
+
+/// A signer holding only PGAS cannot tip: the inner extension rejects the transaction instead of
+/// the tip being dropped.
+#[test]
+fn tipped_transaction_with_only_pgas_is_rejected() {
+	let pgas_initial = 1_000;
+	ExtBuilder::default()
+		.with_pgas(vec![(ALICE, pgas_initial)])
+		.build()
+		.execute_with(|| {
+			let call = pgas_call();
+			let info = info_from_weight(Weight::from_parts(7, 0));
+			let ext = Ext::from(ChargeTransactionPayment::<Runtime>::from(5));
+
+			assert_eq!(
+				ext.validate_and_prepare(Some(ALICE).into(), &call, &info, 10, 0).map(|_| ()),
+				Err(InvalidTransaction::Payment.into()),
+			);
 			assert_eq!(Assets::balance(PGAS_ASSET_ID, ALICE), pgas_initial);
 		});
 }

@@ -1,0 +1,17 @@
+title: 'pgas-allowance: do not silently drop transaction tips'
+doc:
+- audience: [Runtime Dev, Runtime User]
+  description: |-
+    `ChargePGAS` now takes the PGAS path only for transactions without a tip. A tipped transaction
+    is handled by the wrapped extension, which charges fee and tip and derives the priority from
+    it, so a signer holding only PGAS has to submit without a tip.
+
+    The wrapped extension has to implement the new
+    `pallet_transaction_payment::TransactionTip` trait.
+crates:
+- name: pallet-pgas-allowance
+  bump: major
+- name: pallet-transaction-payment
+  bump: minor
+- name: pallet-asset-conversion-tx-payment
+  bump: minor
