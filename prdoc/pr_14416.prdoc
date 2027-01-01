@@ -1,0 +1,11 @@
+title: Remove broken manual pallet task resolution
+doc:
+- audience: Runtime Dev
+  description: |-
+    Removes the untested, non-compiling attribute-less manual task resolution fallback
+    (`resolve_manual_tasks_impl` and `resolve_manual_task_enum`) from `#[frame_support::pallet]`
+    and requires `#[pallet::tasks_experimental]` on `TasksDef`. Explicit macro-based tasks
+    (`#[pallet::tasks_experimental]` and `#[pallet::task_enum]`) are unchanged.
+crates:
+- name: frame-support-procedural
+  bump: patch

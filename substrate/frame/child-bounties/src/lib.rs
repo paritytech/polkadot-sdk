@@ -378,11 +378,12 @@ pub mod pallet {
 					// Ensure child-bounty curator fee is less than child-bounty value.
 					ensure!(fee < child_bounty.value, BountiesError::<T>::InvalidFee);
 
-					// Add child-bounty curator fee to the cumulative sum. To be
+					// Replace the child-bounty curator fee in the cumulative sum. To be
 					// subtracted from the parent bounty curator when claiming
-					// bounty.
+					// bounty. The previous fee is still part of the sum if a curator
+					// was proposed before and then unassigned.
 					ChildrenCuratorFees::<T>::mutate(parent_bounty_id, |value| {
-						*value = value.saturating_add(fee)
+						*value = value.saturating_sub(child_bounty.fee).saturating_add(fee)
 					});
 
 					// Update the child-bounty curator fee.
@@ -796,10 +797,17 @@ pub mod pallet {
 				.map(Some)
 				.or_else(|_| T::RejectOrigin::ensure_origin(origin).map(|_| None))?;
 
-			// Ensure parent bounty exist, get parent curator.
-			let (parent_curator, _) = Self::ensure_bounty_active(parent_bounty_id)?;
-
-			ensure!(maybe_sender.map_or(true, |sender| parent_curator == sender), BadOrigin);
+			// A signed caller must be the active parent curator. `RejectOrigin` is
+			// allowed to force cleanup even after the parent leaves the active state.
+			if let Some(sender) = maybe_sender {
+				let (parent_curator, _) = Self::ensure_bounty_active(parent_bounty_id)?;
+				ensure!(parent_curator == sender, BadOrigin);
+			} else {
+				ensure!(
+					pallet_bounties::Bounties::<T>::contains_key(parent_bounty_id),
+					BountiesError::<T>::InvalidIndex,
+				);
+			}
 
 			Self::impl_close_child_bounty(parent_bounty_id, child_bounty_id)?;
 			Ok(())

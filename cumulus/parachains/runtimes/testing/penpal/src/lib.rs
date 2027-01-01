@@ -184,6 +184,7 @@ pub type Migrations = (
 		Runtime,
 		pallet_session::migrations::v1::InitOffenceSeverity<Runtime>,
 	>,
+	pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 );
 
 /// Executive: handles dispatch to the various modules.
@@ -613,6 +614,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 	type SchedulingSignatureVerifier = ();
+	type ConsumptionRecordSource = ();
 }
 
 impl parachain_info::Config for Runtime {}

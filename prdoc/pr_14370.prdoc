@@ -1,0 +1,15 @@
+title: 'pallet-asset-conversion: quotes check the pool can take the input asset'
+
+doc:
+- audience: Runtime Dev
+  description: |-
+    `quote_price_exact_tokens_for_tokens` and `quote_price_tokens_for_exact_tokens` now
+    check that the pool account can take in the asset being sold, and return `None` if it can't,
+    e.g. when the pool's asset account is blocked. A swap pays its input into the pool account,
+    so with this check a quote is only given for a swap that can actually go through.
+
+crates:
+- name: pallet-asset-conversion
+  bump: patch
+- name: pallet-asset-conversion-tx-payment
+  bump: patch

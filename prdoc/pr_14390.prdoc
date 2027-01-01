@@ -1,0 +1,12 @@
+title: 'asset-test-utils: buy unlimited weight in the native teleport test'
+
+doc:
+- audience: Runtime Dev
+  description: |-
+    `teleports_for_native_asset_works` no longer hard-codes the weight limit of its
+    `BuyExecution`. It uses `Unlimited`, as the other tests in the crate do, so the test
+    follows the weights of the runtime under test.
+
+crates:
+- name: asset-test-utils
+  bump: patch

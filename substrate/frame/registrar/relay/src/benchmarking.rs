@@ -23,7 +23,7 @@ use frame_support::traits::Get;
 use frame_system::RawOrigin;
 // The registry refuses smaller code, and both upgrade benchmarks go through it.
 use polkadot_primitives::MIN_CODE_SIZE;
-use registrar_primitives::{MessageToRelay, MessageToRelayV1};
+use registrar_primitives::{MessageToRelay, MessageToRelayV1, ParaRequest, ParaRequestV1};
 use sp_runtime::traits::{BlakeTwo256, Hash, Saturating};
 
 /// A para id no benchmark setup will collide on.
@@ -263,6 +263,46 @@ mod benchmarks {
 			.into(),
 		);
 		Ok(())
+	}
+
+	/// Relaying a para's request. Setting the head is the worst case: it carries the head data and
+	/// is the only request with a check of its own.
+	#[benchmark]
+	fn relay(h: Linear<0, { T::MaxHeadDataSize::get() }>) -> Result<(), BenchmarkError> {
+		let origin =
+			T::RelayCallOrigin::try_successful_origin().map_err(|_| BenchmarkError::Weightless)?;
+		let para_id: ParaId = T::RelayCallOrigin::ensure_origin(origin.clone())
+			.map_err(|_| BenchmarkError::Weightless)?
+			.into();
+		let request =
+			ParaRequest::V1(ParaRequestV1::SetCurrentHead { head: alloc::vec![2u8; h as usize] });
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, request);
+
+		frame_system::Pallet::<T>::assert_last_event(
+			<T as Config>::RuntimeEvent::from(Event::<T>::Relayed { para_id }).into(),
+		);
+		Ok(())
+	}
+
+	/// `on_poll` sending `n` reports the transport refused earlier.
+	#[benchmark]
+	fn retry_failed_reports(n: Linear<0, { T::MaxFailedReports::get() }>) {
+		let report = Report {
+			para_id: PARA_ID,
+			message_id: u64::MAX,
+			kind: ReportKind::CodeUpgrade(Ok(u32::MAX)),
+		};
+		let reports = alloc::vec![report; n as usize];
+		FailedReports::<T>::put(BoundedVec::truncate_from(reports));
+
+		#[block]
+		{
+			Pallet::<T>::retry_failed_reports(&mut WeightMeter::new());
+		}
+
+		assert!(Pallet::<T>::failed_reports_is_empty());
 	}
 
 	impl_benchmark_test_suite!(Pallet, crate::mock::new_test_ext(), crate::mock::Test);

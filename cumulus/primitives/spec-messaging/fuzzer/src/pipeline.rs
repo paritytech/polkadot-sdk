@@ -30,7 +30,7 @@ use arbitrary::Arbitrary;
 use cumulus_primitives_spec_messaging::{
 	build_requires,
 	streams_root::{gen_stream_proof, streams_root, TreeStep},
-	ConsumptionRecord, Interval, LiftsBySource, MMRExtensionProof, MmrFrontier, RequiresLift,
+	ConsumptionRecord, Interval, LiftsBySource, MmrExtensionProof, MmrFrontier, RequiresLift,
 	StreamId, StreamsRoot,
 };
 use polkadot_parachain_primitives::primitives::Id as ParaId;
@@ -92,24 +92,7 @@ pub enum PipelineEdit {
 		item: u8,
 		edit: Edit,
 	},
-	AdvanceNodes {
-		source: u8,
-		stream: u8,
-		item: u8,
-		edit: Edit,
-	},
-	AdvanceCount {
-		source: u8,
-		stream: u8,
-		item: u8,
-		count: Count,
-	},
-	DropAdvance {
-		source: u8,
-		stream: u8,
-		item: u8,
-	},
-	/// Inserts the honest proof from `from` to `to` leaves.
+	/// Inserts the honest proof from `from` to `to` leaves; any advance is refused.
 	AddAdvance {
 		source: u8,
 		stream: u8,
@@ -219,7 +202,8 @@ impl Oracle {
 			for (j, &c) in committed.iter().enumerate() {
 				let mut cuts: Vec<u64> = s.cuts[j].iter().map(|x| *x as u64 % (c + 1)).collect();
 				cuts.sort_unstable();
-				let pairs: Vec<(u64, u64)> = cuts.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+				// Each block starts where the previous one ended.
+				let pairs: Vec<(u64, u64)> = cuts.windows(2).map(|p| (p[0], p[1])).collect();
 				let Some(&(_, endpoint)) = pairs.last() else { continue };
 				let mut prev_end = 0;
 				let blocks = pairs
@@ -230,13 +214,8 @@ impl Oracle {
 						Block { base, appended: self.leaves[a as usize..b as usize].to_vec() }
 					})
 					.collect();
-				let advances = pairs
-					.windows(2)
-					.filter(|w| w[1].0 > w[0].1)
-					.map(|w| self.extension(w[0].1, w[1].0).expect("b < a' <= N; qed").clone())
-					.collect();
 				let extension = if endpoint == c {
-					MMRExtensionProof::identity()
+					MmrExtensionProof::identity(&self.frontiers[c as usize])
 				} else {
 					self.extension(endpoint, c).expect("endpoint < c <= N; qed").clone()
 				};
@@ -246,7 +225,7 @@ impl Oracle {
 					stream: stream(j),
 					committed: c,
 					blocks,
-					lift: RequiresLift { advances, extension, tree_proof },
+					lift: RequiresLift { advances: Vec::new(), extension, tree_proof },
 				});
 			}
 			sources.push(Source { para: source(i), committed_root, consumed });
@@ -285,32 +264,13 @@ impl Oracle {
 					}
 				}
 			},
-			AdvanceNodes { source, stream, item, edit } => {
-				if let Some(c) = consumed_mut(sources, *source, *stream) {
-					if let Some(a) = pick(&mut c.lift.advances, *item) {
-						self.apply_bounded(&mut a.connecting_nodes, &[*edit]);
-					}
-				}
-			},
-			AdvanceCount { source, stream, item, count } => {
-				if let Some(c) = consumed_mut(sources, *source, *stream) {
-					if let Some(a) = pick(&mut c.lift.advances, *item) {
-						a.leaf_count = count.get();
-					}
-				}
-			},
-			DropAdvance { source, stream, item } => {
-				if let Some(c) = consumed_mut(sources, *source, *stream) {
-					let len = c.lift.advances.len();
-					if len > 0 {
-						c.lift.advances.remove(*item as usize % len);
-					}
-				}
-			},
 			AddAdvance { source, stream, item, from, to } => {
 				if let Some(c) = consumed_mut(sources, *source, *stream) {
 					let wrap = |x: u8| x as u64 % (N as u64 + 1);
-					let proof = self.extension(wrap(*from), wrap(*to)).cloned().unwrap_or_default();
+					let proof =
+						self.extension(wrap(*from), wrap(*to)).cloned().unwrap_or_else(|| {
+							MmrExtensionProof::identity(&self.frontiers[wrap(*from) as usize])
+						});
 					let at = *item as usize % (c.lift.advances.len() + 1);
 					c.lift.advances.insert(at, proof);
 				}
@@ -377,7 +337,7 @@ impl Oracle {
 							.zip(per_stream)
 							.filter_map(|(c, ivs)| ivs.get(b).map(|i| (c.stream, i.clone())))
 							.collect::<BTreeMap<_, _>>();
-						(s.para, streams)
+						(s.para, streams.into_iter().collect::<Vec<_>>())
 					})
 					.filter(|(_, streams)| !streams.is_empty())
 					.collect(),
@@ -438,8 +398,8 @@ mod tests {
 	fn input(edits: Vec<PipelineEdit>) -> PipelineInput {
 		PipelineInput {
 			sources: [
-				// Commits 41/21/11 leaves. Stream 0 reads 3..10, 15..30 and an empty 30..30,
-				// ending short of 41. Stream 1 reads 0..20. Stream 2 reads nothing.
+				// Commits 41/21/11 leaves. Stream 0 reads 3..10, 10..15, 15..30 and two empty
+				// 30..30, ending short of 41. Stream 1 reads 0..20. Stream 2 reads nothing.
 				SourceInput {
 					committed: Some([40, 20, 10]),
 					cuts: [vec![3, 10, 15, 30, 30, 30], vec![0, 20], vec![]],
@@ -468,20 +428,10 @@ mod tests {
 		let set0 = |slot| Edit::Set { slot, hash: HashChoice::Raw([9; 32]) };
 		let lies = [
 			(0, PipelineEdit::Base { source: 0, stream: 0, item: 1, base: forged }),
-			(0, PipelineEdit::Base { source: 0, stream: 0, item: 1, base: BaseChoice::Prev }),
+			(0, PipelineEdit::Base { source: 0, stream: 0, item: 1, base: BaseChoice::Real(12) }),
 			(0, PipelineEdit::Base { source: 0, stream: 0, item: 2, base: BaseChoice::Real(31) }),
 			(0, PipelineEdit::Appended { source: 0, stream: 0, item: 0, edit: set0(0) }),
-			(0, PipelineEdit::DropAdvance { source: 0, stream: 0, item: 0 }),
-			(0, PipelineEdit::AdvanceNodes { source: 0, stream: 0, item: 1, edit: set0(0) }),
-			(
-				0,
-				PipelineEdit::AdvanceCount {
-					source: 0,
-					stream: 0,
-					item: 0,
-					count: Count::Near(16),
-				},
-			),
+			(0, PipelineEdit::AddAdvance { source: 0, stream: 0, item: 0, from: 10, to: 15 }),
 			(0, PipelineEdit::ExtensionNodes { source: 0, stream: 0, edit: set0(1) }),
 			(0, PipelineEdit::ExtensionCount { source: 0, stream: 1, count: Count::Near(22) }),
 			(0, PipelineEdit::SwapLifts { source: 0, a: 0, b: 1 }),

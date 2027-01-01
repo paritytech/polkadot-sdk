@@ -21,7 +21,7 @@ jsonrpsee = { workspace = true, features = ["client-core", "macros", "server-cor
 sc-chain-spec = { workspace = true, default-features = true }
 # Pool for submitting extrinsics required by "transaction"
 array-bytes = { workspace = true, default-features = true }
-cid = { workspace = true }
+cid = { workspace = true, default-features = true }
 codec = { workspace = true, default-features = true }
 futures = { workspace = true }
 futures-util = { workspace = true }

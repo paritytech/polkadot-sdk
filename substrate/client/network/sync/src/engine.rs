@@ -597,7 +597,8 @@ where
 				_ = self.tick_timeout.tick() => {
 					// TODO: This tick should not be necessary, but
 					//  `self.process_strategy_actions()` is not called in some cases otherwise and
-					//  some tests fail because of this
+					//  some tests fail because of this. State sync also relies on it: the task that
+					//  records its target ends with no network event, and `actions()` polls it.
 				},
 				command = self.service_rx.select_next_some() =>
 					self.process_service_command(command),
@@ -1112,6 +1113,7 @@ where
 			},
 			Ok(Err(e)) => {
 				debug!(target: LOG_TARGET, "Request to peer {peer_id:?} failed: {e:?}.");
+				self.strategy.on_request_failed(&peer_id, key);
 
 				match e {
 					RequestFailure::Network(OutboundFailure::Timeout) => {
@@ -1163,6 +1165,7 @@ where
 					target: LOG_TARGET,
 					"Request to peer {peer_id:?} failed due to oneshot being canceled.",
 				);
+				self.strategy.on_request_failed(&peer_id, key);
 				self.network_service
 					.disconnect_peer(peer_id, self.block_announce_protocol_name.clone());
 			},

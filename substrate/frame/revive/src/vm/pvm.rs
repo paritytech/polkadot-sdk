@@ -20,15 +20,16 @@
 pub mod env;
 
 use crate::{
-	Code, Config, Error, LOG_TARGET, Pallet, ReentrancyProtection, RuntimeCosts, SENTINEL,
-	StorageAccessKind,
-	access_list::StorageOp,
+	CallProtections, Code, Config, Error, LOG_TARGET, Pallet, ReentrancyProtection, RuntimeCosts,
+	SENTINEL, StorageAccessKind,
+	access_list::{CallItems, InstantiateItems, StorageOp},
 	exec::{CallResources, ExecError, ExecResult, Ext, Key},
 	limits,
 	metering::ChargedAmount,
 	precompiles::{All as AllPrecompiles, Precompiles},
 	primitives::ExecReturnValue,
 	tracing::FrameTraceInfo,
+	vm::{adjust_instantiate_registration_charge, charge_call_transfer},
 };
 use alloc::{vec, vec::Vec};
 use codec::Encode;
@@ -304,19 +305,10 @@ macro_rules! charge_gas {
 /// The kind of call that should be performed.
 enum CallType {
 	/// Execute another instantiated contract
-	Call { value_ptr: u32 },
+	Call { value_ptr: u32, stipend_limited: bool },
 	/// Execute another contract code in the context (storage, account ID, value) of the caller
 	/// contract
-	DelegateCall,
-}
-
-impl CallType {
-	fn cost(&self) -> RuntimeCosts {
-		match self {
-			CallType::Call { .. } => RuntimeCosts::CallBase,
-			CallType::DelegateCall => RuntimeCosts::DelegateCallBase,
-		}
-	}
+	DelegateCall { stipend_limited: bool },
 }
 
 /// This is only appropriate when writing out data of constant size that does not depend on user
@@ -516,6 +508,9 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		value: StorageValue,
 	) -> Result<u32, TrapReason> {
 		let transient = Self::is_transient(flags)?;
+		if !transient {
+			self.ext.ensure_not_stipend_limited()?;
+		}
 
 		let value_len = match &value {
 			StorageValue::Memory { ptr: _, len } => *len,
@@ -524,27 +519,24 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 
 		let max_size = limits::STORAGE_BYTES;
 		let key = self.decode_key(memory, key_ptr, key_len)?;
+		let cost =
+			|kind| RuntimeCosts::SetStorage { new_bytes: value_len, old_bytes: max_size, kind };
 
 		if value_len > max_size {
-			// Don't warm the slot on a failed validation as the storage was not accessed.
-			let access_kind =
-				StorageAccessKind::new(transient, || self.ext.peek_storage_access(&key));
-			self.charge_gas(RuntimeCosts::SetStorage {
-				new_bytes: value_len,
-				old_bytes: max_size,
-				kind: access_kind,
-			})?;
+			// The failing write leaves the access list unchanged, so it prepays no rollback.
+			let access_kind = StorageAccessKind::new(transient, || {
+				self.ext
+					.warmth_of(self.ext.slot_access(&key, StorageOp::Write))
+					.to_non_revertible()
+			});
+			self.charge_gas(cost(access_kind))?;
 			return Err(Error::<E::T>::ValueTooLarge.into());
 		}
 
 		let access_kind = StorageAccessKind::new(transient, || {
-			self.ext.touch_storage_access(&key, StorageOp::Write)
+			self.ext.warm(self.ext.slot_access(&key, StorageOp::Write))
 		});
-		let charged = self.charge_gas(RuntimeCosts::SetStorage {
-			new_bytes: value_len,
-			old_bytes: max_size,
-			kind: access_kind,
-		})?;
+		let charged = self.charge_gas(cost(access_kind))?;
 		let value = match value {
 			StorageValue::Memory { ptr, len } => Some(memory.read(ptr, len)?),
 			StorageValue::Value(data) => Some(data),
@@ -575,9 +567,12 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		key_len: u32,
 	) -> Result<u32, TrapReason> {
 		let transient = Self::is_transient(flags)?;
+		if !transient {
+			self.ext.ensure_not_stipend_limited()?;
+		}
 		let key = self.decode_key(memory, key_ptr, key_len)?;
 		let access_kind = StorageAccessKind::new(transient, || {
-			self.ext.touch_storage_access(&key, StorageOp::Write)
+			self.ext.warm(self.ext.slot_access(&key, StorageOp::Write))
 		});
 		let charged = self.charge_gas(RuntimeCosts::ClearStorage {
 			len: limits::STORAGE_BYTES,
@@ -607,7 +602,7 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		let transient = Self::is_transient(flags)?;
 		let key = self.decode_key(memory, key_ptr, key_len)?;
 		let access_kind = StorageAccessKind::new(transient, || {
-			self.ext.touch_storage_access(&key, StorageOp::Read)
+			self.ext.warm(self.ext.slot_access(&key, StorageOp::Read))
 		});
 		let charged = self.charge_gas(RuntimeCosts::GetStorage {
 			len: limits::STORAGE_BYTES,
@@ -682,10 +677,18 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		let precompile = <AllPrecompiles<E::T>>::get::<E>(&callee.as_fixed_bytes());
 		match &precompile {
 			Some(precompile) if precompile.has_contract_info() => {
-				self.charge_gas(RuntimeCosts::PrecompileWithInfoBase)?
+				self.charge_gas(RuntimeCosts::PrecompileWithInfoBase)?;
 			},
-			Some(_) => self.charge_gas(RuntimeCosts::PrecompileBase)?,
-			None => self.charge_gas(call_type.cost())?,
+			Some(_) => {
+				self.charge_gas(RuntimeCosts::PrecompileBase)?;
+			},
+			None => {
+				let warmth = self.ext.warm(CallItems::new(
+					callee,
+					matches!(call_type, CallType::DelegateCall { .. }),
+				));
+				self.charge_gas(RuntimeCosts::CallBase(warmth))?;
+			},
 		};
 
 		// we do check this in exec.rs but we want to error out early
@@ -696,8 +699,15 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		let input_data = if flags.contains(CallFlags::CLONE_INPUT) {
 			let input = self.input_data.as_ref().ok_or(Error::<E::T>::InputForwarded)?;
 			charge_gas!(self, RuntimeCosts::CallInputCloned(input.len() as u32))?;
+			if precompile.is_some() {
+				charge_gas!(self, RuntimeCosts::PrecompileDecode(input.len() as u32))?;
+			}
 			input.clone()
 		} else if flags.contains(CallFlags::FORWARD_INPUT) {
+			if precompile.is_some() {
+				let input = self.input_data.as_ref().ok_or(Error::<E::T>::InputForwarded)?;
+				charge_gas!(self, RuntimeCosts::PrecompileDecode(input.len() as u32))?;
+			}
 			self.input_data.take().ok_or(Error::<E::T>::InputForwarded)?
 		} else {
 			if precompile.is_some() {
@@ -709,7 +719,7 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 		};
 
 		let call_outcome = match call_type {
-			CallType::Call { value_ptr } => {
+			CallType::Call { value_ptr, stipend_limited } => {
 				let read_only = flags.contains(CallFlags::READ_ONLY);
 				let value = memory.read_u256(value_ptr)?;
 				if value > 0u32.into() {
@@ -718,10 +728,9 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 					if read_only || self.ext.is_read_only() {
 						return Err(Error::<E::T>::StateChangeDenied.into());
 					}
+					self.ext.ensure_not_stipend_limited()?;
 
-					self.charge_gas(RuntimeCosts::CallTransferSurcharge {
-						dust_transfer: Pallet::<E::T>::has_dust(value),
-					})?;
+					charge_call_transfer(self.ext, callee, value, precompile.is_some())?;
 				}
 
 				let reentrancy = if flags.contains(CallFlags::ALLOW_REENTRY) {
@@ -731,14 +740,27 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 				};
 
 				memory.with_caller_cache(|| {
-					self.ext.call(resources, &callee, value, input_data, reentrancy, read_only)
+					self.ext.call(
+						resources,
+						&callee,
+						value,
+						input_data,
+						CallProtections { reentrancy, read_only, stipend_limited },
+					)
 				})
 			},
-			CallType::DelegateCall => {
+			CallType::DelegateCall { stipend_limited } => {
 				if flags.intersects(CallFlags::ALLOW_REENTRY | CallFlags::READ_ONLY) {
 					return Err(Error::<E::T>::InvalidCallFlags.into());
 				}
-				memory.with_caller_cache(|| self.ext.delegate_call(resources, callee, input_data))
+				memory.with_caller_cache(|| {
+					self.ext.delegate_call(
+						resources,
+						callee,
+						input_data,
+						CallProtections { stipend_limited, ..CallProtections::none() },
+					)
+				})
 			},
 		};
 
@@ -819,7 +841,10 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 			Some(salt)
 		};
 
-		let instantiate_outcome = memory.with_caller_cache(|| {
+		let worst_case_registration_charge = self.charge_gas(
+			RuntimeCosts::AccessListRegistration(InstantiateItems::all_cold_revertible_summary()),
+		)?;
+		let instantiate_result = memory.with_caller_cache(|| {
 			self.ext.instantiate(
 				&CallResources::from_weight_and_deposit(weight, deposit_limit),
 				Code::Existing(code_hash),
@@ -828,7 +853,12 @@ impl<'a, E: Ext, M: ?Sized + Memory<E::T>> Runtime<'a, E, M> {
 				salt.as_ref(),
 			)
 		});
-		match instantiate_outcome {
+		adjust_instantiate_registration_charge(
+			self.ext,
+			worst_case_registration_charge,
+			&instantiate_result,
+		);
+		match instantiate_result {
 			Ok(address) => {
 				if !self.ext.last_frame_output().flags.contains(ReturnFlags::REVERT) {
 					self.write_fixed_sandbox_output(
@@ -879,6 +909,45 @@ pub struct PreparedCall<'a, E: Ext> {
 }
 
 impl<'a, E: Ext> PreparedCall<'a, E> {
+	/// Makes the interpreter allocate the read-write data and the stack of the contract.
+	///
+	/// The interpreter keeps each of the two regions in one buffer. A buffer starts empty, and
+	/// when the contract or a host function writes beyond it, the interpreter replaces it by
+	/// one of the next power of two of the size the write needs: it zeroes the new part and
+	/// copies the old buffer.
+	///
+	/// A write to the far end of a region needs the whole region, so the interpreter allocates
+	/// the final buffer in that one step. There is no older buffer to copy, and no write
+	/// within the region goes beyond the buffer afterwards, so the contract cannot make the
+	/// interpreter allocate, zero or copy any more memory. The byte written to the far end is
+	/// the byte read from there. The memory the contract sees is therefore what it is without
+	/// this step: the read-write data the code comes with, and zero everywhere else.
+	///
+	/// The far end is the highest address of the read-write data, which grows upwards, and the
+	/// lowest address of the stack, which grows downwards.
+	///
+	/// The caller of the frame is charged for this step when the frame is created, see
+	/// [`crate::exec::Executable::charge_frame_memory`].
+	fn allocate_memory(&mut self) -> Result<(), DispatchError> {
+		let memory_map = self.module.memory_map();
+		let (rw_data, stack) = (memory_map.rw_data_range(), memory_map.stack_range());
+		let far_ends = [
+			(!rw_data.is_empty()).then(|| rw_data.end.saturating_sub(1)),
+			(!stack.is_empty()).then_some(stack.start),
+		];
+		for address in far_ends.into_iter().flatten() {
+			let mut byte = [0u8];
+			self.instance
+				.read_memory_into(address, &mut byte)
+				.and_then(|byte| self.instance.write_memory(address, byte))
+				.map_err(|err| {
+					log::debug!(target: LOG_TARGET, "failed to allocate guest memory: {err:?}");
+					Error::<E::T>::CodeRejected
+				})?;
+		}
+		Ok(())
+	}
+
 	pub fn call(mut self) -> ExecResult {
 		let exec_result = loop {
 			let interrupt = self.instance.run();
@@ -971,5 +1040,89 @@ mod tests {
 			Memory::<Test>::read(&mut Unreadable, 0, 1024 * 1024),
 			Err(Error::<Test>::OutOfBounds.into())
 		);
+	}
+
+	/// A contract that declares `rw_data_pages` and `stack_pages` of memory and writes to all
+	/// of it.
+	///
+	/// Its `call` export stores a byte in every page of the read-write data and of the stack,
+	/// from the near end of each region to its far end. Then it has `call_data_copy` write 32
+	/// bytes to the far end of each region. With 16 bytes of call data the host function
+	/// writes the first half of them and zeroes the second.
+	fn contract_using_all_memory(rw_data_pages: u32, stack_pages: u32) -> Vec<u8> {
+		use polkavm_common::{
+			abi::MemoryMapBuilder,
+			program::{Instruction, InstructionSetKind, Reg},
+			writer::ProgramBlobBuilder,
+		};
+
+		const COPIED: u32 = 32;
+		let page = limits::PAGE_SIZE;
+		let map = MemoryMapBuilder::new(page)
+			.rw_data_size(rw_data_pages * page)
+			.stack_size(stack_pages * page)
+			.build()
+			.unwrap();
+		let reg = |reg: Reg| reg.into();
+		let ret = Instruction::jump_indirect(reg(Reg::RA), 0);
+		let store = |address: u32| Instruction::store_imm_u8(address.cast_signed(), 1);
+		let call_data_copy = |out_ptr: u32| {
+			[
+				Instruction::load_imm64(reg(Reg::A0), out_ptr.into()),
+				Instruction::load_imm64(reg(Reg::A1), COPIED.into()),
+				Instruction::load_imm64(reg(Reg::A2), 0),
+				Instruction::ecalli(0),
+			]
+		};
+
+		// The `deploy` export is the first basic block, the `call` export the second.
+		let mut code = vec![ret];
+		// The read-write data grows upwards from its lowest address.
+		code.extend(
+			(1..=rw_data_pages).map(|pages| store(map.rw_data_address() + pages * page - 1)),
+		);
+		// The stack grows downwards from its highest address.
+		code.extend((1..=stack_pages).map(|pages| store(map.stack_address_high() - pages * page)));
+		if rw_data_pages > 0 {
+			code.extend(call_data_copy(map.rw_data_range().end - COPIED));
+		}
+		if stack_pages > 0 {
+			code.extend(call_data_copy(map.stack_address_low()));
+		}
+		code.push(ret);
+
+		let mut builder = ProgramBlobBuilder::new(InstructionSetKind::ReviveV1);
+		builder.set_rw_data_size(rw_data_pages * page);
+		builder.set_stack_size(stack_pages * page);
+		builder.add_import(b"call_data_copy");
+		builder.set_code(&code, &[]);
+		builder.add_export_by_basic_block(0, b"deploy");
+		builder.add_export_by_basic_block(1, b"call");
+		builder.into_vec().unwrap()
+	}
+
+	#[test]
+	fn memory_is_allocated_before_the_contract_runs() {
+		use crate::call_builder::{CallSetup, VmBinaryModule};
+
+		crate::tests::ExtBuilder::default().build().execute_with(|| {
+			// Pages of read-write data and of stack: little memory, what resolc declares by
+			// default, about the most the upload check admits, and each region alone.
+			for (rw_data_pages, stack_pages) in [(4, 4), (33, 32), (256, 120), (0, 2), (3, 0)] {
+				let code = contract_using_all_memory(rw_data_pages, stack_pages);
+				let hash = H256(sp_io::hashing::keccak_256(&code));
+				let mut setup = CallSetup::<Test>::new(VmBinaryModule { code, hash });
+				let (mut ext, module) = setup.ext();
+				let mut prepared = CallSetup::<Test>::prepare_call(&mut ext, module, vec![7; 16]);
+
+				// From here on the interpreter cannot allocate memory for the contract: a write
+				// that needs a buffer it does not have traps the contract, and fails the host
+				// function that makes it. The contract writes to every page it declares, and so
+				// do host functions on its behalf.
+				prepared.instance.set_interpreter_max_allocation_size(Some(0));
+				let result = prepared.call();
+				assert!(result.is_ok_and(|output| !output.did_revert()));
+			}
+		});
 	}
 }
