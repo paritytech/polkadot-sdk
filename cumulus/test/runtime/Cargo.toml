@@ -57,6 +57,10 @@ cumulus-primitives-core = { workspace = true }
 cumulus-primitives-storage-weight-reclaim = { workspace = true }
 parachain-info = { workspace = true }
 
+[dev-dependencies]
+cumulus-test-block-building-limits = { workspace = true }
+sp-tracing = { workspace = true, default-features = true }
+
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }
 

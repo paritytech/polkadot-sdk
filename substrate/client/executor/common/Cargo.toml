@@ -23,6 +23,7 @@ sp-maybe-compressed-blob = { workspace = true, default-features = true }
 sp-wasm-interface = { workspace = true, default-features = true }
 thiserror = { workspace = true }
 wasm-instrument = { workspace = true, default-features = true }
+wasmparser = { workspace = true }
 
 [features]
 default = []
