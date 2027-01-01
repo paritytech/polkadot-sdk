@@ -19,7 +19,7 @@
 
 use super::*;
 use alloc::vec;
-use frame_support::{defensive, traits::Get, BoundedVec};
+use frame_support::{defensive, traits::Get, weights::Weight, BoundedVec};
 use sp_runtime::traits::ConstU32;
 
 #[must_use]
@@ -29,6 +29,26 @@ pub(super) enum DeadConsequence {
 }
 
 use DeadConsequence::*;
+
+/// Weight of removing `accounts` accounts, `frozen` of which were frozen or blocked, from the
+/// weights of removing a number of accounts of either kind. A frozen or blocked account can cost as
+/// much as a plain one on top of the `lookup` for its freezer deposit, so it is charged at least
+/// that.
+pub(super) fn mixed_destroy_accounts_weight(
+	plain: impl Fn(u32) -> Weight,
+	blocked: impl Fn(u32) -> Weight,
+	lookup: Weight,
+	accounts: u32,
+	frozen: u32,
+) -> Weight {
+	// both include the fixed part of the call, which is paid once
+	let fixed = plain(0).min(blocked(0));
+	let as_plain = plain(accounts).saturating_add(lookup.saturating_mul(frozen.into()));
+	plain(accounts.saturating_sub(frozen))
+		.saturating_add(blocked(frozen))
+		.saturating_sub(fixed)
+		.max(as_plain)
+}
 
 // The main implementation block for the module.
 impl<T: Config<I>, I: 'static> Pallet<T, I> {
@@ -880,22 +900,22 @@ impl<T: Config<I>, I: 'static> Pallet<T, I> {
 	}
 
 	/// Weight of `destroy_accounts` removing `accounts` accounts, `frozen` of which were frozen or
-	/// blocked. Each of those is charged for a freezer deposit, whether or not it had one.
-	pub(super) fn destroy_accounts_weight(
-		accounts: u32,
-		frozen: u32,
-	) -> frame_support::weights::Weight {
-		// both include the fixed part of the call, which is paid once
-		let fixed =
-			T::WeightInfo::destroy_accounts(0).min(T::WeightInfo::destroy_blocked_accounts(0));
-		T::WeightInfo::destroy_accounts(accounts.saturating_sub(frozen))
-			.saturating_add(T::WeightInfo::destroy_blocked_accounts(frozen))
-			.saturating_sub(fixed)
+	/// blocked. Each of those is charged for a freezer deposit, whether or not it had one, and at
+	/// least as much as any other account and the read that looks for its freezer deposit.
+	pub(super) fn destroy_accounts_weight(accounts: u32, frozen: u32) -> Weight {
+		mixed_destroy_accounts_weight(
+			T::WeightInfo::destroy_accounts,
+			T::WeightInfo::destroy_blocked_accounts,
+			T::DbWeight::get().reads(1),
+			accounts,
+			frozen,
+		)
 	}
 
-	/// Upper bound of [`Self::destroy_accounts_weight`] for `accounts` accounts: each one costs at
-	/// most the costlier of the two kinds.
-	pub(super) fn max_destroy_accounts_weight(accounts: u32) -> frame_support::weights::Weight {
+	/// Upper bound of [`Self::destroy_accounts_weight`] for `accounts` accounts, however many of
+	/// them are frozen or blocked. The weights grow linearly with the number of accounts, so it is
+	/// reached with none or all of them frozen.
+	pub(super) fn max_destroy_accounts_weight(accounts: u32) -> Weight {
 		Self::destroy_accounts_weight(accounts, 0)
 			.max(Self::destroy_accounts_weight(accounts, accounts))
 	}

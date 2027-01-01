@@ -738,14 +738,19 @@ fn destroying_accounts_charges_freezer_deposit_weight_for_frozen_accounts() {
 		assert!(!FreezerDeposits::<Test>::contains_key(0, &5));
 		assert_ok!(Assets::start_destroy(RuntimeOrigin::signed(1), 0));
 
-		// the fixed part of the call is in both weights and charged once
 		let plain = <() as WeightInfo>::destroy_accounts;
 		let frozen = <() as WeightInfo>::destroy_blocked_accounts;
-		let fixed = plain(0).min(frozen(0));
+		let db_weight: frame_support::weights::RuntimeDbWeight =
+			<Test as frame_system::Config>::DbWeight::get();
+		let lookup = db_weight.reads(1);
 		let expected = |accounts: u32, of_which_frozen: u32| {
-			plain(accounts - of_which_frozen)
-				.saturating_add(frozen(of_which_frozen))
-				.saturating_sub(fixed)
+			crate::functions::mixed_destroy_accounts_weight(
+				plain,
+				frozen,
+				lookup,
+				accounts,
+				of_which_frozen,
+			)
 		};
 
 		let post = Assets::destroy_accounts(RuntimeOrigin::signed(1), 0).unwrap();
@@ -765,6 +770,42 @@ fn destroying_accounts_charges_freezer_deposit_weight_for_frozen_accounts() {
 		assert!(declared.call_weight.all_gte(plain(limit)));
 		assert!(declared.call_weight.all_gte(frozen(limit)));
 	});
+}
+
+#[test]
+fn destroying_a_frozen_account_is_charged_the_costlier_kind() {
+	use crate::functions::mixed_destroy_accounts_weight;
+	use frame_support::weights::Weight;
+
+	type Kind = fn(u32) -> Weight;
+	fn cheap(n: u32) -> Weight {
+		Weight::from_parts(10 + 2 * n as u64, 90 + 20 * n as u64)
+	}
+	fn costly(n: u32) -> Weight {
+		Weight::from_parts(12 + 5 * n as u64, 100 + 50 * n as u64)
+	}
+	let lookup = Weight::from_parts(1, 3);
+	let weight = |plain: Kind, blocked: Kind, accounts, frozen| {
+		mixed_destroy_accounts_weight(plain, blocked, lookup, accounts, frozen)
+	};
+	let kinds: [(Kind, Kind); 2] = [(cheap, costly), (costly, cheap)];
+
+	for (plain, blocked) in kinds {
+		let declared = weight(plain, blocked, 5, 0).max(weight(plain, blocked, 5, 5));
+		for frozen in 0..=5 {
+			let charged = weight(plain, blocked, 5, frozen);
+			assert!(charged.all_gte(plain(5).saturating_add(lookup.saturating_mul(frozen.into()))));
+			assert!(charged.all_gte(blocked(frozen)));
+			assert!(declared.all_gte(charged));
+		}
+	}
+
+	// three accounts at the plain rate and two at the blocked one, the fixed part charged once
+	let mixed = Weight::from_parts(12 + 3 * 2 + 2 * 5, 100 + 3 * 20 + 2 * 50);
+	assert_eq!(weight(cheap, costly, 5, 2), mixed);
+	// a blocked rate below the plain one charges every account the plain rate, and two lookups
+	let as_plain = Weight::from_parts(12 + 5 * 5 + 2 * 1, 100 + 5 * 50 + 2 * 3);
+	assert_eq!(weight(costly, cheap, 5, 2), as_plain);
 }
 
 #[test]

@@ -148,10 +148,37 @@ fn block_as<T: Config<I>, I: 'static>(
 	set_freezer(owner_lookup.clone());
 }
 
-/// Creates `n` accounts holding their own deposit, each blocked with a freezer deposit from its own
-/// freezer, so destroying them releases two deposits per account to two distinct accounts.
+/// Creates `n` blocked accounts with a freezer deposit each, of the kind that costs the most to
+/// destroy, as every frozen or blocked account is charged for one of these.
+///
+/// They hold their own deposit and are blocked by their own freezer, so destroying them releases
+/// two deposits per account to two distinct accounts.
+///
+/// When `AssetAccountDeposit` is zero, releasing a deposit writes nothing and the costliest account
+/// is one whose system account is reaped instead: they are those of `add_sufficients`, blocked.
+/// `block` takes no freezer deposit for them, so it is placed directly, for its removal to be
+/// measured as well.
 fn add_blocked_accounts<T: Config<I>, I: 'static>(owner: T::AccountId, n: u32) {
 	let asset_id = default_asset_id::<T, I>();
+	if T::AssetAccountDeposit::get().is_zero() {
+		add_sufficients::<T, I>(owner.clone(), n);
+		for i in 0..n {
+			let target: T::AccountId = account("sufficient", i, SEED);
+			assert!(Assets::<T, I>::block(
+				SystemOrigin::Signed(owner.clone()).into(),
+				asset_id.clone(),
+				T::Lookup::unlookup(target.clone()),
+			)
+			.is_ok());
+			assert!(Assets::<T, I>::take_freezer_deposit(
+				&asset_id.clone().into(),
+				&target,
+				&owner
+			)
+			.is_ok());
+		}
+		return;
+	}
 	for i in 0..n {
 		let target: T::AccountId = account("blocked", i, SEED);
 		fund_account_deposits::<T, I>(&target, 1);
@@ -162,6 +189,12 @@ fn add_blocked_accounts<T: Config<I>, I: 'static>(owner: T::AccountId, n: u32) {
 		.is_ok());
 		block_as::<T, I>(&owner, account("freezer", i, SEED), target);
 	}
+}
+
+fn live_sufficients<T: Config<I>, I: 'static>(n: u32) -> u32 {
+	(0..n)
+		.filter(|i| frame_system::Pallet::<T>::account_exists(&account("sufficient", *i, SEED)))
+		.count() as u32
 }
 
 fn add_approvals<T: Config<I>, I: 'static>(minter: T::AccountId, n: u32) {
@@ -294,6 +327,8 @@ benchmarks_instance_pallet! {
 		let c in 0 .. T::RemoveItemsLimit::get();
 		let (asset_id, caller, _) = create_default_asset::<T, I>(true);
 		add_blocked_accounts::<T, I>(caller.clone(), c);
+		let to_reap = if T::AssetAccountDeposit::get().is_zero() { c } else { 0 };
+		assert_eq!(live_sufficients::<T, I>(c), to_reap);
 		Assets::<T, I>::freeze_asset(
 			SystemOrigin::Signed(caller.clone()).into(),
 			asset_id.clone(),
@@ -308,6 +343,7 @@ benchmarks_instance_pallet! {
 			accounts_remaining: 0,
 		}.into());
 		assert!(FreezerDeposits::<T, I>::iter_prefix(asset_id.into()).next().is_none());
+		assert_eq!(live_sufficients::<T, I>(c), 0);
 	}
 
 	destroy_approvals {
@@ -784,4 +820,19 @@ benchmarks_instance_pallet! {
 	}
 
 	impl_benchmark_test_suite!(Assets, crate::mock::new_test_ext(), crate::mock::Test)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::Assets;
+	use crate::mock::{new_test_ext, AssetAccountDeposit, Test};
+	use frame_support::assert_ok;
+
+	#[test]
+	fn destroy_blocked_accounts_without_an_account_deposit() {
+		new_test_ext().execute_with(|| {
+			AssetAccountDeposit::set(0);
+			assert_ok!(Assets::<Test>::test_benchmark_destroy_blocked_accounts());
+		});
+	}
 }
