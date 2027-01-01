@@ -153,6 +153,8 @@ topics:
       - "*-zombienet-*"
       - "polkadot-sdk"
 
+  # NB: no `bulletin-*` glob here — bulletin-westend-runtime is a testnet
+  # runtime and belongs to the testnets topic, like the other Westend runtimes.
   - id: frame
     label: FRAME & Runtime
     aliases:
@@ -164,6 +166,8 @@ topics:
       - "sp-*"
       - "polkadot-runtime-common"
       - "binary-merkle-tree"
+      - "bulletin-pallets-common"
+      - "bulletin-transaction-storage-primitives"
 
   - id: testnets
     label: Testnets & Test Utilities

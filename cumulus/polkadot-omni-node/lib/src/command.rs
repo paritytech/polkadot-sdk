@@ -143,7 +143,8 @@ where
 	let mut cli =
 		Cli::<CliConfig>::from_arg_matches(&matches).map_err(|e| sc_cli::Error::Cli(e.into()))?;
 	cli.chain_spec_loader = Some(cmd_config.chain_spec_loader);
-	sc_network_statement::set_v2dht_enabled(cli.statement_v2_dht);
+	sc_network_statement::set_dht_enabled(cli.statement_dht);
+	sc_network_statement::set_staging_enabled(cli.statement_staging_protocol);
 
 	match &cli.subcommand {
 		Some(Subcommand::CheckBlock(cmd)) => {
@@ -350,19 +351,9 @@ where
 					})
 					.flatten();
 				let tokio_handle = config.tokio_handle.clone();
-				let mut polkadot_config =
+				let polkadot_config =
 					SubstrateCli::create_configuration(&polkadot_cli, &polkadot_cli, tokio_handle)
 						.map_err(|err| format!("Relay chain argument error: {}", err))?;
-
-				// The relay chain side of a collator doesn't listen on WebRTC by default;
-				// `--force-enable-webrtc` or explicit `--listen-addr` take precedence.
-				let relay_network_params = &polkadot_cli.base.base.network_params;
-				if config.role.is_authority() &&
-					!relay_network_params.force_enable_webrtc &&
-					relay_network_params.listen_addr.is_empty()
-				{
-					polkadot_config.network.remove_webrtc_addresses();
-				}
 
 				info!("✍️ Is collating: {}", if config.role.is_authority() { "yes" } else { "no" });
 

@@ -18,7 +18,7 @@
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
 use futures::{future, StreamExt};
-use kitchensink_runtime::{constants::currency::*, BalancesCall, SudoCall};
+use kitchensink_runtime::{constants::currency::*, BalancesCall, Runtime, SudoCall};
 use node_cli::service::{create_extrinsic, fetch_nonce, FullClient, TransactionPool};
 use node_primitives::AccountId;
 use polkadot_sdk::{
@@ -77,7 +77,7 @@ fn new_node(tokio_handle: Handle) -> node_cli::service::NewFullBase {
 			id_provider: Default::default(),
 			max_subs_per_conn: Default::default(),
 			port: 9944,
-			message_buffer_capacity: Default::default(),
+			message_buffer_capacity: sc_cli::RPC_DEFAULT_MESSAGE_CAPACITY_PER_CONN,
 			batch_config: RpcBatchRequestConfig::Unlimited,
 			rate_limit: None,
 			rate_limit_whitelisted_ips: Default::default(),
@@ -139,7 +139,7 @@ fn create_account_extrinsics(
 					Sr25519Keyring::Alice.pair(),
 					SudoCall::sudo {
 						call: Box::new(
-							BalancesCall::force_set_balance {
+							BalancesCall::<Runtime>::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 0,
 							}
@@ -154,7 +154,7 @@ fn create_account_extrinsics(
 					Sr25519Keyring::Alice.pair(),
 					SudoCall::sudo {
 						call: Box::new(
-							BalancesCall::force_set_balance {
+							BalancesCall::<Runtime>::force_set_balance {
 								who: AccountId::from(a.public()).into(),
 								new_free: 1_000_000 * DOLLARS,
 							}

@@ -88,11 +88,12 @@ pub trait HostFn: private::Sealed {
 	/// - `flags`: See [`CallFlags`] for a documentation of the supported flags.
 	/// - `callee`: The address of the callee. Should be decodable as an `T::AccountId`. Traps
 	///   otherwise.
-	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution.
-	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution.
-	/// - `deposit`: The storage deposit limit for instantiation. Passing `None` means setting no
-	///   specific limit for the call, which implies storage usage up to the limit of the parent
-	///   call.
+	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `deposit`: The storage deposit limit for the call. The callee gets the smaller of this
+	///   limit and 63/64 of the storage deposit the caller has left.
 	/// - `value`: The value to transfer into the contract.
 	/// - `input`: The input data buffer used to call the contract.
 	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
@@ -120,9 +121,17 @@ pub trait HostFn: private::Sealed {
 
 	/// Same as [HostFn::call] but receives the one-dimensional EVM gas argument.
 	///
-	/// Adds the EVM gas stipend for non-zero value calls.
+	/// A call shaped like Solidity's `transfer` or `send` (value with a gas of 0, or no value with
+	/// a gas of 2300) gets a call stipend: enough weight to run 2300 gas worth of EVM opcodes and
+	/// emit one event. It also limits the callee to what the stipend pays for on Ethereum: the
+	/// callee, and any contract it calls, cannot write persistent storage, transfer value, or
+	/// create or terminate a contract. Such an operation is denied with an out-of-gas error,
+	/// matching how it fails on Ethereum. Transient storage still works.
 	///
-	/// If gas is `u64::MAX`, the call will run with uncapped limits.
+	/// Any other call that transfers value, and a [`CallFlags::READ_ONLY`] call with a gas of 2300,
+	/// also get the stipend, but the above limits do not apply.
+	///
+	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
 	fn call_evm(
 		flags: CallFlags,
 		callee: &[u8; 20],
@@ -193,11 +202,12 @@ pub trait HostFn: private::Sealed {
 	/// - `flags`: See [`CallFlags`] for a documentation of the supported flags.
 	/// - `address`: The address of the code to be executed. Should be decodable as an
 	///   `T::AccountId`. Traps otherwise.
-	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution.
-	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution.
-	/// - `deposit_limit`: The storage deposit limit for delegate call. Passing `None` means setting
-	///   no specific limit for the call, which implies storage usage up to the limit of the parent
-	///   call.
+	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `deposit_limit`: The storage deposit limit for the delegate call. The call gets the
+	///   smaller of this limit and 63/64 of the storage deposit the caller has left.
 	/// - `input`: The input data buffer used to call the contract.
 	/// - `output`: A reference to the output data buffer to write the call output buffer. If `None`
 	///   is provided then the output buffer is not copied.
@@ -222,7 +232,10 @@ pub trait HostFn: private::Sealed {
 
 	/// Same as [HostFn::delegate_call] but receives the one-dimensional EVM gas argument.
 	///
-	/// If gas is `u64::MAX`, the call will run with uncapped limits.
+	/// With a gas of 2300, the delegate call gets the call stipend and its limits, as described in
+	/// [HostFn::call_evm].
+	///
+	/// If gas is `u64::MAX`, the call sets no gas limit of its own.
 	fn delegate_call_evm(
 		flags: CallFlags,
 		address: &[u8; 20],
@@ -319,11 +332,12 @@ pub trait HostFn: private::Sealed {
 	///
 	/// # Parameters
 	///
-	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution.
-	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution.
-	/// - `deposit`: The storage deposit limit for instantiation. Passing `None` means setting no
-	///   specific limit for the call, which implies storage usage up to the limit of the parent
-	///   call.
+	/// - `ref_time_limit`: how much *ref_time* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `proof_size_limit`: how much *proof_size* Weight to devote to the execution, capped at the
+	///   callee's share under the EIP-150 63/64 rule.
+	/// - `deposit`: The storage deposit limit for instantiation. The instantiation gets the smaller
+	///   of this limit and 63/64 of the storage deposit the caller has left.
 	/// - `value`: The value to transfer into the contract.
 	/// - `input`: The code hash and constructor input data buffer. The first 32 bytes are the code
 	///   hash of the code to be instantiated. The remaining bytes are the constructor call data.
@@ -389,6 +403,9 @@ pub trait HostFn: private::Sealed {
 	/// The key and value lengths must not exceed the maximums defined by the `pallet-revive`
 	/// parameters.
 	///
+	/// Persistent writes trap in the callee of a `transfer`, `send` or any call with that shape,
+	/// and in any contract that callee calls. Transient writes still work.
+	///
 	/// # Parameters
 	///
 	/// - `key`: The storage key.
@@ -403,6 +420,9 @@ pub trait HostFn: private::Sealed {
 	///
 	/// If the provided 32‑byte value is all zeros then the key is cleared (i.e. deleted),
 	/// mimicking Ethereum’s SSTORE behavior.
+	///
+	/// Persistent writes trap in the callee of a `transfer`, `send` or any call with that shape,
+	/// and in any contract that callee calls. Transient writes still work.
 	///
 	/// # Parameters
 	/// - `key`: The fixed 256‑bit storage key (32 bytes).
@@ -482,6 +502,8 @@ pub trait HostFn: private::Sealed {
 	/// - The contract is live i.e is already on the call stack.
 	/// - Failed to send the balance to the beneficiary.
 	/// - The deletion queue is full.
+	/// - The contract is the callee of a `transfer`, `send` or any call with that shape, or a
+	///   contract that callee calls.
 	fn terminate(beneficiary: &[u8; 20]) -> !;
 }
 

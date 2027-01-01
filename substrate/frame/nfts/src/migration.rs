@@ -118,3 +118,266 @@ pub mod v1 {
 		}
 	}
 }
+
+/// Multi-block migration to recalculate the attribute counter of every collection.
+pub mod recount_attributes {
+	use super::*;
+	use frame_support::{
+		migrations::{MigrationId, SteppedMigration, SteppedMigrationError},
+		pallet_prelude::*,
+		weights::{Weight, WeightMeter},
+	};
+
+	/// The key of an attribute within its collection.
+	type AttributeKeyOf<T, I> = (
+		Option<<T as Config<I>>::ItemId>,
+		AttributeNamespace<<T as SystemConfig>::AccountId>,
+		BoundedVec<u8, <T as Config<I>>::KeyLimit>,
+	);
+
+	/// The default weight of one iteration of [`RecountAttributes`].
+	pub struct DefaultIterationWeight<T>(core::marker::PhantomData<T>);
+
+	impl<T: frame_system::Config> Get<Weight> for DefaultIterationWeight<T> {
+		fn get() -> Weight {
+			// Worst-case proof size of one access to `Attribute` (2954) and to `Collection` (2559),
+			// as benchmarked for the Polkadot Hub and Kusama Hub runtimes.
+			T::DbWeight::get()
+				.reads_writes(2, 1)
+				.saturating_add(Weight::from_parts(0, 2954 + 2559))
+		}
+	}
+
+	/// See the [module](self) documentation.
+	///
+	/// `IterationWeight` is the weight of one iteration.
+	pub struct RecountAttributes<T, I = (), IterationWeight = DefaultIterationWeight<T>>(
+		core::marker::PhantomData<(T, I, IterationWeight)>,
+	);
+
+	impl<T: Config<I>, I: 'static, IterationWeight: Get<Weight>> SteppedMigration
+		for RecountAttributes<T, I, IterationWeight>
+	{
+		/// The current collection, its last counted attribute, and the current attribute count.
+		type Cursor = (T::CollectionId, Option<AttributeKeyOf<T, I>>, u32);
+		type Identifier = ([u8; 16], MigrationId<30>);
+
+		fn id() -> Self::Identifier {
+			(
+				// The pallet name sets the instances apart.
+				sp_io::hashing::twox_128(
+					<Pallet<T, I> as frame_support::traits::PalletInfoAccess>::name().as_bytes(),
+				),
+				MigrationId {
+					pallet_id: *b"pallet-nfts-recount-attributes",
+					version_from: 1,
+					version_to: 1,
+				},
+			)
+		}
+
+		fn step(
+			cursor: Option<Self::Cursor>,
+			meter: &mut WeightMeter,
+		) -> Result<Option<Self::Cursor>, SteppedMigrationError> {
+			let required = IterationWeight::get();
+			if meter.remaining().any_lt(required) {
+				return Err(SteppedMigrationError::InsufficientWeight { required });
+			}
+
+			let mut cursor = match cursor {
+				Some(cursor) => cursor,
+				None => match Collection::<T, I>::iter_keys().next() {
+					Some(collection) => (collection, None, 0),
+					None => return Ok(None),
+				},
+			};
+
+			while meter.try_consume(required).is_ok() {
+				let (collection, last_attribute, count) = cursor;
+				let mut attributes = match &last_attribute {
+					Some((item, namespace, key)) => Attribute::<T, I>::iter_key_prefix_from(
+						(collection,),
+						Attribute::<T, I>::hashed_key_for((collection, item, namespace, key)),
+					),
+					None => Attribute::<T, I>::iter_key_prefix((collection,)),
+				};
+
+				cursor = match attributes.next() {
+					Some(attribute) => (collection, Some(attribute), count.saturating_add(1)),
+					// All attributes of the collection are counted. Continue with the next one.
+					None => {
+						if let Some(mut details) = Collection::<T, I>::get(collection) {
+							if details.attributes != count {
+								log::info!(
+									target: LOG_TARGET,
+									"collection {:?}: attribute count {} -> {}",
+									collection,
+									details.attributes,
+									count,
+								);
+								details.attributes = count;
+								Collection::<T, I>::insert(collection, details);
+							}
+						}
+						let current = Collection::<T, I>::hashed_key_for(collection);
+						match Collection::<T, I>::iter_keys_from(current).next() {
+							Some(next) => (next, None, 0),
+							None => return Ok(None),
+						}
+					},
+				};
+			}
+
+			Ok(Some(cursor))
+		}
+
+		#[cfg(feature = "try-runtime")]
+		fn post_upgrade(_: Vec<u8>) -> Result<(), TryRuntimeError> {
+			for (collection, details) in Collection::<T, I>::iter() {
+				let stored = Attribute::<T, I>::iter_key_prefix((collection,)).count() as u32;
+				frame_support::ensure!(
+					details.attributes == stored,
+					"the attribute counter differs from the stored attributes"
+				);
+			}
+			Ok(())
+		}
+	}
+
+	#[cfg(test)]
+	mod tests {
+		use super::*;
+		use crate::mock::{new_test_ext, Nfts, RuntimeOrigin, Test};
+		use frame_support::assert_ok;
+
+		type Migration = RecountAttributes<Test>;
+
+		/// Creates the next collection with `stored` attributes and a counter of `counted`.
+		fn collection(id: u32, stored: u8, counted: u32) {
+			let config = CollectionConfig {
+				settings: CollectionSettings::from_disabled(
+					CollectionSetting::DepositRequired.into(),
+				),
+				max_supply: None,
+				mint_settings: MintSettings::default(),
+			};
+			assert_ok!(Nfts::force_create(RuntimeOrigin::root(), [1; 32].into(), config));
+
+			let deposit: AttributeDepositOf<Test, ()> =
+				AttributeDeposit { account: None, amount: 0 };
+			for key in 0..stored {
+				Attribute::<Test>::insert(
+					(
+						id,
+						Some(0),
+						AttributeNamespace::<<Test as SystemConfig>::AccountId>::Pallet,
+						Nfts::construct_attribute_key(vec![key]).unwrap(),
+					),
+					(Nfts::construct_attribute_value(vec![]).unwrap(), deposit.clone()),
+				);
+			}
+			Collection::<Test>::mutate(id, |details| {
+				details.as_mut().unwrap().attributes = counted
+			});
+		}
+
+		fn counted(id: u32) -> u32 {
+			Collection::<Test>::get(id).unwrap().attributes
+		}
+
+		/// Runs the migration with the weight of `iterations` iterations in every step and
+		/// returns the number of steps that it took.
+		fn run(iterations: u64) -> u32 {
+			let limit = DefaultIterationWeight::<Test>::get().saturating_mul(iterations);
+			let mut cursor = None;
+			let mut steps = 0;
+			loop {
+				cursor = Migration::step(cursor, &mut WeightMeter::with_limit(limit)).unwrap();
+				steps += 1;
+				if cursor.is_none() {
+					return steps;
+				}
+			}
+		}
+
+		#[test]
+		fn recounts_low_high_and_correct_counters() {
+			new_test_ext().execute_with(|| {
+				collection(0, 3, 0);
+				collection(1, 0, 2);
+				collection(2, 2, 2);
+
+				assert_eq!(run(100), 1);
+
+				assert_eq!(counted(0), 3);
+				assert_eq!(counted(1), 0);
+				assert_eq!(counted(2), 2);
+			});
+		}
+
+		#[test]
+		fn resumes_from_the_cursor() {
+			new_test_ext().execute_with(|| {
+				collection(0, 3, 0);
+				collection(1, 0, 2);
+				collection(2, 2, 2);
+
+				// One iteration per attribute and one more per collection, with one iteration
+				// in every step.
+				assert_eq!(run(1), 3 + 2 + 3);
+
+				assert_eq!(counted(0), 3);
+				assert_eq!(counted(1), 0);
+				assert_eq!(counted(2), 2);
+			});
+		}
+
+		#[test]
+		fn fails_without_the_weight_of_one_iteration() {
+			new_test_ext().execute_with(|| {
+				collection(0, 3, 0);
+
+				let mut meter = WeightMeter::with_limit(Weight::zero());
+				assert!(matches!(
+					Migration::step(None, &mut meter),
+					Err(SteppedMigrationError::InsufficientWeight { .. })
+				));
+				assert_eq!(counted(0), 0);
+			});
+		}
+
+		#[test]
+		fn ends_when_no_collection_is_left() {
+			new_test_ext().execute_with(|| {
+				collection(0, 1, 0);
+				collection(1, 0, 0);
+
+				// The meter has no limit, and the migration still stops: it uses one iteration
+				// for the attribute and one for each of the two collections.
+				let mut meter = WeightMeter::new();
+				assert!(Migration::step(None, &mut meter).unwrap().is_none());
+				assert_eq!(
+					meter.consumed(),
+					DefaultIterationWeight::<Test>::get().saturating_mul(3)
+				);
+
+				assert_eq!(counted(0), 1);
+				assert_eq!(counted(1), 0);
+			});
+		}
+
+		#[test]
+		fn finishes_at_once_without_collections() {
+			new_test_ext().execute_with(|| {
+				assert_eq!(run(1), 1);
+			});
+		}
+
+		#[test]
+		fn id_holds_the_pallet_name() {
+			// The mock runtime names the pallet `Nfts`. Another instance has another name.
+			assert_eq!(Migration::id().0, sp_io::hashing::twox_128(b"Nfts"));
+		}
+	}
+}

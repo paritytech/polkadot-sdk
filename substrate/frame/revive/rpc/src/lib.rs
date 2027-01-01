@@ -21,8 +21,8 @@ pub use alloy_rpc_types::{BlockId, BlockNumberOrTag};
 use client::ClientError;
 use futures::{Stream, StreamExt, TryStreamExt};
 use jsonrpsee::{
-	PendingSubscriptionSink, SubscriptionMessage, SubscriptionSink,
-	core::{RpcResult, async_trait},
+	PendingSubscriptionSink, SubscriptionSink,
+	core::{RpcResult, async_trait, to_json_raw_value},
 	types::{ErrorCode, ErrorObjectOwned},
 };
 use pallet_revive::evm::*;
@@ -675,7 +675,7 @@ impl EthRpcServerImpl {
 						None => break,
 						// Send the item to the subscriber.
 						Some(Ok(sub_item)) => {
-							let msg = SubscriptionMessage::from_json(&sub_item)
+							let msg = to_json_raw_value(&sub_item)
 								.expect("SubscriptionItem is serializable; qed");
 							if sink.send(msg).await.is_err() {
 								break;

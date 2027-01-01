@@ -262,6 +262,11 @@ pub mod pallet {
 		#[pallet::constant]
 		type SlashDeferDuration: Get<EraIndex>;
 
+		/// How the reporter reward of a slash decays with the delay of the report.
+		///
+		/// See the implementors of [`crate::SlashRewardDecay`] for the available options.
+		type SlashRewardDecay: crate::SlashRewardDecay;
+
 		/// The origin which can manage less critical staking parameters that does not require root.
 		///
 		/// Supported actions: (1) cancel deferred slash, (2) set minimum commission.
@@ -483,6 +488,7 @@ pub mod pallet {
 			type NominatorFastUnbondDuration = NominatorFastUnbondDuration;
 			type PlanningEraOffset = ConstU32<1>;
 			type SlashDeferDuration = ();
+			type SlashRewardDecay = ();
 			type MaxExposurePageSize = ConstU32<64>;
 			type MaxUnlockingChunks = ConstU32<32>;
 			type MaxValidatorSet = ConstU32<100>;
@@ -684,7 +690,8 @@ pub mod pallet {
 	/// 2. Switching to nominator role
 	/// 3. Using the shorter nominator unbonding duration to withdraw funds before being slashed
 	///
-	/// Updated when era snapshots are created (in `ErasStakersPaged`/`ErasStakersOverview`).
+	/// Updated when era snapshots are created (in `ErasStakersPaged`/`ErasStakersOverview`) and
+	/// when the stash is removed from `Validators`.
 	/// Cleaned up when the stash is killed (fully withdrawn/reaped).
 	#[pallet::storage]
 	pub type LastValidatorEra<T: Config> = StorageMap<_, Twox64Concat, T::AccountId, EraIndex>;
@@ -969,9 +976,11 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type MaxStakedRewards<T> = StorageValue<_, Percent, OptionQuery>;
 
-	/// The percentage of the slash that is distributed to reporters.
+	/// The maximum percentage of the slash that is distributed to reporters.
 	///
-	/// The rest of the slashed value is handled by the `Slash`.
+	/// The percentage actually paid is this value scaled by [`Config::SlashRewardDecay`], based on
+	/// how late the offence was reported. The rest of the slashed value is handled by
+	/// [`Config::Slash`].
 	#[pallet::storage]
 	pub type SlashRewardFraction<T> = StorageValue<_, Perbill, ValueQuery>;
 
@@ -1626,6 +1635,9 @@ pub mod pallet {
 		InvalidChillInactiveThreshold,
 		/// `chill_inactive` is disabled, as [`ChillInactiveThreshold`] is not set.
 		ChillInactiveDisabled,
+		/// Unapplied slashes in the active era are blocking this operation.
+		/// See `Call::apply_slash` to apply them.
+		UnappliedSlashesInActiveEra,
 	}
 
 	#[derive(Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, TypeInfo, PalletError)]
@@ -2002,6 +2014,7 @@ pub mod pallet {
 			let mut ledger = Self::ledger(Controller(controller))?;
 			let mut value = value.min(ledger.active);
 			let stash = ledger.stash.clone();
+			let is_validator = Validators::<T>::contains_key(&stash);
 
 			// If unbonding all active stake, chill the stash first to avoid `InsufficientBond`
 			// errors. This matches the behavior of pallet-staking.
@@ -2046,12 +2059,13 @@ pub mod pallet {
 				// wait the full BondingDuration even if they've switched to nominator role.
 				// This prevents validators from avoiding slashing by switching roles and using the
 				// shorter nominator unbonding period.
+				// Validator candidates also wait the full BondingDuration.
 				let active_era = session_rotation::Rotator::<T>::active_era();
 				let was_recent_validator = LastValidatorEra::<T>::get(&stash)
 					.map(|last_era| active_era.saturating_sub(last_era) < T::BondingDuration::get())
 					.unwrap_or(false);
 
-				let unbond_duration = if was_recent_validator {
+				let unbond_duration = if is_validator || was_recent_validator {
 					// Use full bonding duration for recent validators
 					T::BondingDuration::get()
 				} else {

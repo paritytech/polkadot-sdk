@@ -39,6 +39,7 @@
 mod common;
 
 use common::*;
+use futures::executor::block_on;
 use sc_statement_store::MultiFilterSubscriptionApi;
 use sp_core::Pair as _;
 use sp_statement_store::{OptimizedTopicFilter, StatementSource, SubmitResult};
@@ -107,10 +108,10 @@ fn main() {
 	let create = || store.create_subscription();
 	// Warmup.
 	timed_loop(50, Duration::from_millis(1), create, |(handle, _stream)| {
-		handle.add_filter(narrow.clone()).expect("filter attaches");
+		block_on(handle.add_filter(narrow.clone())).expect("filter attaches");
 	});
 	let samples = timed_loop(500, Duration::from_millis(1), create, |(handle, _stream)| {
-		handle.add_filter(narrow.clone()).expect("filter attaches");
+		block_on(handle.add_filter(narrow.clone())).expect("filter attaches");
 	});
 	println!("{}", summary("add_filter_diverse_8", &samples, 1e6, "us"));
 
@@ -118,7 +119,7 @@ fn main() {
 	// snapshot Vec (~4.2M hashes) travels to the matcher and is freed on unsubscribe, so pace
 	// generously.
 	let samples = timed_loop(10, Duration::from_millis(500), create, |(handle, _stream)| {
-		handle.add_filter(OptimizedTopicFilter::Any).expect("filter attaches");
+		block_on(handle.add_filter(OptimizedTopicFilter::Any)).expect("filter attaches");
 	});
 	println!("{}", summary("add_filter_any_4m", &samples, 1.0, "s"));
 
@@ -130,13 +131,18 @@ fn main() {
 		let (handle, stream) = store.create_subscription();
 		let started = Instant::now();
 		let scan = std::thread::spawn(move || {
-			let ok = handle.add_filter(OptimizedTopicFilter::Any).is_ok();
+			let ok = block_on(handle.add_filter(OptimizedTopicFilter::Any)).is_ok();
 			(ok, started.elapsed().as_secs_f64())
 		});
 		std::thread::sleep(Duration::from_millis(10));
 
-		let statement =
-			create_statement(fresh_id_base(), &[], STATEMENT_DATA_SIZE, LOW_EXPIRY, &sacrifice);
+		let statement = create_statement(
+			fresh_id_base(),
+			&[topic(u64::MAX)],
+			STATEMENT_DATA_SIZE,
+			LOW_EXPIRY,
+			&sacrifice,
+		);
 		let submit_started = Instant::now();
 		let result = store.submit(statement, StatementSource::Local);
 		let submit_during_scan = submit_started.elapsed().as_secs_f64();
@@ -146,8 +152,13 @@ fn main() {
 		assert!(filter_ok, "add_filter(Any) must succeed");
 		drop(stream);
 
-		let statement =
-			create_statement(fresh_id_base() | 1, &[], STATEMENT_DATA_SIZE, LOW_EXPIRY, &sacrifice);
+		let statement = create_statement(
+			fresh_id_base() | 1,
+			&[topic(u64::MAX)],
+			STATEMENT_DATA_SIZE,
+			LOW_EXPIRY,
+			&sacrifice,
+		);
 		let submit_started = Instant::now();
 		let result = store.submit(statement, StatementSource::Local);
 		let submit_no_scan = submit_started.elapsed().as_secs_f64();
