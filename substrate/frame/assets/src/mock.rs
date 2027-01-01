@@ -147,6 +147,7 @@ impl Config for Test {
 	type Holder = TestHolder;
 	type CallbackHandle = AssetsCallbackHandle;
 	type AssetIdAllocator = AutoIncAssetId<Test>;
+	type AssetAccountDeposit = AssetAccountDeposit;
 	type ReserveData = u128;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = AssetsBenchmarkHelper;
@@ -176,6 +177,7 @@ parameter_types! {
 	static Frozen: HashMap<(u32, u64), u64> = Default::default();
 	static OnHold: HashMap<(u32, u64), u64> = Default::default();
 	static Hooks: Vec<Hook> = Default::default();
+	pub static AssetAccountDeposit: u64 = 10;
 }
 
 pub struct TestHolder;
@@ -286,6 +288,7 @@ pub(crate) fn new_test_ext() -> sp_io::TestExternalities {
 	let mut ext: sp_io::TestExternalities = storage.into();
 	// Clear thread local vars for https://github.com/paritytech/substrate/issues/10479.
 	ext.execute_with(|| take_hooks());
+	AssetAccountDeposit::reset();
 	ext.execute_with(|| System::set_block_number(1));
 	ext
 }

@@ -349,7 +349,8 @@ impl pallet_assets::Config<TrustBackedAssetsInstance> for Runtime {
 	>;
 	type AssetIdAllocator = pallet_assets::AutoIncAssetId<Runtime, TrustBackedAssetsInstance>;
 	type AssetAccountDeposit = AssetAccountDeposit;
-	type RemoveItemsLimit = ConstU32<1000>;
+	// A full `destroy_accounts` batch must fit `MessageQueueServiceWeight`, to run from XCM.
+	type RemoveItemsLimit = ConstU32<400>;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = ();
 }
@@ -384,7 +385,8 @@ pub type PoolAssetsInstance = pallet_assets::Instance3;
 impl pallet_assets::Config<PoolAssetsInstance> for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type Balance = Balance;
-	type RemoveItemsLimit = ConstU32<1000>;
+	// A full `destroy_accounts` batch must fit `MessageQueueServiceWeight`, to run from XCM.
+	type RemoveItemsLimit = ConstU32<400>;
 	type AssetId = u32;
 	type AssetIdParameter = u32;
 	type ReserveData = ();
@@ -681,7 +683,8 @@ impl pallet_assets::Config<ForeignAssetsInstance> for Runtime {
 	);
 	type AssetIdAllocator = ();
 	type AssetAccountDeposit = ForeignAssetsAssetAccountDeposit;
-	type RemoveItemsLimit = frame_support::traits::ConstU32<1000>;
+	// A full `destroy_accounts` batch must fit `MessageQueueServiceWeight`, to run from XCM.
+	type RemoveItemsLimit = frame_support::traits::ConstU32<400>;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = assets_common::benchmarks::LocationAssetsBenchmarkHelper;
 }
