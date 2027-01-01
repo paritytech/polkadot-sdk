@@ -25,6 +25,11 @@
 //! `root_write_then_unrelated_signer_clears` is the one such case. The same removal pays the
 //! remover under `()` and pays them nothing under `PGasDeposit`.
 //!
+//! Deposit that leaves the record without being paid out stays on hold under `()`. Under
+//! `PGasDeposit` the next removal by an account with a native entitlement pays it to that
+//! account. A scenario that ends with such a removal returns it, and each module checks what it
+//! pays.
+//!
 //! With `DepositPerByte = 1` and `DepositPerItem = 2`, one `RootStorage` slot costs
 //! 64 bytes + 1 item = 66, so `write(_, 2)` costs 132 and `write(_, 50)` costs 3300.
 
@@ -421,7 +426,12 @@ fn termination_releases_the_hold_not_the_record<T: Runtime>(fixture_type: Fixtur
 /// covers. After the price per byte drops, ALICE's byte pool sits above that bound, so Root
 /// writing and clearing its own slots halves it and strands what ALICE paid. The item price does
 /// not move, so the item pool is unchanged by the same round trip.
-fn root_round_trip_after_price_decrease_strands_deposit<T: Runtime>(fixture_type: FixtureType) {
+///
+/// Returns ALICE's removal. What it pays her of the stranded deposit depends on `Config::Deposit`,
+/// so each module checks it.
+fn root_round_trip_after_price_decrease_strands_deposit<T: Runtime>(
+	fixture_type: FixtureType,
+) -> Step {
 	let (code, _) = compile_module_with_type("RootStorage", fixture_type).unwrap();
 	T::Currency::set_balance(&ALICE, 100_000_000_000);
 	DepositPerByte::set(2);
@@ -446,19 +456,18 @@ fn root_round_trip_after_price_decrease_strands_deposit<T: Runtime>(fixture_type
 
 	let alice_clear = call::<T>(Some(&ALICE), addr, clear(0, 50));
 	assert_eq!(alice_clear.storage_deposit, StorageDeposit::Refund(3300));
-	assert_eq!(alice_clear.signer_delta, 3300);
 	assert_eq!(alice_clear.snap.recorded, base);
-	assert_eq!(alice_clear.snap.held, base + 3200);
+	alice_clear
 }
 
 /// After the price per byte drops, a Root removal shrinks the paid pool only by its pro rata
 /// share. Clamping to the new list price would strand deposit ALICE paid.
 ///
-/// Returns the contract and the deposit still held on it, so the `pgas` wrapper can check
-/// ALICE's entitlement against that amount.
+/// Returns the contract and ALICE's removal. What it pays her of the deposit that the Root removal
+/// left on hold depends on `Config::Deposit`, so each module checks it.
 fn root_clear_after_price_decrease_stays_pro_rata<T: Runtime>(
 	fixture_type: FixtureType,
-) -> (Contract<T>, u128) {
+) -> (Contract<T>, Step) {
 	let (code, _) = compile_module_with_type("RootStorage", fixture_type).unwrap();
 	T::Currency::set_balance(&ALICE, 100_000_000_000);
 	DepositPerByte::set(2);
@@ -480,11 +489,9 @@ fn root_clear_after_price_decrease_stays_pro_rata<T: Runtime>(
 
 	let alice_clear = call::<T>(Some(&ALICE), addr, clear(1, 49));
 	assert_eq!(alice_clear.storage_deposit, StorageDeposit::Refund(6370));
-	assert_eq!(alice_clear.signer_delta, 6370);
 	assert_eq!(alice_clear.snap.recorded, base);
-	assert_eq!(alice_clear.snap.held, base + 130);
 
-	(contract, alice_clear.snap.held)
+	(contract, alice_clear)
 }
 
 /// Root terminates a contract whose record is below its hold. Root has no account, so
@@ -544,7 +551,7 @@ mod pgas {
 	}
 
 	/// A signer without any native entitlement (BOB) clears Root's storage, then ALICE
-	/// clears her own.
+	/// clears her own and is paid what BOB's removal left on hold.
 	#[test_case(FixtureType::Solc)]
 	#[test_case(FixtureType::Resolc)]
 	fn root_write_then_unrelated_signer_clears(fixture_type: FixtureType) {
@@ -567,10 +574,11 @@ mod pgas {
 			let alice_clear = call::<Test>(Some(&ALICE), addr, clear(1000, 2));
 			assert_eq!(alice_clear.result, Ok(false));
 			assert_eq!(alice_clear.storage_deposit, StorageDeposit::Refund(6));
-			assert_eq!(alice_clear.signer_delta, 6);
+			// On top of her refund ALICE is paid the 126 that BOB's removal left on hold.
+			assert_eq!(alice_clear.signer_delta, TWO_SLOTS as i128);
 			assert_eq!(alice_clear.snap.recorded, base);
-			assert_eq!(alice_clear.snap.held, base + TWO_SLOTS - 6);
-			assert_eq!(native_entitlement(&account_id, &ALICE), base + TWO_SLOTS - 6);
+			assert_eq!(alice_clear.snap.held, base);
+			assert_eq!(native_entitlement(&account_id, &ALICE), base);
 		});
 	}
 
@@ -652,7 +660,11 @@ mod pgas {
 	#[test_case(FixtureType::Resolc)]
 	fn root_round_trip_after_price_decrease_strands_deposit(fixture_type: FixtureType) {
 		ExtBuilder::default().build().execute_with(|| {
-			super::root_round_trip_after_price_decrease_strands_deposit::<Test>(fixture_type);
+			let alice_clear =
+				super::root_round_trip_after_price_decrease_strands_deposit::<Test>(fixture_type);
+			// ALICE paid in native, so on top of her refund she is paid the stranded 3200.
+			assert_eq!(alice_clear.signer_delta, 6500);
+			assert_eq!(alice_clear.snap.held, alice_clear.snap.base_deposit);
 		});
 	}
 
@@ -660,10 +672,14 @@ mod pgas {
 	#[test_case(FixtureType::Resolc)]
 	fn root_clear_after_price_decrease_stays_pro_rata(fixture_type: FixtureType) {
 		ExtBuilder::default().build().execute_with(|| {
-			let (contract, held) =
+			let (contract, alice_clear) =
 				super::root_clear_after_price_decrease_stays_pro_rata::<Test>(fixture_type);
+			// ALICE paid in native, so on top of her refund she is paid the 130 that the Root
+			// removal left on hold.
+			assert_eq!(alice_clear.signer_delta, 6500);
+			assert_eq!(alice_clear.snap.held, alice_clear.snap.base_deposit);
 			// ALICE funded the whole hold in native, so her entitlement equals it.
-			assert_eq!(native_entitlement(&contract.account_id, &ALICE), held);
+			assert_eq!(native_entitlement(&contract.account_id, &ALICE), alice_clear.snap.held);
 		});
 	}
 }
@@ -810,7 +826,11 @@ mod native {
 	#[test_case(FixtureType::Resolc)]
 	fn root_clear_after_price_decrease_stays_pro_rata(fixture_type: FixtureType) {
 		new_test_ext().execute_with(|| {
-			super::root_clear_after_price_decrease_stays_pro_rata::<TestNative>(fixture_type);
+			let (_, alice_clear) =
+				super::root_clear_after_price_decrease_stays_pro_rata::<TestNative>(fixture_type);
+			// The 130 that the Root removal took off the record stay on hold.
+			assert_eq!(alice_clear.signer_delta, 6370);
+			assert_eq!(alice_clear.snap.held, alice_clear.snap.base_deposit + 130);
 		});
 	}
 
@@ -818,7 +838,12 @@ mod native {
 	#[test_case(FixtureType::Resolc)]
 	fn root_round_trip_after_price_decrease_strands_deposit(fixture_type: FixtureType) {
 		new_test_ext().execute_with(|| {
-			super::root_round_trip_after_price_decrease_strands_deposit::<TestNative>(fixture_type);
+			let alice_clear = super::root_round_trip_after_price_decrease_strands_deposit::<
+				TestNative,
+			>(fixture_type);
+			// The stranded 3200 stay on hold.
+			assert_eq!(alice_clear.signer_delta, 3300);
+			assert_eq!(alice_clear.snap.held, alice_clear.snap.base_deposit + 3200);
 		});
 	}
 }
